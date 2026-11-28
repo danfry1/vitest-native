@@ -1320,7 +1320,7 @@ describe("plugin engine routing", () => {
       const envPlan = (config: any) => JSON.parse(config.env.VITEST_NATIVE_MEMORY_PLAN);
       afterEach(() => vi.restoreAllMocks());
 
-      it("rebuilds the memory plan for --maxWorkers, above the automatic cap of four", async () => {
+      it("rebuilds the memory plan for --maxWorkers, above the automatic count", async () => {
         const { plugin, pool, config } = await hotWithPool("auto");
         expect(config.maxWorkers).toBe(3);
         const planned = poolWorker(pool).memoryLimit;

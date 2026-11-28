@@ -212,7 +212,8 @@ explicit or measured choice.
 - 80% soft and 90% hard RSS limits;
 - a 256 MiB main-process reserve;
 - a 192 MiB replacement-overlap reserve;
-- at most four automatic workers;
+- at most four automatic workers (since #906, the host's performance cores where the
+  OS reports them, else four);
 - a 96–512 MiB per-worker heap threshold.
 
 `memory-accounting.mjs` verifies Node's accounting model: worker `heapUsed` is local
