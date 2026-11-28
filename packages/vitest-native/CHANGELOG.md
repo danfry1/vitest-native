@@ -13,6 +13,12 @@
   run now fails with `PRESET_REACT_MISMATCH`, install one copy of `react`.
 - **jest-compat's `jest.useFakeTimers()` fakes `queueMicrotask`**, as Jest does. To keep it real,
   call `jest.useFakeTimers({ doNotFake: ['queueMicrotask'] })`.
+- **The navigation preset's `useLinkProps()` returns `role: "link"`** instead of
+  `accessibilityRole`, so snapshots of links change. Check the diff, then run `vitest -u` to
+  re-record them.
+- **The screens preset's `useTransitionProgress()` progress starts at 0, not 1**, as in
+  react-native-screens, so snapshots that printed it change. Check the diff, then run `vitest -u`
+  to re-record them.
 - Each entry below that starts with "Behaviour change:" has the details.
 
 ### Minor Changes
