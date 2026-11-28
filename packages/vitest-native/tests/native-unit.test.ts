@@ -936,7 +936,7 @@ describe("plugin engine routing", () => {
     expect((worker as any).entrypoint).toMatch(/native[\\/]worker\.mjs$/);
     // Plain `hotRuntime: true` (no explicit recycling) applies the default
     // cgroup-aware heap bound, which turns on heap reporting, and caps automatic
-    // concurrency at the host's automatic count (performance cores, else four).
+    // concurrency at the host's automatic count (performance cores up to six, else four).
     expect(worker.reportMemory).toBe(true);
     expect(cfg.test.maxWorkers).toBeGreaterThanOrEqual(2);
     expect(cfg.test.maxWorkers).toBeLessThanOrEqual(

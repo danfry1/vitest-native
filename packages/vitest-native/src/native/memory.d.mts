@@ -65,4 +65,5 @@ export declare const hotMemoryConstants: Readonly<{
   REPLACEMENT_OVERLAP_RESERVE: number;
   WORKER_RSS_ADMISSION_COST: number;
   DEFAULT_AUTO_WORKERS: number;
+  MAX_AUTO_WORKERS: number;
 }>;

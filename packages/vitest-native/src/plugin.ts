@@ -1588,10 +1588,11 @@ type GroupedProject = {
  * Vitest schedules projects that share a `sequence.groupOrder` (0 unless set) as one
  * group, and throws when they resolve to different `maxWorkers` ("Projects … have
  * different 'maxWorkers' but same 'sequence.groupOrder'", groupSpecs in Vitest
- * 5). The hot runtime's memory plan caps workers (at most the host's performance cores,
- * else four, unless the user set the count), while a project beside it gets Vitest's default of one fewer than the CPUs,
- * so a native project next to a mock or non-React-Native project failed on any machine
- * with more than five cores. Mirrors Vitest's resolveMaxWorkers and its grouping,
+ * 5). The hot runtime's memory plan caps workers (one per performance core up to six,
+ * else four, unless the user set the count), while a project beside it gets Vitest's
+ * default of one fewer than the CPUs, so a native project next to a mock or
+ * non-React-Native project failed on any machine with more CPUs than the automatic
+ * count plus one (more than five on a host without core classes). Mirrors Vitest's resolveMaxWorkers and its grouping,
  * including the exemption for a single-worker isolated project in the default group.
  *
  * The remedy it names first is one worker count for the whole group: a separate
@@ -3056,7 +3057,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
             fileParallelism: userTest?.fileParallelism,
           });
           // A worker count the user set is bounded by memory alone; the automatic
-          // count (performance cores, else four) bounds only the automatic choice
+          // count (performance cores up to six, else four) bounds only the automatic choice
           // (see createHotMemoryPlan).
           const plan = createHotMemoryPlan({
             requestedWorkers,

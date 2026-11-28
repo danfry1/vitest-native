@@ -16,6 +16,10 @@ const REPLACEMENT_OVERLAP_RESERVE = 192 * MIB;
 const WORKER_RSS_ADMISSION_COST = 256 * MIB;
 // The automatic count where the OS reports no core classes (#906).
 const DEFAULT_AUTO_WORKERS = 4;
+// The most performance cores the automatic count follows: 6 is the largest layout
+// measured (6P+6E, where 8 workers were slower than 6), so a 12P or 24P host gets 6
+// until a larger layout is measured (#906).
+const MAX_AUTO_WORKERS = 6;
 
 function finitePositive(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
@@ -61,17 +65,18 @@ export function hostPerformanceCores({ platform = process.platform, sysctl = rea
 }
 
 /**
- * The worker count the hot runtime chooses when nobody set one: the host's performance
- * cores, where the OS reports them, else four. On the suites measured for #906 the
- * fastest count equalled the performance cores (6 on 6P+6E, 4 on 4P+6E); more workers
- * spill onto efficiency cores and cost CPU for no time. Never below two, the fewest the
- * hot runtime can recycle with. The memory plan still bounds it.
+ * The worker count the hot runtime chooses when nobody set one: one per performance
+ * core, where the OS reports them, at most MAX_AUTO_WORKERS; else four. On the suites
+ * measured for #906 the fastest count equalled the performance cores (6 on 6P+6E, 4 on
+ * 4P+6E); more workers spill onto efficiency cores and cost CPU for no time. Never
+ * below two, the fewest the hot runtime can recycle with. The memory plan still bounds
+ * it.
  */
 export function hostAutoWorkers(input) {
   const cores = hostPerformanceCores(input);
   return cores === null
     ? { count: DEFAULT_AUTO_WORKERS, source: "default" }
-    : { count: Math.max(2, cores), source: "performance-cores" };
+    : { count: Math.min(MAX_AUTO_WORKERS, Math.max(2, cores)), source: "performance-cores" };
 }
 
 export function defaultRequestedWorkers(
@@ -104,7 +109,7 @@ export function resolveRequestedWorkers(value, { parallelism, fileParallelism = 
  * The reserves were earned by the packed 406-file RNTL experiment. They are
  * conservative defaults, not portable benchmark claims.
  *
- * The automatic count (hostAutoWorkers: the performance cores, else four) bounds the
+ * The automatic count (hostAutoWorkers: the performance cores up to six, else four) bounds the
  * AUTOMATIC choice only. It is where a default stops paying for its memory and CPU, not
  * a safety limit (validation/module-isolation/README.md, "Worker-count curve"; #906).
  * A worker count the user set (`maxWorkers` in config, `--maxWorkers`,
@@ -228,7 +233,7 @@ export function formatHotWorkerDecision(plan) {
 /** How the automatic count was chosen, for the startup line and the full plan. */
 function describeAutoWorkers(plan) {
   if (plan.autoWorkersSource === "performance-cores") {
-    return `${plan.autoWorkers}, the host's performance cores`;
+    return `${plan.autoWorkers}, one per performance core, at most ${MAX_AUTO_WORKERS}`;
   }
   if (plan.autoWorkersSource === "default") {
     return `${plan.autoWorkers}, the default where the OS reports no performance cores`;
@@ -255,4 +260,5 @@ export const hotMemoryConstants = Object.freeze({
   REPLACEMENT_OVERLAP_RESERVE,
   WORKER_RSS_ADMISSION_COST,
   DEFAULT_AUTO_WORKERS,
+  MAX_AUTO_WORKERS,
 });

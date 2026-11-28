@@ -560,8 +560,8 @@ then-current Vitest main branch.
 
 1. Implement constrained-memory detection and total RSS accounting. **Shipped for
    explicit hot mode.**
-2. Add the four-worker automatic cap and calibrated worker admission. **Shipped for
-   explicit hot mode;** the cap is the host's performance cores, else four, since #906.
+2. Add the automatic worker cap (four; since #906 one per performance core, at most
+   six, else four) and calibrated worker admission. **Shipped for explicit hot mode.**
 3. Preserve single-file tasks so one worker can recycle. **Validated in the upstream
    module-isolation prototype; current production fails closed at one worker.**
 4. Add state-manifest verification and fail-safe restoration. **Shipped for the

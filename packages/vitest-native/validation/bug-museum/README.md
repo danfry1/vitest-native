@@ -197,8 +197,8 @@ STATUS.md and exhibits.json together.
 - **Snapshot key format differs from Jest's**: documentation only; the
   behaviour is Vitest's, and #340 documents the coexistence recipe.
 - **The automatic worker cap should scale with cores**: a performance
-  proposal measured only on bake-offs, since adopted (#906: the performance cores,
-  else four, unit-tested in `tests/memory-plan.test.ts`); the deterministic half
+  proposal measured only on bake-offs, since adopted (#906: one per performance
+  core up to six, else four, unit-tested in `tests/memory-plan.test.ts`); the deterministic half
   (explicit counts are honoured) is `cfg-explicit-max-workers`.
 - **The hot worker re-reads the filesystem per file**: its deterministic
   form is the read counter in `pfs-hot-library-mock-cost`.

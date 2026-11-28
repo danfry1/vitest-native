@@ -99,8 +99,8 @@ in `vitest-native doctor`. An explicit count is one the user set in the config f
 with `--maxWorkers` or with `VITEST_MAX_WORKERS`. Vitest applies the last two after
 plugins' config hooks, so `configureVitest` rebuilds the plan for the count Vitest
 resolved before any worker starts. The automatic count bounds only the automatic
-choice: the host's performance cores where the OS reports core classes (macOS on Apple
-silicon), else four (#906). On the suites measured, the fastest count equalled the
+choice: one per performance core where the OS reports core classes (macOS on Apple
+silicon), at most six until a larger layout is measured, else four (#906). On the suites measured, the fastest count equalled the
 performance cores, and the worker-count curve behind the fallback found eight workers
 about 6% faster than four for about 512 MiB more peak RSS. It is a cost/benefit
 default rather than a safety limit, which memory admission still enforces for an

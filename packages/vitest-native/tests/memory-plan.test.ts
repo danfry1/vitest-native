@@ -56,6 +56,16 @@ describe("the automatic worker count (#906)", () => {
     expect(hostAutoWorkers({ platform: "darwin", sysctl: reader(["2", "x"]) })).toEqual(fallback);
   });
 
+  it("follows the performance cores only up to six, the largest layout measured", () => {
+    for (const cores of ["12", "24"]) {
+      expect(hostAutoWorkers({ platform: "darwin", sysctl: reader(["2", cores]) })).toEqual({
+        count: 6,
+        source: "performance-cores",
+      });
+    }
+    expect(hostAutoWorkers({ platform: "darwin", sysctl: reader(["2", "6"]) }).count).toBe(6);
+  });
+
   it("never chooses fewer than the two workers recycling needs", () => {
     expect(hostAutoWorkers({ platform: "darwin", sysctl: reader(["2", "1"]) })).toEqual({
       count: 2,
@@ -136,7 +146,7 @@ describe("the automatic worker count (#906)", () => {
         }),
       );
     expect(line({ count: 6, source: "performance-cores" })).toBe(
-      "workers: 6 (automatic: 6, the host's performance cores; 11 available, set maxWorkers to run more; 65536 MiB host memory)",
+      "workers: 6 (automatic: 6, one per performance core, at most 6; 11 available, set maxWorkers to run more; 65536 MiB host memory)",
     );
     expect(line({ count: 4, source: "default" })).toBe(
       "workers: 4 (automatic: 4, the default where the OS reports no performance cores; 11 available, set maxWorkers to run more; 65536 MiB host memory)",
