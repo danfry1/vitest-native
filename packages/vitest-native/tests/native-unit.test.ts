@@ -936,10 +936,12 @@ describe("plugin engine routing", () => {
     expect((worker as any).entrypoint).toMatch(/native[\\/]worker\.mjs$/);
     // Plain `hotRuntime: true` (no explicit recycling) applies the default
     // cgroup-aware heap bound, which turns on heap reporting, and caps automatic
-    // concurrency at the measured four-worker ceiling.
+    // concurrency at the host's automatic count (performance cores up to six, else four).
     expect(worker.reportMemory).toBe(true);
     expect(cfg.test.maxWorkers).toBeGreaterThanOrEqual(2);
-    expect(cfg.test.maxWorkers).toBeLessThanOrEqual(4);
+    expect(cfg.test.maxWorkers).toBeLessThanOrEqual(
+      JSON.parse(cfg.test.env.VITEST_NATIVE_MEMORY_PLAN).autoWorkers,
+    );
     expect(JSON.parse(cfg.test.env.VITEST_NATIVE_MEMORY_PLAN)).toMatchObject({
       version: 1,
       enforced: true,
@@ -1318,7 +1320,7 @@ describe("plugin engine routing", () => {
       const envPlan = (config: any) => JSON.parse(config.env.VITEST_NATIVE_MEMORY_PLAN);
       afterEach(() => vi.restoreAllMocks());
 
-      it("rebuilds the memory plan for --maxWorkers, above the automatic cap of four", async () => {
+      it("rebuilds the memory plan for --maxWorkers, above the automatic count", async () => {
         const { plugin, pool, config } = await hotWithPool("auto");
         expect(config.maxWorkers).toBe(3);
         const planned = poolWorker(pool).memoryLimit;

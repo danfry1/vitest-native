@@ -541,7 +541,8 @@ try {
     // Vitest applies --maxWorkers and VITEST_MAX_WORKERS after the plugin's config hook
     // built the memory plan, so the plan (and each worker's heap threshold) was once
     // sized for four while Vitest ran six. A count the user chose is bounded by memory
-    // only, not by the automatic cap of four; a CI runner's memory admits six.
+    // only, not by the automatic count (four on a CI runner, which reports no core
+    // classes); a CI runner's memory admits six.
     [
       "--maxWorkers above the automatic cap gets a plan for that count",
       {
