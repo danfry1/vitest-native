@@ -323,9 +323,15 @@ jobs:
       - name: Native engine tests
         if: matrix.part != 'suite' && needs.classify.outputs.native != 'false'
         # Each script under its own deadline (scripts/run-scripts.mjs): a hung one fails
-        # with the test files it was running, not at the job's timeout.
+        # with the test files it was running, not at the job's timeout. A test file
+        # running 5 min fails at once, naming it (the slowest green one takes about
+        # 160 s). The whole step stops at 20 min: it starts within 5 min of the job, so
+        # it ends, with its log, before the job's 30 min limit (#946: a step still
+        # running at that limit lost its whole log).
         env:
           VN_SCRIPT_DEADLINE_MS: "600000"
+          VN_FILE_LIMIT_MS: "300000"
+          VN_STEP_DEADLINE_MS: "1200000"
           VN_TEST_SHARD: ${{ matrix.shard }}
         run: bun run test:native
 

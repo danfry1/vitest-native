@@ -20,12 +20,17 @@
 // (scripts/ci/deadline.mjs), and its Vitest runs carry the no-progress reporter
 // (scripts/ci/hang-reporter.mjs). VN_SCRIPT_DEADLINE_MS is the default; the long
 // scripts have their own, from measured durations (scripts/ci/script-deadlines.mjs).
+// VN_FILE_LIMIT_MS stops a script as soon as one of its test files has run that long,
+// naming the file and test. VN_STEP_DEADLINE_MS bounds the whole run: at it, every
+// running script is stopped and reported, the rest are not started, and the step ends
+// with its log while the CI job still has time to keep it (#946: a step stuck past the
+// job's limit lost its whole log).
 // `--jobs 1` (or VN_TEST_JOBS=1) is the old sequential behaviour, for bisecting a
 // suspected interaction. `--shard k/n` (or VN_TEST_SHARD) runs only the k-th of n parts
 // of the list (scripts/ci/shard.mjs), for a CI leg split across parallel jobs.
 import os from "node:os";
 import process from "node:process";
-import { describeRunning, runWithDeadline } from "./ci/deadline.mjs";
+import { describeStop, runWithDeadline } from "./ci/deadline.mjs";
 import { SCRIPT_DEADLINES, deadlineFor } from "./ci/script-deadlines.mjs";
 import { parseShard, scriptsInShard } from "./ci/shard.mjs";
 
@@ -60,6 +65,11 @@ if (!Number.isInteger(jobs) || jobs < 1)
 
 const github = process.env.GITHUB_ACTIONS === "true";
 const defaultDeadlineMs = Number(process.env.VN_SCRIPT_DEADLINE_MS) || 0;
+const fileLimitMs = Number(process.env.VN_FILE_LIMIT_MS) || 0;
+const stepDeadlineMs = Number(process.env.VN_STEP_DEADLINE_MS) || 0;
+const step = new AbortController();
+const stepTimer =
+  stepDeadlineMs > 0 ? setTimeout(() => step.abort(), stepDeadlineMs).unref() : undefined;
 const results = [];
 
 async function run(script) {
@@ -67,11 +77,14 @@ async function run(script) {
   const chunks = [];
   // No default deadline means none at all (a local run), not just the listed ones.
   const deadlineMs = defaultDeadlineMs && deadlineFor(script, defaultDeadlineMs);
-  const { code, timedOut, running } = await runWithDeadline("bun", ["run", script], {
+  const result = await runWithDeadline("bun", ["run", script], {
     deadlineMs,
+    fileLimitMs,
+    signal: step.signal,
     env: { ...process.env, FORCE_COLOR: process.env.FORCE_COLOR ?? "1" },
     onOutput: (chunk) => chunks.push(chunk),
   });
+  const { code, timedOut } = result;
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const ok = code === 0;
   const title = `${ok ? "✓" : "✗"} ${script} (${seconds}s)`;
@@ -79,10 +92,7 @@ async function run(script) {
   process.stdout.write(Buffer.concat(chunks));
   if (github) process.stdout.write("::endgroup::\n");
   if (timedOut) {
-    const lines = [
-      `${script} passed its ${deadlineMs / 1000} s deadline and was stopped.`,
-      ...describeRunning(running),
-    ];
+    const lines = describeStop(script, result, { deadlineMs, fileLimitMs, stepDeadlineMs });
     for (const line of lines) process.stdout.write(`${github ? "::error::" : "✗ "}${line}\n`);
   } else if (!ok && github) {
     process.stdout.write(`::error::${script} failed (exit ${code})\n`);
@@ -100,9 +110,15 @@ const started = Date.now();
 const queue = [...scripts];
 await Promise.all(
   Array.from({ length: Math.min(jobs, queue.length) }, async () => {
-    while (queue.length > 0) await run(queue.shift());
+    while (queue.length > 0 && !step.signal.aborted) await run(queue.shift());
   }),
 );
+clearTimeout(stepTimer);
+if (step.signal.aborted && queue.length > 0) {
+  const line = `Not started, at the step's ${stepDeadlineMs / 1000} s deadline: ${queue.join(", ")}`;
+  process.stdout.write(`${github ? "::error::" : "✗ "}${line}\n`);
+  for (const script of queue) results.push({ script, ok: false, seconds: "0.0", code: 1 });
+}
 
 const failed = results.filter((result) => !result.ok);
 console.log(

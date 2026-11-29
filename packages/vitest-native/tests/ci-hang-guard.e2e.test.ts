@@ -145,4 +145,61 @@ describe("hang guard", () => {
     expect(code).toBe(0);
     expect(output).not.toMatch(/deadline|No test progress/);
   }, 90_000);
+
+  // #946: a step stuck past the CI job's limit lost its whole log. These two limits end
+  // a stuck run while the job can still keep its log, and say where it stuck.
+  const WAITS = `test("waits", () => new Promise(() => {}), 600_000);\n`;
+
+  it("stops a run at the per-file limit, naming the file and the test", async () => {
+    // The idle guard (5 min) and the deadline (60 s) would both fire much later.
+    const root = scratchProject({
+      files: {
+        "vitest.config.mjs": CONFIG,
+        "ok.check.js": `test("fine", () => {});\n`,
+        "waits.check.js": WAITS,
+      },
+    });
+    const { code, output, ms } = await run(
+      [
+        path.join(scripts, "with-deadline.mjs"),
+        "60",
+        "--",
+        process.execPath,
+        path.join(scripts, "vitest.mjs"),
+        "run",
+      ],
+      { VN_FILE_LIMIT_MS: "3000" },
+      root,
+    );
+    expect(code).toBe(1);
+    expect(output).toMatch(/was stopped: a test file ran past the 3 s per-file limit/);
+    expect(output).toMatch(/Running: \S*waits\.check\.js \(test "waits"\)/);
+    expect(output).not.toMatch(/Running: \S*ok\.check\.js/);
+    expect(ms).toBeLessThan(40_000);
+  }, 90_000);
+
+  it("ends every script at the step's deadline, reporting the running one and the rest", async () => {
+    const vitest = `node ${JSON.stringify(path.join(scripts, "vitest.mjs"))} run`;
+    const root = scratchProject({
+      files: {
+        "package.json": JSON.stringify({
+          name: "fx",
+          private: true,
+          scripts: { hang: vitest, later: vitest },
+        }),
+        "vitest.config.mjs": CONFIG,
+        "waits.check.js": WAITS,
+      },
+    });
+    const { code, output, ms } = await run(
+      [path.join(scripts, "..", "run-scripts.mjs"), "--jobs", "1", "hang", "later"],
+      { VN_SCRIPT_DEADLINE_MS: "60000", VN_STEP_DEADLINE_MS: "6000" },
+      root,
+    );
+    expect(code).toBe(1);
+    expect(output).toMatch(/hang was stopped at the step's 6 s deadline/);
+    expect(output).toMatch(/Running: \S*waits\.check\.js \(test "waits"\)/);
+    expect(output).toMatch(/Not started, at the step's 6 s deadline: later/);
+    expect(ms).toBeLessThan(40_000);
+  }, 90_000);
 });

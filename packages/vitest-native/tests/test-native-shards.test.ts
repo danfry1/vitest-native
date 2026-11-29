@@ -114,4 +114,31 @@ describe("test:native shards", () => {
       expect(step, named(step)).toMatch(/^ {8}if: .*&& matrix\.shard != '1\/2'/m);
     }
   });
+
+  it("stops the Native engine tests step before the job's own limit, so its log is kept", () => {
+    // #946: a step still running at the job's timeout lost its whole log.
+    const ci = fs.readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8");
+    const check = ci.slice(ci.indexOf("\n  check:\n"), ci.indexOf("\n  packed:\n"));
+    const jobMinutes = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(check)![1]);
+    const step = check.split(/\n(?= {6}- )/).find((s) => /- name: Native engine tests$/m.test(s))!;
+    const env = (name: string) =>
+      Number(new RegExp(`^ {10}${name}: "(\\d+)"$`, "m").exec(step)?.[1]);
+    const scriptMs = env("VN_SCRIPT_DEADLINE_MS");
+    const fileMs = env("VN_FILE_LIMIT_MS");
+    const stepMs = env("VN_STEP_DEADLINE_MS");
+    const MINUTE = 60_000;
+    // A stuck file fails before its script's deadline would.
+    expect(fileMs).toBeGreaterThan(0);
+    expect(fileMs).toBeLessThan(scriptMs);
+    // No script's own deadline outlasts the step's, on any OS.
+    const longest = Math.max(
+      scriptMs,
+      ...Object.values(SCRIPT_DEADLINES as Record<string, Record<string, number>>).flatMap((byOs) =>
+        Object.values(byOs),
+      ),
+    );
+    expect(stepMs).toBeGreaterThanOrEqual(longest);
+    // The step starts at most 5 min into the job; 5 min more is left to report and upload.
+    expect(stepMs + 10 * MINUTE).toBeLessThanOrEqual(jobMinutes * MINUTE);
+  });
 });
