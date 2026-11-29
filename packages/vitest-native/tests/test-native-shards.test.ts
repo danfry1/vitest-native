@@ -121,24 +121,36 @@ describe("test:native shards", () => {
     const check = ci.slice(ci.indexOf("\n  check:\n"), ci.indexOf("\n  packed:\n"));
     const jobMinutes = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(check)![1]);
     const step = check.split(/\n(?= {6}- )/).find((s) => /- name: Native engine tests$/m.test(s))!;
-    const env = (name: string) =>
-      Number(new RegExp(`^ {10}${name}: "(\\d+)"$`, "m").exec(step)?.[1]);
-    const scriptMs = env("VN_SCRIPT_DEADLINE_MS");
-    const fileMs = env("VN_FILE_LIMIT_MS");
-    const stepMs = env("VN_STEP_DEADLINE_MS");
-    const MINUTE = 60_000;
-    // A stuck file fails before its script's deadline would.
-    expect(fileMs).toBeGreaterThan(0);
-    expect(fileMs).toBeLessThan(scriptMs);
-    // No script's own deadline outlasts the step's, on any OS.
-    const longest = Math.max(
-      scriptMs,
-      ...Object.values(SCRIPT_DEADLINES as Record<string, Record<string, number>>).flatMap((byOs) =>
-        Object.values(byOs),
-      ),
+    const env = (name: string) => new RegExp(`^ {10}${name}: (.*)$`, "m").exec(step)?.[1] ?? "";
+    const quoted = (value: string) => Number(/^"(\d+)"$/.exec(value)?.[1]);
+    const scriptMs = quoted(env("VN_SCRIPT_DEADLINE_MS"));
+    const fileMs = quoted(env("VN_FILE_LIMIT_MS"));
+    const perOs = /^\$\{\{ runner\.os == 'Linux' && '(\d+)' \|\| '(\d+)' \}\}$/.exec(
+      env("VN_STEP_DEADLINE_MS"),
     );
-    expect(stepMs).toBeGreaterThanOrEqual(longest);
-    // The step starts at most 5 min into the job; 5 min more is left to report and upload.
-    expect(stepMs + 10 * MINUTE).toBeLessThanOrEqual(jobMinutes * MINUTE);
+    expect(perOs).not.toBeNull();
+    const MINUTE = 60_000;
+    // Slowest green test file on any OS, 2026-11-14 to 11-29: 212.8 s (Linux). A stuck
+    // file fails before its script's deadline would, and a slow one does not.
+    expect(fileMs).toBeGreaterThanOrEqual(2 * 212_800);
+    expect(fileMs).toBeLessThan(scriptMs);
+    // When the step starts, in the slowest green runs: Linux about 5 min into the job,
+    // macOS and Windows about 1.2 min. 3 min is left to report and keep the log.
+    const legs = [
+      { stepMs: Number(perOs![1]), startsBy: 5 * MINUTE, os: "linux" },
+      { stepMs: Number(perOs![2]), startsBy: 2 * MINUTE, os: "darwin" },
+      { stepMs: Number(perOs![2]), startsBy: 2 * MINUTE, os: "win32" },
+    ];
+    for (const { stepMs, startsBy, os } of legs) {
+      expect(startsBy + stepMs + 3 * MINUTE, os).toBeLessThanOrEqual(jobMinutes * MINUTE);
+      // No script's own deadline outlasts the step's.
+      const longest = Math.max(
+        scriptMs,
+        ...Object.values(SCRIPT_DEADLINES as Record<string, Record<string, number>>).map(
+          (byOs) => byOs[os] ?? 0,
+        ),
+      );
+      expect(stepMs, os).toBeGreaterThanOrEqual(longest);
+    }
   });
 });

@@ -324,14 +324,16 @@ jobs:
         if: matrix.part != 'suite' && needs.classify.outputs.native != 'false'
         # Each script under its own deadline (scripts/run-scripts.mjs): a hung one fails
         # with the test files it was running, not at the job's timeout. A test file
-        # running 5 min fails at once, naming it (the slowest green one takes about
-        # 160 s). The whole step stops at 20 min: it starts within 5 min of the job, so
-        # it ends, with its log, before the job's 30 min limit (#946: a step still
-        # running at that limit lost its whole log).
+        # running 7.5 min fails at once, naming it: about 2x the slowest green one on
+        # any OS (213 s, Linux). The whole step stops in time to end, with its log,
+        # before the job's 30 min limit (#946: a step still running at that limit lost
+        # its whole log): 20 min on Linux, where it starts about 5 min in, 25 min on
+        # macOS and Windows, where it starts about 1 min in (slowest green step: 847 s,
+        # macOS).
         env:
           VN_SCRIPT_DEADLINE_MS: "600000"
-          VN_FILE_LIMIT_MS: "300000"
-          VN_STEP_DEADLINE_MS: "1200000"
+          VN_FILE_LIMIT_MS: "450000"
+          VN_STEP_DEADLINE_MS: ${{ runner.os == 'Linux' && '1200000' || '1500000' }}
           VN_TEST_SHARD: ${{ matrix.shard }}
         run: bun run test:native
 
