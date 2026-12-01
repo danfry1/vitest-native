@@ -178,6 +178,12 @@ jobs:
     if: needs.classify.outputs.full != 'false'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # The guarded steps (scripts/ci/with-deadline.mjs, scripts/run-scripts.mjs) stop 27
+    # min after the job's first step, naming what was running, so they end, with their
+    # log, before the 30 min limit above. A step still running at that limit loses its
+    # whole log (#946). The first step records the start.
+    env:
+      VN_JOB_DEADLINE_MS: "1620000"
 
     strategy:
       fail-fast: false
@@ -243,6 +249,10 @@ jobs:
             node-version: 26.13.0
 
     steps:
+      - name: Record the job's start time
+        shell: bash
+        run: echo "VN_JOB_STARTED_MS=$(date +%s)000" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -325,15 +335,11 @@ jobs:
         # Each script under its own deadline (scripts/run-scripts.mjs): a hung one fails
         # with the test files it was running, not at the job's timeout. A test file
         # running 7.5 min fails at once, naming it: about 2x the slowest green one on
-        # any OS (213 s, Linux). The whole step stops in time to end, with its log,
-        # before the job's 30 min limit (#946: a step still running at that limit lost
-        # its whole log): 20 min on Linux, where it starts about 5 min in, 25 min on
-        # macOS and Windows, where it starts about 1 min in (slowest green step: 847 s,
-        # macOS).
+        # any OS (tests/test-native-shards.test.ts). The whole step also stops at the
+        # job's deadline (VN_JOB_DEADLINE_MS above).
         env:
           VN_SCRIPT_DEADLINE_MS: "600000"
           VN_FILE_LIMIT_MS: "450000"
-          VN_STEP_DEADLINE_MS: ${{ runner.os == 'Linux' && '1200000' || '1500000' }}
           VN_TEST_SHARD: ${{ matrix.shard }}
         run: bun run test:native
 

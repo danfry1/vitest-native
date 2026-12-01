@@ -21,16 +21,18 @@
 // (scripts/ci/hang-reporter.mjs). VN_SCRIPT_DEADLINE_MS is the default; the long
 // scripts have their own, from measured durations (scripts/ci/script-deadlines.mjs).
 // VN_FILE_LIMIT_MS stops a script as soon as one of its test files has run that long,
-// naming the file and test. VN_STEP_DEADLINE_MS bounds the whole run: at it, every
+// naming the file and test. VN_JOB_DEADLINE_MS, counted from VN_JOB_STARTED_MS (the
+// workflow records it in the job's first step), bounds the whole run: at it, every
 // running script is stopped and reported, the rest are not started, and the step ends
 // with its log while the CI job still has time to keep it (#946: a step stuck past the
-// job's limit lost its whole log).
+// job's limit lost its whole log). If a stopped script still has not returned 15 s
+// later, its output so far is printed and this process exits without it.
 // `--jobs 1` (or VN_TEST_JOBS=1) is the old sequential behaviour, for bisecting a
 // suspected interaction. `--shard k/n` (or VN_TEST_SHARD) runs only the k-th of n parts
 // of the list (scripts/ci/shard.mjs), for a CI leg split across parallel jobs.
 import os from "node:os";
 import process from "node:process";
-import { describeStop, runWithDeadline } from "./ci/deadline.mjs";
+import { describeStop, jobDeadlineSignal, runWithDeadline } from "./ci/deadline.mjs";
 import { SCRIPT_DEADLINES, deadlineFor } from "./ci/script-deadlines.mjs";
 import { parseShard, scriptsInShard } from "./ci/shard.mjs";
 
@@ -66,24 +68,32 @@ if (!Number.isInteger(jobs) || jobs < 1)
 const github = process.env.GITHUB_ACTIONS === "true";
 const defaultDeadlineMs = Number(process.env.VN_SCRIPT_DEADLINE_MS) || 0;
 const fileLimitMs = Number(process.env.VN_FILE_LIMIT_MS) || 0;
-const stepDeadlineMs = Number(process.env.VN_STEP_DEADLINE_MS) || 0;
-const step = new AbortController();
-const stepTimer =
-  stepDeadlineMs > 0 ? setTimeout(() => step.abort(), stepDeadlineMs).unref() : undefined;
+let job;
+try {
+  job = jobDeadlineSignal();
+} catch (error) {
+  console.error(error.message);
+  process.exit(2);
+}
 const results = [];
+/** Script → its output so far, while it runs. */
+const inFlight = new Map();
+const marker = github ? "::error::" : "✗ ";
 
 async function run(script) {
   const started = Date.now();
   const chunks = [];
+  inFlight.set(script, chunks);
   // No default deadline means none at all (a local run), not just the listed ones.
   const deadlineMs = defaultDeadlineMs && deadlineFor(script, defaultDeadlineMs);
   const result = await runWithDeadline("bun", ["run", script], {
     deadlineMs,
     fileLimitMs,
-    signal: step.signal,
+    signal: job.signal,
     env: { ...process.env, FORCE_COLOR: process.env.FORCE_COLOR ?? "1" },
     onOutput: (chunk) => chunks.push(chunk),
   });
+  inFlight.delete(script);
   const { code, timedOut } = result;
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const ok = code === 0;
@@ -92,8 +102,8 @@ async function run(script) {
   process.stdout.write(Buffer.concat(chunks));
   if (github) process.stdout.write("::endgroup::\n");
   if (timedOut) {
-    const lines = describeStop(script, result, { deadlineMs, fileLimitMs, stepDeadlineMs });
-    for (const line of lines) process.stdout.write(`${github ? "::error::" : "✗ "}${line}\n`);
+    const lines = describeStop(script, result, { deadlineMs, fileLimitMs, signal: job.label });
+    for (const line of lines) process.stdout.write(`${marker}${line}\n`);
   } else if (!ok && github) {
     process.stdout.write(`::error::${script} failed (exit ${code})\n`);
   }
@@ -106,17 +116,30 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => setImmediate(() => process.exit(130)));
 }
 
+// The last resort at the job's deadline: a script that a stop could not end in time.
+job.signal?.addEventListener("abort", () => {
+  setTimeout(() => {
+    for (const [script, chunks] of inFlight) {
+      process.stdout.write(`\n── ✗ ${script} (did not end after the stop)\n`);
+      process.stdout.write(Buffer.concat(chunks));
+      process.stdout.write(
+        `${marker}${script} did not end 15 s after it was stopped at ${job.label}.\n`,
+      );
+    }
+    process.exit(1);
+  }, 15_000);
+});
+
 const started = Date.now();
 const queue = [...scripts];
 await Promise.all(
   Array.from({ length: Math.min(jobs, queue.length) }, async () => {
-    while (queue.length > 0 && !step.signal.aborted) await run(queue.shift());
+    while (queue.length > 0 && !job.signal?.aborted) await run(queue.shift());
   }),
 );
-clearTimeout(stepTimer);
-if (step.signal.aborted && queue.length > 0) {
-  const line = `Not started, at the step's ${stepDeadlineMs / 1000} s deadline: ${queue.join(", ")}`;
-  process.stdout.write(`${github ? "::error::" : "✗ "}${line}\n`);
+job.clear();
+if (job.signal?.aborted && queue.length > 0) {
+  process.stdout.write(`${marker}Not started, at ${job.label}: ${queue.join(", ")}\n`);
   for (const script of queue) results.push({ script, ok: false, seconds: "0.0", code: 1 });
 }
 

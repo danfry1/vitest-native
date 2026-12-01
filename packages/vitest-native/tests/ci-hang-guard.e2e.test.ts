@@ -40,6 +40,10 @@ function run(args: string[], env: Record<string, string>, cwd: string) {
       env: {
         ...process.env,
         VN_PROGRESS_LOG: "",
+        // Nor are the CI job's limits theirs.
+        VN_FILE_LIMIT_MS: "",
+        VN_JOB_DEADLINE_MS: "",
+        VN_JOB_STARTED_MS: "",
         ...env,
         NO_COLOR: "1",
         FORCE_COLOR: "0",
@@ -178,7 +182,7 @@ describe("hang guard", () => {
     expect(ms).toBeLessThan(40_000);
   }, 90_000);
 
-  it("ends every script at the step's deadline, reporting the running one and the rest", async () => {
+  it("ends every script at the job's deadline, reporting the running one and the rest", async () => {
     const vitest = `node ${JSON.stringify(path.join(scripts, "vitest.mjs"))} run`;
     const root = scratchProject({
       files: {
@@ -193,13 +197,108 @@ describe("hang guard", () => {
     });
     const { code, output, ms } = await run(
       [path.join(scripts, "..", "run-scripts.mjs"), "--jobs", "1", "hang", "later"],
-      { VN_SCRIPT_DEADLINE_MS: "60000", VN_STEP_DEADLINE_MS: "6000" },
+      {
+        VN_SCRIPT_DEADLINE_MS: "60000",
+        VN_JOB_STARTED_MS: String(Date.now()),
+        VN_JOB_DEADLINE_MS: "15000",
+      },
       root,
     );
     expect(code).toBe(1);
-    expect(output).toMatch(/hang was stopped at the step's 6 s deadline/);
+    expect(output).toMatch(
+      /hang was stopped at the job's deadline, 0\.25 min after the job started/,
+    );
     expect(output).toMatch(/Running: \S*waits\.check\.js \(test "waits"\)/);
-    expect(output).toMatch(/Not started, at the step's 6 s deadline: later/);
+    expect(output).toMatch(/Not started, at the job's deadline.*: later/);
     expect(ms).toBeLessThan(40_000);
   }, 90_000);
+
+  // A stopped script's `close` waits for every holder of its output pipe. A process
+  // outside its process group survives the kill and holds it: before, the deadline fired
+  // and the step still never ended. POSIX only: on Windows the kill takes the whole tree.
+  describe.skipIf(process.platform === "win32")("output held open after the kill", () => {
+    const holder = () =>
+      scratchProject({
+        files: {
+          "package.json": JSON.stringify({
+            name: "fx",
+            private: true,
+            scripts: { hold: "node hold.mjs" },
+          }),
+          "hold.mjs": [
+            `import { spawn } from "node:child_process";`,
+            `import fs from "node:fs";`,
+            `const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] });`,
+            `fs.writeFileSync("holder.pid", String(holder.pid));`,
+            `fs.writeFileSync("script.pid", String(process.pid));`,
+            `console.log("holding");`,
+            `setInterval(() => {}, 1000);`,
+          ].join("\n"),
+        },
+      });
+    const killHolder = (root: string) => {
+      try {
+        process.kill(Number(fs.readFileSync(path.join(root, "holder.pid"), "utf8")), "SIGKILL");
+      } catch {}
+    };
+    const runner = path.join(scripts, "..", "run-scripts.mjs");
+
+    it("still ends the step at a script's deadline", async () => {
+      const root = holder();
+      try {
+        const { code, output, ms } = await run(
+          [runner, "hold"],
+          { VN_SCRIPT_DEADLINE_MS: "3000" },
+          root,
+        );
+        expect(code).toBe(1);
+        expect(output).toMatch(/hold passed its 3 s deadline and was stopped/);
+        expect(output).toMatch(/still held open 8 s after the stop/);
+        expect(output).toMatch(/holding/);
+        expect(ms).toBeLessThan(30_000);
+      } finally {
+        killHolder(root);
+      }
+    }, 90_000);
+
+    it("still ends the step at the job's deadline, with no script deadline set", async () => {
+      const root = holder();
+      try {
+        const { code, output, ms } = await run(
+          [runner, "hold"],
+          { VN_JOB_STARTED_MS: String(Date.now()), VN_JOB_DEADLINE_MS: "3000" },
+          root,
+        );
+        expect(code).toBe(1);
+        expect(output).toMatch(/hold was stopped at the job's deadline/);
+        expect(output).toMatch(/still held open 8 s after the stop/);
+        expect(ms).toBeLessThan(30_000);
+        // The stop reached the script itself, with no script deadline to make it a
+        // process group of its own.
+        const pid = Number(fs.readFileSync(path.join(root, "script.pid"), "utf8"));
+        expect(pid).toBeGreaterThan(0);
+        let alive = true;
+        try {
+          process.kill(pid, 0);
+        } catch {
+          alive = false;
+        }
+        if (alive) process.kill(pid, "SIGKILL");
+        expect(alive).toBe(false);
+      } finally {
+        killHolder(root);
+      }
+    }, 90_000);
+  });
+
+  it("refuses a job deadline with no recorded job start", async () => {
+    const root = scratchProject({ files: { "vitest.config.mjs": CONFIG } });
+    const { code, output } = await run(
+      [path.join(scripts, "with-deadline.mjs"), "60", "--", process.execPath, "-e", ""],
+      { VN_JOB_DEADLINE_MS: "60000" },
+      root,
+    );
+    expect(code).toBe(2);
+    expect(output).toMatch(/VN_JOB_DEADLINE_MS is set but VN_JOB_STARTED_MS is not/);
+  }, 30_000);
 });
