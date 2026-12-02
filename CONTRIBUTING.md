@@ -216,6 +216,7 @@ bun run changeset
 # 2. On a release branch, version the package: bumps package.json, writes CHANGELOG.md.
 bun run changeset version
 #    Add the "Thank you" paragraph at the end of the version's CHANGELOG section (see below).
+#    For a final release (not a candidate), rewrite website/roadmap.md for the release after it.
 #    Open it as "chore(release): <version>" and merge it once CI is green (main is protected).
 
 # 3. Tag the merge commit on main and push the tag.
