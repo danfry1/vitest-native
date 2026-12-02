@@ -1,8 +1,7 @@
 ---
-"vitest-native": patch
+"vitest-native": minor
 ---
 
-**Hot runtime: within one test file, an installed package's file is checked on disk once, not on every load.** Fewer `stat` and read calls per test file. No action needed.
+**Behaviour change: under the hot runtime, an installed package's files are checked on disk once per test file, as under Jest.** Fewer `stat` and read calls per test file. An edit to a file under `node_modules`, or its removal, is seen from the next test file on, not later in the same one. Files outside `node_modules` are still checked on every load.
 
-- Each test file still checks again, so a package changed between test files is seen.
-- Files outside `node_modules` are still checked on every load, so a test that rewrites its own fixture gets the new content.
+Move the edit to a setup step or a separate test file if a test rewrites an installed file and loads it again in the same file.

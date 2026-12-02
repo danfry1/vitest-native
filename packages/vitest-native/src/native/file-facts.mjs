@@ -8,10 +8,18 @@
 // change in a way the engine must notice, so the first answer is kept until the file
 // ends.
 //
+// Jest keeps the same per-file view: its Runtime holds one file-content cache per test
+// file (`_cacheFS`, created in jest-runner's runTest.js and cleared by the Runtime's
+// resetModules and teardown), and resolves through caches of file existence and
+// package.json contents that last the whole run (jest-resolve's fileWalkers.js, cleared
+// only by clearDefaultResolverCache in @jest/core's runJest.js). Known difference: Jest
+// also reads a file again after `jest.resetModules()` within a test file; this memo does
+// not forget at that point.
+//
 // Scope, deliberately narrow:
-// - Only paths under node_modules. A test may write a project file, load it, rewrite it
-//   and load it again within one file; that must see the new content, as it would under
-//   Jest. Installed packages are not edited by the test that loads them.
+// - Only paths under node_modules. Project files stay fresh within a test file: a test
+//   may write its own fixture, load it, rewrite it and load it again, and must get the new
+//   content. Installed packages are not edited by the test that loads them.
 // - Only answers that found the file. A missing file is asked again each time, so a
 //   file that appears later in the same test file is still found.
 // - Only under the hot runtime's ESM generation, the counter its per-file reset advances
