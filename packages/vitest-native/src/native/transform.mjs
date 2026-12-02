@@ -24,6 +24,7 @@ import crypto from "node:crypto";
 import vm from "node:vm";
 import { MessageChannel, receiveMessageOnPort, SHARE_ENV, Worker } from "node:worker_threads";
 import { decorateTransformError } from "./explain.mjs";
+import { statOf } from "./file-facts.mjs";
 import { relativeToRoot, rootSpellingOf } from "./root-spelling.mjs";
 import {
   handleToolchainRequest,
@@ -984,10 +985,11 @@ export function carriesSourceMap(file) {
 export function heldTransform(file, projectRoot, platform = "ios") {
   let st;
   try {
-    st = fs.statSync(file);
+    st = statOf(file);
   } catch {
     return undefined;
   }
+  if (st === undefined) return undefined;
   return ctxFor(projectRoot).mem.get(memoryKey(platform, file, st));
 }
 
@@ -1005,7 +1007,9 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
   // The FILENAME is part of the key because Babel's output depends on it: the
   // preset embeds the absolute path (_jsxFileName) in transformed JSX, so two
   // identical sources at different paths must not share an entry.
-  const st = fs.statSync(file);
+  // Once per test file for an installed package's file (file-facts.mjs); a missing file
+  // throws Node's own error.
+  const st = statOf(file) ?? fs.statSync(file);
   const memKey = memoryKey(platform, file, st);
   const memHit = ctx.mem.get(memKey);
   if (memHit !== undefined) return memHit;

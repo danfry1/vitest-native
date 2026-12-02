@@ -13,6 +13,7 @@ import Module, { isBuiltin } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { packageNameOf } from "./match.mjs";
+import { statOf } from "./file-facts.mjs";
 import { resolvePlatformFile } from "./resolve.mjs";
 import { VitestNativeError } from "../errors.mjs";
 
@@ -369,8 +370,9 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
       const held = memo.get(key);
       // Another realm, or another key of the require hook's (its conditions), may have
       // put it there: a file gone since (a nested copy uninstalled, a fixture a test
-      // deleted) is resolved again, at the cost of one stat per hit, as the hook's memo.
-      if (held !== undefined && fs.statSync(held, { throwIfNoEntry: false })?.isFile()) {
+      // deleted) is resolved again, at the cost of one stat per hit and test file
+      // (file-facts.mjs), as the hook's memo.
+      if (held !== undefined && statOf(held)?.isFile()) {
         counters.hits++;
         return held;
       }
