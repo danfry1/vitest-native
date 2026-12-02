@@ -726,13 +726,34 @@ const EVENT_PROPS: Record<string, keyof ScrollHandlers> = {
   onMomentumScrollEnd: "onMomentumEnd",
 };
 
-/** React's `useRef` in a render, or null outside one (where hooks cannot run). */
+/**
+ * React's `useRef` in a render, or null outside one. Reanimated's own mock gives shared
+ * values outside a render, so its corrected hooks do too (#747). React has no public way
+ * to ask whether a render is in progress, so this reads the hook dispatcher from React 19's
+ * client internals (as resident-health.mjs reads its act queue), and never catches:
+ * - null: no renderer has rendered yet;
+ * - React's context-only dispatcher, which a renderer leaves in place between renders:
+ *   its hooks are all one function that throws "Invalid hook call" (`useRef === useState`).
+ * Otherwise `useRef` runs, and any error it throws propagates.
+ *
+ * React also leaves the context-only dispatcher in place for a rules-of-hooks bug (a hook
+ * in a class component's render, an effect or an event handler), so such a call gets a
+ * fresh value here, as it does from the library's mock, which calls no React hook.
+ * A React without these internals calls `useRef` and throws outside a render; the
+ * installed React's are checked by name in tests/reanimated-mock-corrections.test.ts.
+ * A second copy of React is ruled out where the factory is built (PRESET_REACT_MISMATCH).
+ */
 function useRefOrNull<T>(React: typeof import("react")): { current: T | null } | null {
-  try {
-    return React.useRef<T | null>(null);
-  } catch {
-    return null;
+  const internals = (React as Record<string, any>)
+    .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  if (internals != null && typeof internals === "object" && "H" in internals) {
+    const dispatcher = internals.H;
+    if (dispatcher === null) return null;
+    if (typeof dispatcher.useRef === "function" && dispatcher.useRef === dispatcher.useState) {
+      return null;
+    }
   }
+  return React.useRef<T | null>(null);
 }
 
 /** Whether the library registry holds `file` (native/registry.mjs, through the dispatcher). */

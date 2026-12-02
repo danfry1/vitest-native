@@ -166,7 +166,7 @@ describe("preset: navigation", () => {
       });
     });
 
-    it("a container ref has React Navigation 7's methods, sharing the navigation spies", () => {
+    it("a container ref has React Navigation 7's methods, sharing the navigation spies", async () => {
       const ref = mock.createNavigationContainerRef();
       for (const name of [
         "resetRoot",
@@ -177,10 +177,11 @@ describe("preset: navigation", () => {
       ]) {
         expect(typeof ref[name], name).toBe("function");
       }
+      const screen = (await renderHook(() => mock.useNavigation())).result.current;
       ref.setParams({ id: 4 });
-      expect(mock.useNavigation().setParams).toHaveBeenCalledWith({ id: 4 });
+      expect(screen.setParams).toHaveBeenCalledWith({ id: 4 });
       ref.setOptions({ title: "T" });
-      expect(mock.useNavigation().setOptions).toHaveBeenCalledWith({ title: "T" });
+      expect(screen.setOptions).toHaveBeenCalledWith({ title: "T" });
       expect(ref.isFocused()).toBe(true);
       expect(ref.getId()).toBeUndefined();
       expect(ref.getParent()).toBeUndefined();
@@ -291,13 +292,37 @@ describe("preset: navigation", () => {
     });
   });
 
-  it("useTheme returns a theme with colors", () => {
-    const theme = mock.useTheme();
+  it("useTheme returns a theme with colors", async () => {
+    const theme = (await renderHook(() => mock.useTheme())).result.current;
     expect(theme.dark).toBe(false);
     expect(theme.colors).toBeDefined();
     expect(theme.colors.primary).toBeDefined();
     expect(theme.colors.background).toBeDefined();
   });
+
+  // React Navigation's hooks throw outside a render. The preset's answered a default,
+  // which also hid a hook error inside a render (#747).
+  it.each(["useNavigation", "useRoute", "useTheme"])(
+    "%s throws outside a render, as React Navigation's own does",
+    (hook) => {
+      expect(() => mock[hook]()).toThrow();
+    },
+  );
+
+  it.each(["useNavigation", "useRoute", "useTheme"])(
+    "%s lets an error from React inside a render propagate",
+    async (hook) => {
+      const fromReact = new Error("an error from React's useContext");
+      const throwing = {
+        ...React,
+        useContext: () => {
+          throw fromReact;
+        },
+      } as typeof React;
+      const built = preset.modules["@react-navigation/native"].factory({ React: throwing });
+      await expect(renderHook(() => built[hook]())).rejects.toBe(fromReact);
+    },
+  );
 
   it("ThemeProvider is a component", () => {
     expect(typeof mock.ThemeProvider).toBe("function");
