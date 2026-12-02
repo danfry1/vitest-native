@@ -17,7 +17,9 @@ const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
 // The host the plans below read when they are not handed an automatic count: sysctl
-// answers as `answer` says (null: it fails, as on an Intel Mac).
+// answers as `answer` says (null: it fails, as on an Intel Mac). A test that expects the
+// automatic count stubs the host this way or passes `autoWorkers`: unstubbed, it passes
+// on Linux CI and a Mac with four performance cores, and fails on one with six (#906).
 function sysctlAnswers(answer: string | null) {
   return vi.spyOn(childProcess, "spawnSync").mockReturnValue({
     status: answer === null ? 1 : 0,

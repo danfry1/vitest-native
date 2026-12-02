@@ -22,16 +22,7 @@ description: Measure vitest-native's speed or resource use so the result can be 
    added. Diff `package.json` and the lockfile around every install.
 6. **Prefer counts to clocks for tests.** A performance regression test counts the work
    (builds per worker, resolutions per lookup), not wall-clock time.
-7. **Compute what is fixed for a run once.** A cache created inside a function that runs
-   per test file is rebuilt per file; state that does not change during a run is computed
-   in the plugin and passed to workers.
-8. **One heavy run at a time.** Check first, matching the process rather than text, since
-   your own shell's command line contains the pattern:
-   ```bash
-   pgrep -fl 'node .*vitest(\.mjs)? run'
-   ```
-   To queue behind a run, wait on its PID.
-9. **Keep the machine awake** for long runs (`caffeinate -i` on macOS). A sleeping laptop
-   stalls a run and looks like a hang or a regression.
-10. **A real app's numbers are observations, not capability.** Audit the app's Jest setup
+7. **Compute what is fixed for a run once** (`agents/lanes/runtime.md`, "Conventions").
+8. **One heavy run at a time, on a machine that stays awake** (AGENTS.md, "Traps").
+9. **A real app's numbers are observations, not capability.** Audit the app's Jest setup
    (mocks, mappers, shims) before comparing. Speed claims in docs need this log, linked.

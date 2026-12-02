@@ -1,8 +1,8 @@
 # 0001-b. Ship behaviour changes as entries in one capped, dated flag table
 
-- **Status:** Accepted
+- **Status:** Superseded by [0016-a](0016-a-one-flag-table.md)
 - **Date:** 2026-10-28
-- **Implemented:** Partly: the table holds `experimental.*` entries only; there is no `jestCompat.*` kind, no lifetime cap of five, and no field recording the decision.
+- **Implemented:** Partly: the table holds only changes not yet the default, as 0016-a states; a decided change to a default ships in a minor with a "Behaviour change:" changeset instead. There is no `jestCompat.*` kind, no lifetime cap of five, and no field recording the decision.
 - **Enforced by:** `packages/vitest-native/tests/flags.test.ts`
 - **Related:** [0001-a](0001-a-build-in-place.md) (depends on), [0002-c](0002-c-rules-as-tests.md) (the test that checks it)
 
