@@ -78,6 +78,7 @@ export const SECTIONS: Section[] = [
     pages: [
       { text: 'All releases', link: '/releases/' },
       { text: 'Roadmap', link: '/roadmap' },
+      { text: '0.16', link: '/releases/0.16' },
       { text: '0.15', link: '/releases/0.15' },
       { text: '0.14', link: '/releases/0.14' },
     ],

@@ -105,6 +105,10 @@
   - `instanceof View` used to throw "Right-hand side of 'instanceof' is not callable", because React Native's View is not a class. It is now true for View, Animated.View and Pressable refs, and false for Text and ScrollView refs.
   - View refs inherit from `View.prototype`, so a method a suite defines there (react-native-paper's Menu tests add `querySelector`) can be called on a ref.
 
+### Thank you
+
+Thank you to [@swey](https://github.com/swey) and [@YevheniiKotyrlo](https://github.com/YevheniiKotyrlo) for the issues and pull requests in this release.
+
 ## 0.15.1
 
 ### Patch Changes
