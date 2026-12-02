@@ -741,7 +741,10 @@ const EVENT_PROPS: Record<string, keyof ScrollHandlers> = {
  * fresh value here, as it does from the library's mock, which calls no React hook.
  * A React without these internals calls `useRef` and throws outside a render; the
  * installed React's are checked by name in tests/reanimated-mock-corrections.test.ts.
- * A second copy of React is ruled out where the factory is built (PRESET_REACT_MISMATCH).
+ * Not covered: a second copy of React reads as outside a render here (its dispatcher is
+ * null or context-only while the renderer's copy renders). Under the native engine the
+ * factory refuses a copy resolved from another path (PRESET_REACT_MISMATCH); the mock
+ * engine does not check, and neither sees two instances of one React file.
  */
 function useRefOrNull<T>(React: typeof import("react")): { current: T | null } | null {
   const internals = (React as Record<string, any>)
