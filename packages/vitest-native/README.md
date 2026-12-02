@@ -127,7 +127,7 @@ module hooks work; on an older Node the plugin stops at startup with `UNSUPPORTE
 - [Third-party presets](https://vitest-native.danfry.dev/guide/presets) (Reanimated, Gesture Handler, Navigation, …)
 - [Expo](https://vitest-native.danfry.dev/guide/expo) · [Plugin options](https://vitest-native.danfry.dev/guide/plugin-options) · [Test helpers](https://vitest-native.danfry.dev/guide/helpers)
 - [Coverage](https://vitest-native.danfry.dev/guide/coverage) · [CLI](https://vitest-native.danfry.dev/guide/cli) · [Troubleshooting](https://vitest-native.danfry.dev/guide/troubleshooting)
-- [Release notes for 0.14](https://vitest-native.danfry.dev/releases/0.14) · [Changelog](https://github.com/danfry1/vitest-native/blob/main/packages/vitest-native/CHANGELOG.md)
+- [Release notes](https://vitest-native.danfry.dev/releases/) · [Changelog](https://github.com/danfry1/vitest-native/blob/main/packages/vitest-native/CHANGELOG.md)
 
 ## Status
 
@@ -136,6 +136,14 @@ Beta. What is covered by semver, what is experimental and what 1.0 will mean are
 vitest-native is the maintained successor to
 [`vitest-community/vitest-react-native`](https://github.com/vitest-community/vitest-react-native),
 rebuilt for Vitest 5; see [migrating from it](https://vitest-native.danfry.dev/migration/from-vitest-react-native).
+
+## Roadmap and feedback
+
+The [roadmap](https://vitest-native.danfry.dev/roadmap) says what the next release is for and what
+comes after it. If something doesn't work, a library isn't covered, or an error leaves you unsure
+what to do, please [report a bug](https://github.com/danfry1/vitest-native/issues/new?template=bug_report.yml)
+or [request a feature](https://github.com/danfry1/vitest-native/issues/new?template=feature_request.yml).
+Every issue is read and answered.
 
 ## Contributing
 
