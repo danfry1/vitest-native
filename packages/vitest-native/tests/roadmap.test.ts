@@ -78,8 +78,12 @@ describe("website/roadmap.md", () => {
   });
 });
 
-describe("README.md", () => {
-  const readme = read("README.md");
+// GitHub shows the repository's README and npm shows the package's: both are checked.
+describe.each([
+  ["README.md", ["README.md"]],
+  ["packages/vitest-native/README.md", ["packages", "vitest-native", "README.md"]],
+])("%s", (_name, parts) => {
+  const readme = read(...parts);
   const section = (heading: string) => {
     const from = readme.indexOf(`\n## ${heading}\n`);
     expect(from, heading).toBeGreaterThan(-1);

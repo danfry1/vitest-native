@@ -16,12 +16,12 @@ far along they are, are on the [GitHub milestones](https://github.com/danfry1/vi
   as looking up or reading the same file again. Correctness never trades for speed. The 0.17
   release page will report what was measured against Jest, and how; this page quotes no number
   before then.
-- **One owner per package by default.** Today a package can load twice in one test file, once
-  through Vite and once through Node's `require`, and a `vi.mock` may not reach the second copy
-  (see [what `vi.mock` reaches](/guide/mocking#what-vi-mock-reaches)). The goal is that each
-  package loads once and every mock reaches it, as under Jest, with an option to keep today's
-  behaviour. It becomes the default only if it passes its comparison on real apps and is no
-  slower.
+- **One owner per package by default.** Under the native engine, a package can load twice in one
+  test file, once through Vite and once through Node's `require`, and a `vi.mock` may not reach
+  the second copy (see [what `vi.mock` reaches](/guide/mocking#what-vi-mock-reaches)). The goal
+  is that each package loads once and every mock reaches it, as under Jest, with an option to keep
+  today's behaviour. It becomes the default only if it passes its comparison on real apps and is
+  no slower.
 
 Follow the work on the [0.17.0 milestone](https://github.com/danfry1/vitest-native/milestone/7).
 
