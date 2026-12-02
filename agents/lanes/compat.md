@@ -35,7 +35,7 @@ The Jest compatibility layer, library presets, the mock engine and matchers: eve
 - **`nodeMocks` serves a mocked ESM import as a facade that `require`s the file by absolute path.** A registry match by file is not enough: `mayIntercept` must also let that path through, or the load goes to Node unmocked (#898).
 - **Jest decides an explicit mock by module id and a root `__mocks__` mock by request name.** Keep root mocks apart (`byName` in `node-registry.mjs`), so an explicit `jest.mock` or `jest.unmock` never removes them from other copies.
 - **Vitest fake timers leave `queueMicrotask` real; Jest's don't.** In Vitest 5.1, passing only `toNotFake` adds `nextTick` and `queueMicrotask` back to it, so faking `queueMicrotask` needs an explicit `toFake`. `vi.useFakeTimers(config)` also overrides a project's own `test.fakeTimers.toFake`.
-- **Vitest spreads the project's `test.fakeTimers` under every `vi.useFakeTimers(config)`, and sinon refuses `toFake` beside `toNotFake`** (by key, so `toNotFake: undefined` does not help). Read the worker's config, not the plugin's (`jest-object.mjs`).
+- **Vitest spreads the project's `test.fakeTimers` under every `vi.useFakeTimers(config)`, and sinon refuses `toFake` beside `toNotFake`** (by key, so `toNotFake: undefined` does not help). Under a project `toNotFake`, pass the list as `toNotFake`, and read the worker's config, not the plugin's (`jest-object.mjs`).
 - **A Vitest 5 inline project extends the config that declares it unless it sets `extends: false`,** `test.include` and `fakeTimers` included.
 
 ## Not ours (recognise these and send them back)

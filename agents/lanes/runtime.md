@@ -32,7 +32,7 @@ The native engine: ownership, resolution, the Node front door, loaders, workers,
 
 ## Conventions
 - **Every "is this file under the root?" check goes through `root-spelling.mjs`** (`rootSpellingOf`, `relativeToRoot`). A raw `startsWith(root + sep)` or `path.relative` broke on Windows 8.3 short names and letter case. A lint rule enforces this.
-- **Choose the realpath spelling deliberately and comment which one.** `fs.realpathSync` keeps the spelling a path was given in, as `Module._cache` keys do. `.native` returns the long name in on-disk case, as Vite ids do, with forward slashes.
+- **Choose the realpath spelling deliberately and comment which one.** `fs.realpathSync` keeps the spelling a path was given in, as `Module._cache` keys do. `.native` returns the long name in on-disk case, as Vite ids do, with forward slashes. A differently cased root on a case-insensitive disk reproduces the mismatch on macOS.
 - **Generated code interpolates only `jsString(value)`.** Escape a path before building a regex from it (`escapeRegExp` from `src/regexp.ts`).
 - **Compute fixed-per-run state once, in the plugin,** and pass it to workers: a cache created inside per-file setup is rebuilt for every file. Test expensive per-file setup with counts.
 - **Scope a resolution rewrite to the package that needs it.**

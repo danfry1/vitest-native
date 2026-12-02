@@ -24,9 +24,8 @@ linked, not restated.
   - tests are written first and mutation-checked;
   - `bun run test`, `bun run typecheck`, `bun run lint` and
     `bun run format:check` pass;
-  - it has a changeset if `scripts/check-changeset.mjs` requires one. It
-    requires one for shipped code; docs-only and CI-only changes need none
-    (`/CONTRIBUTING.md`, "Development Workflow").
+  - it has a changeset if `scripts/check-changeset.mjs` requires one
+    (`/CONTRIBUTING.md`, "Development Workflow", says when).
 - **When you learn something that will stay true,** add it to your lane's
   file in the same pull request.
 
@@ -115,11 +114,11 @@ adds its own tests, its own changeset, and its own guide page.
   whose default is not yet decided, goes behind the flag table in
   `src/flags.ts` (`{name, adr, since, decideBy}`) as an opt-in
   `experimental.*` option. At most 2 flags are live, and a flag past its
-  `decideBy` date blocks release. A decided change to a default or behaviour
-  ships in a minor release, with a "Behaviour change:" changeset that names
-  the upgrade step, and the way to keep the old behaviour where there is one
-  (`agents/lanes/delivery.md`). Refactors ship
-  without either. (ADR 0016-a)
+  `decideBy` date blocks release (ADR 0016-a). A decided change to a default
+  or behaviour ships in a minor release, with a "Behaviour change:"
+  changeset that names the upgrade step, and the way to keep the old
+  behaviour where there is one (`agents/lanes/delivery.md`). Refactors ship
+  without either.
 - **No structural scorecard metric may rise:** patch sites, environment
   switches, private globals and swallowed catches. (ADR 0002;
   `scorecard.json`)
