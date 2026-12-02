@@ -85,11 +85,38 @@ describe("a resolution held from an earlier require", () => {
     expect(resolveWith(["require", "node"])).toBe(plain[1]);
   });
 
-  // A held resolution whose installed file is removed is resolved again at the next test
-  // file, not within this one: each file checks an installed file once, as Jest reads it
-  // once per test file (file-facts.mjs, #935). The file-facts boundary pairs
-  // (hot-isolation 22/23, hot-fresh-runtime c/d) remove a nested copy and an entry file,
-  // and the next file reaches the outer copy and fails as Node does.
+  // Within one hot test file an installed file is checked once, as Jest reads it once per
+  // test file (file-facts.mjs, #935), so a removal is seen from the next test file on:
+  // the file-facts boundary pairs (hot-isolation 22/23, hot-fresh-runtime c/d) prove
+  // that. Without the hot runtime every load still goes to the disk, which these prove.
+  const hot = Boolean(
+    (globalThis as { __vitest_native_hot_reset?: unknown }).__vitest_native_hot_reset,
+  );
+
+  it.skipIf(hot)(
+    "is resolved again once its file is gone, reaching the outer copy as Node does",
+    () => {
+      exportsPackage("ro", "removed-q", "outer");
+      const inner = exportsPackage("ro/inner", "removed-q", "inner");
+      const req = requireFrom("ro/inner");
+      expect(req("removed-q")).toBe("inner");
+      delete req.cache[inner];
+      fs.rmSync(path.join(root, "ro/inner/node_modules"), { recursive: true });
+      expect(req("removed-q")).toBe("outer");
+    },
+  );
+
+  it.skipIf(hot)("is resolved again once its entry file is gone, failing as Node does", () => {
+    const entry = exportsPackage("ge", "gone-entry-q", "here");
+    const req = requireFrom("ge");
+    expect(req("gone-entry-q")).toBe("here");
+    delete req.cache[entry];
+    // The package stays; only the file its `exports` names is removed.
+    fs.rmSync(entry);
+    expect(() => req("gone-entry-q")).toThrow(
+      expect.objectContaining({ code: "MODULE_NOT_FOUND" }),
+    );
+  });
 
   it("is dropped when the source extensions change", () => {
     const update = (globalThis as { __vitest_native_require_hooks_update?: (next: object) => void })

@@ -55,9 +55,11 @@ it("checks a compiled package's file on disk once however often it loads", () =>
 it("compares an imported package's source with its file once however often it loads", async () => {
   // A CommonJS file imported by Node in each generation the hot runtime stamps
   // (`vnhot`): the loader compares the source Node read with the file and stats it
-  // for the generation's fingerprint. The comparison read happens only where Node leaves
-  // a CommonJS load to this loader (24.18 and later, 26); on earlier Node 24 releases Node
-  // reloads it through its CommonJS loader and only the stat is asserted.
+  // for the generation's fingerprint. The fingerprint stat happens on every supported
+  // Node, so the stat count proves the memo everywhere. The comparison read happens only
+  // where Node leaves the CommonJS load to this loader (24.18 and later, 26); on Node 22
+  // and earlier 24 releases Node reloads it through its CommonJS loader, no read is made
+  // with or without the memo, and the read count proves nothing there.
   write("node_modules/vn-cjs-pkg/package.json", '{"name":"vn-cjs-pkg"}');
   const file = write("node_modules/vn-cjs-pkg/index.js", 'exports.kind = "cjs";\n');
   const nativeImport = req(path.join(import.meta.dirname, "native-import.cjs")) as (

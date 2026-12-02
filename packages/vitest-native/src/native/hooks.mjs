@@ -664,8 +664,9 @@ export function installRequireHooks(
           const held = resolutions.get(key);
           // A bare request's hit costs one stat, once per test file (file-facts.mjs): a
           // file removed since (a nested copy uninstalled, a fixture a test deleted) is
-          // resolved again, as Node would, instead of failing to load. A relative one is answered as the platform resolution's own
-          // cache would answer it (resolve.mjs), which does not look at the disk again.
+          // resolved again, as Node would, instead of failing to load. A relative one is
+          // answered as the platform resolution's own cache would answer it
+          // (resolve.mjs), which does not look at the disk again.
           if (held !== undefined && (request.startsWith(".") || statOf(held)?.isFile())) {
             resolutionStats.hits++;
             resolved = held;
