@@ -320,7 +320,8 @@ describe("preset: navigation", () => {
         },
       } as typeof React;
       const built = preset.modules["@react-navigation/native"].factory({ React: throwing });
-      await expect(renderHook(() => built[hook]())).rejects.toBe(fromReact);
+      // RNTL 13's renderHook throws; 14's rejects. An async call covers both.
+      await expect((async () => renderHook(() => built[hook]()))()).rejects.toBe(fromReact);
     },
   );
 
