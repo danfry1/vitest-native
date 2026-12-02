@@ -1,20 +1,26 @@
 // What one test file has learned about installed files: their stat and their bytes.
 //
 // The hot runtime loads the same library again in every test file, and within one file
-// loads its modules again and again (a reset of the module registry, each generation of
-// an ES module import). Every load checked the disk afresh: one stat to confirm a held
-// resolution still names a file, one to key the held compiled output, and one read to
-// confirm Node's source is the file's (#935). Inside one test file those answers cannot
+// asks about its files again and again: Node resolves every `require` before it looks in
+// its cache, and each generation of an ES module import loads the file again. Each time
+// checked the disk afresh: one stat to confirm a held resolution still names a file, one
+// to key the held compiled output, and one read to confirm Node's source is the file's
+// (#935). Inside one test file those answers cannot
 // change in a way the engine must notice, so the first answer is kept until the file
 // ends.
 //
 // Jest keeps the same per-file view: its Runtime holds one file-content cache per test
-// file (`_cacheFS`, created in jest-runner's runTest.js and cleared by the Runtime's
-// resetModules and teardown), and resolves through caches of file existence and
-// package.json contents that last the whole run (jest-resolve's fileWalkers.js, cleared
-// only by clearDefaultResolverCache in @jest/core's runJest.js). Known difference: Jest
-// also reads a file again after `jest.resetModules()` within a test file; this memo does
-// not forget at that point.
+// file (`_cacheFS`, jest-runner's runTest.js). Jest also empties it on
+// `jest.resetModules()`; this memo is not cleared there, because a reset here renews
+// project modules only and never loads an installed file again (isResettable in
+// jest-compat/node-registry.mjs; website/guide/jest-compat.md, "Remaining differences"),
+// so the memo is not consulted after one. tests-native/hot-jest-compat/11 pins that: a
+// reset that renews installed packages must clear this memo too.
+//
+// Intended difference: Jest resolves through caches of file existence and package.json
+// contents that last the whole run (jest-resolve's fileWalkers.js, cleared only by
+// clearDefaultResolverCache in @jest/core's runJest.js). Here a held resolution is
+// checked again at every test file, so a package removed between files is seen sooner.
 //
 // Scope, deliberately narrow:
 // - Only paths under node_modules. Project files stay fresh within a test file: a test
