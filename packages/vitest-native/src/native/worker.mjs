@@ -138,7 +138,8 @@ globalThis.__vitest_native_hot_reset = (file) => {
   globalThis.__vitest_native_registry_reset?.();
   // Advance the ESM generation so externalized packages a test file `import`s are
   // re-evaluated instead of served from Node's uninvalidatable ESM registry, and let go
-  // of the generations no file uses any more (releaseGenerations in loader.mjs).
+  // of the generations no file uses any more (releaseGenerations in loader.mjs). What
+  // the previous file learned about installed files goes with it (file-facts.mjs).
   const hot = globalThis.__vitest_native_hot_generation;
   let released = 0;
   if (hot) {

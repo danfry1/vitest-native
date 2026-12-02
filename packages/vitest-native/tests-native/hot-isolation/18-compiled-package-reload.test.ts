@@ -62,20 +62,9 @@ const write = (rel: string, source: string) => {
   return target;
 };
 
-// ES module syntax, which Node cannot run as CommonJS, so the engine compiles it.
-it("compiles a compiled package's file again after a same-size edit with a later mtime", () => {
-  const edited = write("node_modules/untranspiled-jsx-lib/edited.js", 'export const edit = "a";\n');
-  const load = () => {
-    delete req.cache[edited];
-    return (req(edited) as { edit: string }).edit;
-  };
-  expect(load()).toBe("a");
-  const { mtime } = fs.statSync(edited);
-  fs.writeFileSync(edited, 'export const edit = "b";\n');
-  const later = new Date(mtime.getTime() + 5000);
-  fs.utimesSync(edited, later, later);
-  expect(load()).toBe("b");
-});
+// An installed file edited within a test file is not compiled again until the next
+// file, as Jest reads each file once per test file (file-facts.mjs, #935); the
+// file-facts boundary pair (22/23) proves the next file compiles the edit.
 
 it("imports a package's published TypeScript again without reading it", async () => {
   write("node_modules/ts-only-pkg/package.json", JSON.stringify({ name: "ts-only-pkg" }));
