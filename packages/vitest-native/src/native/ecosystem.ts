@@ -107,10 +107,27 @@ const MAX_RUNTIME_FILES = 5000;
 const PACKAGE_SPECIFIER = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/|$)/;
 const runtimeMemo = new Map<string, Set<string>>();
 
+/**
+ * A TypeScript source's extensions for a JavaScript one: a TypeScript library imports its
+ * own `./thing.js` (NodeNext, as TypeScript requires) where only `./thing.ts` exists in
+ * source, and Expo's packages publish that source.
+ */
+const TS_FOR_JS: Record<string, string[]> = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+};
+
 /** The file a relative specifier names from `fromDir`, as Metro and Node find it, or null. */
 function runtimeFile(base: string): string | null {
   const isFile = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true;
   if (isFile(base)) return base;
+  const jsExt = path.extname(base);
+  for (const ts of TS_FOR_JS[jsExt] ?? []) {
+    const source = base.slice(0, -jsExt.length) + ts;
+    if (isFile(source)) return source;
+  }
   for (const ext of RUNTIME_EXTENSIONS) if (isFile(base + ext)) return base + ext;
   for (const ext of RUNTIME_EXTENSIONS) {
     const index = path.join(base, `index${ext}`);
@@ -141,8 +158,8 @@ function exportTargets(exportsField: unknown): string[] {
  * root) through relative requires and imports, with comments and type-only imports left
  * out. Its config plugin, scripts and type declarations are not reached, so a package
  * that names another only there (expo-constants' `expo`, from `expo/config`) does not
- * load it. Read once per directory and process. For the peer edge only (see the closure
- * walk).
+ * load it. Read once per directory per detection (runtimeMemo is cleared when each
+ * detection starts). For the peer edge only (see the closure walk).
  */
 function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<string> {
   let names = runtimeMemo.get(dir);
@@ -1075,8 +1092,10 @@ export function detectEcosystemPackages(
    * once it resolves, the package's import loads it, as under Metro and Jest. Skipping
    * every optional peer (#883) left `expo` walked by nobody when a workspace library lists
    * it as an optional peer and imports it, so Node ran expo-modules-core and expo-asset as
-   * published (#975). A required peer that is detected in its own right is followed too.
-   * The import test keeps out a peer nothing loads: expo's optional web peers (which grew
+   * published (#975). A required peer that is detected in its own right is followed too,
+   * and so is a workspace member's own optional React Native peer, without the import
+   * test (see below). For an installed package, the import test keeps out a peer nothing
+   * loads: expo's optional web peers (which grew
    * one Expo app from 157 to 206 compiled packages when every optional peer into a
    * detected package was followed), and expo-constants' required `expo`, named only in its
    * config plugin, scripts and types (a library that only dev-depends on expo-constants
@@ -1094,9 +1113,22 @@ export function detectEcosystemPackages(
       const installed = dependencyOf(pkg, peer);
       if (!installed || walked.has(installed.dir)) continue;
       const optional = peersMeta?.[peer]?.optional === true;
-      const loaded =
-        dependsOnReactNative(installed.manifest) && runtimeImports(pkg.dir, pkg.manifest).has(peer);
-      if ((!optional && detectedSet.has(peer)) || loaded) out.push([peer, installed]);
+      if (!optional && detectedSet.has(peer)) {
+        out.push([peer, installed]);
+        continue;
+      }
+      if (!dependsOnReactNative(installed.manifest)) continue;
+      // A workspace member's own peer, optional or not: declared by the project's source
+      // and installed for it, it is followed without reading its imports. Workspace source
+      // is TypeScript of any shape (NodeNext `./x.js` imports, a `main` naming an unbuilt
+      // dist/), where a missed import would be #975 again. The import test stays for
+      // installed packages, where following every optional peer compiled expo's web peers.
+      if (
+        (optional && !NODE_MODULES_DIR.test(pkg.dir)) ||
+        runtimeImports(pkg.dir, pkg.manifest).has(peer)
+      ) {
+        out.push([peer, installed]);
+      }
     }
     return out;
   };

@@ -30,11 +30,29 @@ const link = (target: string, at: string) => {
   fs.symlinkSync(target, at, "junction");
 };
 
+/**
+ * @w/ui's source, by shape: CommonJS that requires expo-ish; a TypeScript NodeNext library
+ * whose entry re-exports `./thing.js` (only `thing.ts` exists); one whose `main` names a
+ * dist/ that is not built; and one that never imports expo-ish.
+ */
+const SOURCES = {
+  commonjs: { main: "index.js", files: { "index.js": 'module.exports = require("expo-ish");\n' } },
+  nodenext: {
+    main: "src/index.ts",
+    files: {
+      "src/index.ts": 'export * from "./thing.js";\n',
+      "src/thing.ts": 'export { x } from "expo-ish";\n',
+    },
+  },
+  unbuilt: { main: "dist/index.js", files: { "src/index.ts": 'export { x } from "expo-ish";\n' } },
+  none: { main: "index.js", files: { "index.js": "module.exports = {};\n" } },
+} satisfies Record<string, { main: string; files: Record<string, string> }>;
+
 type Ui = {
   /** How @w/ui lists expo-ish. */
   expo: "optional-peer" | "dependency";
-  /** @w/ui's index.js; it imports expo-ish unless given. */
-  source?: string;
+  /** @w/ui's source; CommonJS that requires expo-ish unless given. */
+  source?: keyof typeof SOURCES;
   /** @w/ui's `exports` leave out ./package.json, so it is not detected, only reached. */
   undetected?: boolean;
 };
@@ -45,11 +63,8 @@ type Ui = {
  * lists expo-ish; expo-ish (React Native) depends on core-ish, which only expo-ish's
  * directory resolves.
  */
-function workspace({
-  expo,
-  source = 'module.exports = require("expo-ish");\n',
-  undetected = false,
-}: Ui) {
+function workspace({ expo, source = "commonjs", undetected = false }: Ui) {
+  const { main, files } = SOURCES[source];
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-optional-peer-")));
   roots.push(root);
   write(path.join(root, "package.json"), { name: "w", private: true, workspaces: ["packages/*"] });
@@ -82,8 +97,8 @@ function workspace({
   write(path.join(ui, "package.json"), {
     name: "@w/ui",
     version: "1.0.0",
-    main: "index.js",
-    ...(undetected ? { exports: { ".": "./index.js" } } : {}),
+    main,
+    ...(undetected ? { exports: { ".": `./${main}` } } : {}),
     dependencies: { "react-native": "*", ...(expo === "dependency" ? { "expo-ish": "*" } : {}) },
     ...(expo === "optional-peer"
       ? {
@@ -93,7 +108,7 @@ function workspace({
         }
       : {}),
   });
-  write(path.join(ui, "index.js"), source);
+  for (const [file, text] of Object.entries(files)) write(path.join(ui, file), text);
   link(ui, path.join(app, "node_modules", "@w", "ui"));
   link(store("react-native"), path.join(app, "node_modules", "react-native"));
   link(store("react-native"), path.join(ui, "node_modules", "react-native"));
@@ -113,29 +128,26 @@ describe("ecosystem detection: an installed optional peer a reached package load
     expect(detected).toEqual(expect.arrayContaining(["expo-ish", "core-ish"]));
   });
 
-  it("is detected but not walked when the package never loads it", () => {
-    const detected = detectEcosystemPackages(
-      workspace({ expo: "optional-peer", source: "module.exports = {};\n" }),
-    );
-    expect(detected).toContain("expo-ish");
-    expect(detected).not.toContain("core-ish");
-  });
+  // A workspace library's own optional peer is followed without reading its imports:
+  // workspace source is TypeScript of any shape, and a missed import is this bug again.
+  for (const source of ["nodenext", "unbuilt", "none"] as const) {
+    it(`is walked from a workspace library whatever its source looks like (${source})`, () => {
+      expect(detectEcosystemPackages(workspace({ expo: "optional-peer", source }))).toEqual(
+        expect.arrayContaining(["expo-ish", "core-ish"]),
+      );
+    });
+  }
 
   it("is walked from a workspace library that is reached but not detected", () => {
     // The library's exports leave out ./package.json, so only the reached-member seed
     // finds it, and that seed read only its `dependencies`.
-    const detected = detectEcosystemPackages(
-      workspace({ expo: "optional-peer", undetected: true }),
-    );
-    expect(detected).not.toContain("@w/ui");
-    expect(detected).toEqual(expect.arrayContaining(["expo-ish", "core-ish"]));
-  });
-
-  it("is not walked from a reached library that never loads it", () => {
-    const detected = detectEcosystemPackages(
-      workspace({ expo: "optional-peer", undetected: true, source: "module.exports = {};\n" }),
-    );
-    expect(detected).not.toContain("core-ish");
+    for (const source of ["commonjs", "nodenext"] as const) {
+      const detected = detectEcosystemPackages(
+        workspace({ expo: "optional-peer", undetected: true, source }),
+      );
+      expect(detected).not.toContain("@w/ui");
+      expect(detected).toEqual(expect.arrayContaining(["expo-ish", "core-ish"]));
+    }
   });
 });
 
@@ -145,7 +157,7 @@ describe("ecosystem detection: an installed optional peer a reached package load
  * on a package that ships JSX and declares no react-native, which only the walk can find.
  */
 describe("ecosystem detection: an installed library's optional peer it loads", () => {
-  function hoisted(loads: boolean, peerInstalled = true) {
+  function hoisted(loads: boolean | "nodenext", peerInstalled = true) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-optional-peer-")));
     roots.push(root);
     write(path.join(root, "package.json"), {
@@ -169,8 +181,17 @@ describe("ecosystem detection: an installed library's optional peer it loads", (
         peerDependencies: { "react-native": "*", "gesture-ish": "*" },
         peerDependenciesMeta: { "gesture-ish": { optional: true } },
       },
-      loads ? 'module.exports = require("gesture-ish");\n' : "module.exports = {};\n",
+      loads === true ? 'module.exports = require("gesture-ish");\n' : "module.exports = {};\n",
     );
+    if (loads === "nodenext") {
+      // TypeScript source as Expo publishes it: the entry re-exports `./thing.js`, and only
+      // thing.ts, which imports the peer, exists.
+      const kit = path.join(root, "node_modules", "kit-ish");
+      const manifest = JSON.parse(fs.readFileSync(path.join(kit, "package.json"), "utf8"));
+      write(path.join(kit, "package.json"), { ...manifest, main: "src/index.ts" });
+      write(path.join(kit, "src", "index.ts"), 'export * from "./thing.js";\n');
+      write(path.join(kit, "src", "thing.ts"), 'export { pan } from "gesture-ish";\n');
+    }
     if (peerInstalled) {
       pkg(
         "gesture-ish",
@@ -186,6 +207,10 @@ describe("ecosystem detection: an installed library's optional peer it loads", (
     expect(detectEcosystemPackages(hoisted(true))).toEqual(
       expect.arrayContaining(["kit-ish", "gesture-ish", "jsx-internals"]),
     );
+  });
+
+  it("finds the import in TypeScript source that names its files `.js`", () => {
+    expect(detectEcosystemPackages(hoisted("nodenext"))).toContain("jsx-internals");
   });
 
   it("does not walk it when the library never loads it", () => {

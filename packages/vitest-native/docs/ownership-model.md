@@ -140,9 +140,13 @@ installed package that depends on React Native, whether or not the project decla
   entries reach. Optional decides only whether a peer is installed; once it resolves, the
   package's import loads it, as under Metro and Jest (#975: a workspace library listing
   `expo` as an optional peer, whose import left expo's dependencies uncompiled). A required
-  peer that is detected in its own right is followed too. An optional peer the package never
-  loads (expo's web peers) is not: it is detected like any installed package, and its
-  dependencies are walked only when some other edge reaches it.
+  peer that is detected in its own right is followed too. A workspace member's own optional
+  React Native peer is followed without reading its imports: workspace source is TypeScript
+  of any shape (`./thing.js` naming `thing.ts`, a `main` naming an unbuilt `dist/`), and an
+  import the scan misses would leave the peer's dependencies uncompiled. The scan maps a
+  `.js`, `.mjs` or `.cjs` import to its TypeScript source. An installed package's optional
+  peer it never loads (expo's web peers) is not followed: it is detected like any installed
+  package, and its dependencies are walked only when some other edge reaches it.
 
 Measured with these rules (packages Node compiles, before and after):
 

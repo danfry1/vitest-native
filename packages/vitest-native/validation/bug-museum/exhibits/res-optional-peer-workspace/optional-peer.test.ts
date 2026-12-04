@@ -1,6 +1,6 @@
-// museum-ui requires museum-expo, its optional peer; museum-expo requires
-// museum-modules-core, whose build/ is ES modules split by platform, as
-// expo-modules-core's is.
+// museum-ui, a TypeScript library read from source, imports museum-expo, its
+// optional peer; museum-expo requires museum-modules-core, whose build/ is ES
+// modules split by platform, as expo-modules-core's is.
 import { expect, test } from "vitest";
 import { emitterName } from "museum-ui";
 

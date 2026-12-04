@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { docsUrl } from "../docs-url.mjs";
 import { VitestNativeError } from "../errors.mjs";
+import { listDirectory } from "./resolve.mjs";
 
 /** The npm package name owning `file`, from its deepest node_modules segment, or null. */
 export function packageNameFromPath(file) {
@@ -102,7 +103,9 @@ export function explainUncompiledDependency(err, file, entries) {
   // The file Node could not compile or link, or the dependency's file whose import it could
   // not resolve: any of its files, however deep in the ES module graph the CommonJS load
   // entered.
-  const failed = compileFailure(err, file) || linkFailure(err, file) ? file : unlinkedImporter(err);
+  const failed = compileFailure(err, file)
+    ? file
+    : (linkedExportSource(err, file, entries) ?? unlinkedImporter(err));
   if (!failed) return null;
   const norm = String(failed).replace(/\\/g, "/");
   const name = packageNameFromPath(norm);
@@ -142,25 +145,119 @@ function ranIn(err, file) {
 }
 
 /** Node's link error for an import of a name the imported module does not export. */
-const UNLINKED_EXPORT = /^The requested module '[^']+' does not provide an export named /;
+const UNLINKED_EXPORT =
+  /^The requested module '([^']+)' does not provide an export named '([^']+)'/;
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
+const PLATFORM_SUFFIX = /\.(?:native|ios|android|web)$/;
+const MAX_LINK_SCAN_FILES = 5000;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /**
  * Node loaded `file` as an ES module (require(esm)) and could not link its graph: an import
- * names an export the imported module does not provide. Linking runs before any module of
- * the graph does, so nothing ran, and the error names neither the importer nor the package
- * (#975: an Expo dependency's ES module build, whose extensionless import resolves to a
- * platform file without the named export; compiled to CommonJS, the import is a property
- * read). It is attributed to `file`, the dependency's file the CommonJS load entered.
- * Matched on Node's sentence, never on the export's name; a SyntaxError with a stack frame
- * inside `file` is one the file threw as it ran.
+ * names an export the module it resolved to does not provide. Linking runs before any
+ * module of the graph does, so nothing ran, and the error names neither the importer nor
+ * the package. That is a dependency loaded as published when its source does provide the
+ * name: a platform file resolved in place of the one that exports it, or an ES module build
+ * whose exports Node loses across its CommonJS boundary (#975: expo-modules-core's
+ * `./EventEmitter`, which exports `EventEmitter`). Compiled to CommonJS, the import is a
+ * property read.
+ *
+ * The evidence is that file: one named after the requested module (any platform suffix,
+ * any source extension) in an uncompiled dependency recorded in `entries`, whose source
+ * exports the name. That file is returned, so the error names the package that owns it,
+ * which may not be `file`'s. With no such file, the export is genuinely missing and Node's
+ * own error stands: compiling cannot fix it. A relative request only; a stack frame inside
+ * `file` means it ran, and the error is its own.
  */
-function linkFailure(err, file) {
-  return (
-    err?.name === "SyntaxError" &&
-    !String(err.message).startsWith("[vitest-native]") &&
-    UNLINKED_EXPORT.test(String(err.message)) &&
-    !ranIn(err, file)
+function linkedExportSource(err, file, entries) {
+  if (err?.name !== "SyntaxError" || String(err.message).startsWith("[vitest-native]")) {
+    return null;
+  }
+  const found = UNLINKED_EXPORT.exec(String(err.message));
+  if (!found || !found[1].startsWith(".") || ranIn(err, file)) return null;
+  const base = path.basename(found[1]).replace(SOURCE_FILE, "").replace(PLATFORM_SUFFIX, "");
+  const name = found[2];
+  if (!IDENTIFIER.test(name)) return null;
+  const exported = new RegExp(
+    `\\bexport\\s+(?:(?:async\\s+)?function\\*?|class|const|let|var)\\s+${escapeIdentifier(name)}(?![\\w$])` +
+      `|\\bexport\\s*\\{[^}]*(?<![\\w$])${escapeIdentifier(name)}(?![\\w$])[^}]*\\}`,
   );
+  for (const dir of linkedPackages(file, entries)) {
+    const hit = namedSourceFile(dir, base, (text) => exported.test(text));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * The packages the graph Node entered at `file` can hold: `file`'s own, then, breadth
+ * first, the dependencies and peers of each, found as Node finds a package (the nearest
+ * `node_modules/<name>`, in Node's spelling). Only recorded ones (`entries`) are followed
+ * past the first: a compiled package's imports load compiled. Own package first, so a
+ * name both define is attributed to the one Node entered.
+ */
+function linkedPackages(file, entries) {
+  const recorded = new Set(entries.map(([dir]) => fs.realpathSync(dir)));
+  const norm = String(file).replace(/\\/g, "/");
+  const name = packageNameFromPath(norm);
+  if (!name) return [];
+  const at = norm.lastIndexOf("/node_modules/") + "/node_modules/".length;
+  const start = fs.realpathSync(norm.slice(0, at + name.length));
+  const order = [start];
+  const seen = new Set(order);
+  for (let i = 0; i < order.length; i++) {
+    const dir = order[i];
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    const names = Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
+    for (const dep of names) {
+      const found = nearestPackage(dir, dep);
+      if (found === null || seen.has(found) || !recorded.has(found)) continue;
+      seen.add(found);
+      order.push(found);
+    }
+  }
+  return order;
+}
+
+/** The directory Node loads `name` from, required from inside `dir`, or null. */
+function nearestPackage(dir, name) {
+  for (let at = dir; ; at = path.dirname(at)) {
+    const candidate = path.join(at, "node_modules", name);
+    // Node's loader spelling, as `recorded` holds it, so a symlinked store compares equal.
+    if (fs.existsSync(path.join(candidate, "package.json"))) return fs.realpathSync(candidate);
+    if (path.dirname(at) === at) return null;
+  }
+}
+
+/** An identifier, escaped for a regular expression: `$` is its only special character. */
+function escapeIdentifier(name) {
+  return name.replaceAll("$", "\\$");
+}
+
+/**
+ * A source file under `dir` named `base` (any platform suffix, any source extension) that
+ * `test` accepts, or null. Not in a nested node_modules, a hidden directory or a symlink;
+ * declaration files are not source. Read through listDirectory, at most
+ * MAX_LINK_SCAN_FILES files: this runs only when a load has already failed.
+ */
+function namedSourceFile(dir, base, test) {
+  const pending = [dir];
+  let seen = 0;
+  while (pending.length > 0 && seen < MAX_LINK_SCAN_FILES) {
+    const at = pending.pop();
+    for (const [entry, symlink] of listDirectory(at) ?? []) {
+      if (symlink || entry.startsWith(".") || entry === "node_modules") continue;
+      const full = path.join(at, entry);
+      if (!SOURCE_FILE.test(entry) || entry.endsWith(".d.ts")) {
+        pending.push(full); // A file here lists as empty.
+        continue;
+      }
+      seen++;
+      const stem = entry.replace(SOURCE_FILE, "").replace(PLATFORM_SUFFIX, "");
+      if (stem === base && test(fs.readFileSync(full, "utf8"))) return full;
+    }
+  }
+  return null;
 }
 
 /**

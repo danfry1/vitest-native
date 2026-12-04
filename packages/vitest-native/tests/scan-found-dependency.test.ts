@@ -66,6 +66,8 @@ function app() {
         "esm-bare": "*",
         "esm-typo": "*",
         "esm-link": "*",
+        "esm-missing": "*",
+        "esm-entry": "*",
         "json-dep": "*",
       },
     },
@@ -77,6 +79,8 @@ function app() {
       "exports.bare = () => require('esm-bare');\n" +
       "exports.typo = () => require('esm-typo');\n" +
       "exports.link = () => require('esm-link');\n" +
+      "exports.missing = () => require('esm-missing');\n" +
+      "exports.cross = () => require('esm-entry');\n" +
       "exports.runtime = () => require('json-dep');\n",
   );
   // expo-asset's shape: an ES module build with extensionless imports and no `type` field.
@@ -98,11 +102,35 @@ function app() {
   // Not fixable by compiling: a bare package that is not installed, and a typo.
   esm(root, "esm-bare", { "index.js": "export * from 'missing-peer';\n" });
   esm(root, "esm-typo", { "index.js": "export * from './Nope';\n" });
-  // #975's shape: every import resolves, and one names an export its module does not
-  // provide, so Node cannot link the graph (no file of it runs).
+  // #975's shape: a platform file resolved in place of the one that exports the name, so
+  // Node cannot link the graph (no file of it runs). Compiled, the import is a property read.
   const esmLink = esm(root, "esm-link", {
-    "index.js": "export { Emitter } from './EventEmitter.js';\n",
-    "EventEmitter.js": "export default class {}\n",
+    "index.js": "export { Emitter } from './EventEmitter.native.js';\n",
+    "EventEmitter.js": "export class Emitter {}\n",
+    "EventEmitter.native.js": "export default {};\n",
+  });
+  // A genuine missing export: no file of that name exports it, so compiling cannot help.
+  esm(root, "esm-missing", {
+    "index.js": "export { Nope } from './Thing.js';\n",
+    "Thing.js": "export const thing = 1;\n",
+  });
+  // The graph Node entered (esm-entry) fails to link inside another dependency (esm-core),
+  // as expo-asset's did inside expo-modules-core.
+  pkg(
+    root,
+    "esm-entry",
+    { name: "esm-entry", main: "build/index.js", dependencies: { "esm-core": "*" } },
+    "unused",
+  );
+  fs.mkdirSync(path.join(root, "node_modules", "esm-entry", "build"));
+  fs.writeFileSync(
+    path.join(root, "node_modules", "esm-entry", "build", "index.js"),
+    "export * from 'esm-core';\n",
+  );
+  const esmCore = esm(root, "esm-core", {
+    "index.js": "export { Emitter } from './EventEmitter.native.js';\n",
+    "EventEmitter.js": "export const Emitter = 1;\n",
+    "EventEmitter.native.js": "export default {};\n",
   });
   // Compiles, then throws a SyntaxError as it runs: not a file Node could not compile.
   pkg(root, "json-dep", { name: "json-dep" }, "module.exports = JSON.parse('<html>');\n");
@@ -115,7 +143,7 @@ function app() {
     "const nested = require('nested-jsx');\nexports.load = () => nested;\n",
   );
   const nestedJsx = pkg(root, "plain-dep/node_modules/nested-jsx", { name: "nested-jsx" }, JSX);
-  return { root, jsxDep, nestedJsx, esmDep, esmDeep, esmDir, esmLink };
+  return { root, jsxDep, nestedJsx, esmDep, esmDeep, esmDir, esmLink, esmCore };
 }
 
 /** An ES module build at `build/`, with no `type` field, as expo-asset publishes. */
@@ -154,7 +182,7 @@ process.env.VITEST_NATIVE_CONTEXT = writeProjectContext({
 installRequireHooks(root);
 const lib = createRequire(path.join(root, 'driver.cjs'))('rn-undeclared');
 const out = {};
-for (const which of ['jsx', 'nested', 'esm', 'deep', 'dir', 'bare', 'typo', 'link', 'runtime']) {
+for (const which of ['jsx', 'nested', 'esm', 'deep', 'dir', 'bare', 'typo', 'link', 'missing', 'cross', 'runtime']) {
   try { lib[which](); out[which] = { loaded: true }; }
   catch (e) { out[which] = { name: e.name, code: e.code, message: e.message }; }
 }
@@ -173,7 +201,17 @@ process.stdout.write(JSON.stringify(out));
   });
   expect(child.stderr).toBe("");
   return JSON.parse(child.stdout) as Record<
-    "jsx" | "nested" | "esm" | "deep" | "dir" | "bare" | "typo" | "link" | "runtime",
+    | "jsx"
+    | "nested"
+    | "esm"
+    | "deep"
+    | "dir"
+    | "bare"
+    | "typo"
+    | "link"
+    | "missing"
+    | "cross"
+    | "runtime",
     { loaded?: true; name?: string; code?: string; message?: string }
   >;
 }
@@ -238,6 +276,26 @@ describe("a dependency of an installed React Native package nothing declares (#8
     expect(loaded.link.message).toContain("reactNative({ transform: ['esm-link'] })");
   });
 
+  it("names the dependency whose file fails to link, not the one Node entered", () => {
+    const { root, esmCore } = app();
+    const { detected, found } = detect(root);
+    const loaded = loadUnderHooks(root, found, detected);
+    expect(loaded.cross.code).toBe("UNDECLARED_DEPENDENCY_UNCOMPILED");
+    expect(loaded.cross.message).toContain(`'esm-core' (${esmCore}) ships source Node can't run`);
+    expect(loaded.cross.message).toContain("reactNative({ transform: ['esm-core'] })");
+  });
+
+  it("leaves a genuinely missing export as Node's own link error", () => {
+    const { root } = app();
+    const { detected, found } = detect(root);
+    const loaded = loadUnderHooks(root, found, detected);
+    expect(loaded.missing.name).toBe("SyntaxError");
+    expect(loaded.missing.code).toBeUndefined();
+    expect(loaded.missing.message).toMatch(
+      /^The requested module '\.\/Thing\.js' does not provide an export named 'Nope'/,
+    );
+  });
+
   it("leaves a link error in a package it did not record as Node's own error", () => {
     const { root } = app();
     const { detected, found } = detect(root);
@@ -249,7 +307,7 @@ describe("a dependency of an installed React Native package nothing declares (#8
     expect(loaded.link.name).toBe("SyntaxError");
     expect(loaded.link.code).toBeUndefined();
     expect(loaded.link.message).toMatch(
-      /^The requested module '.\/EventEmitter.js' does not provide/,
+      /^The requested module '\.\/EventEmitter\.native\.js' does not provide/,
     );
   });
 

@@ -1,10 +1,10 @@
 {
   "name": "museum-res-optional-peer-workspace",
   "private": true,
-  "type": "module",
   "workspaces": [
     "packages/*"
   ],
+  "type": "module",
   "dependencies": {
     "museum-ui": "workspace:*"
   }
