@@ -1067,6 +1067,39 @@ export function detectEcosystemPackages(
    * Walk the queue. With `installedOnly`, only installed packages (a real path inside a
    * node_modules directory) are added: see "Workspace members the run reaches" below.
    */
+  /**
+   * The peers of `pkg` the walk follows, with where each is installed for it. A peer is an
+   * edge when the package loads it: installed where the package resolves it, React
+   * Native, and required or imported by the files its runtime entries reach
+   * (runtimeImports). Whether a peer is optional decides only whether it gets installed;
+   * once it resolves, the package's import loads it, as under Metro and Jest. Skipping
+   * every optional peer (#883) left `expo` walked by nobody when a workspace library lists
+   * it as an optional peer and imports it, so Node ran expo-modules-core and expo-asset as
+   * published (#975). A required peer that is detected in its own right is followed too.
+   * The import test keeps out a peer nothing loads: expo's optional web peers (which grew
+   * one Expo app from 157 to 206 compiled packages when every optional peer into a
+   * detected package was followed), and expo-constants' required `expo`, named only in its
+   * config plugin, scripts and types (a library that only dev-depends on expo-constants
+   * must not compile expo and get Expo's runtime). A package the project declares is
+   * walked as a seed in its own right.
+   */
+  const loadedPeers = (pkg: Installed): [string, Installed][] => {
+    const peers = pkg.manifest.peerDependencies;
+    const peersMeta = pkg.manifest.peerDependenciesMeta as
+      | Record<string, { optional?: unknown } | undefined>
+      | undefined;
+    const out: [string, Installed][] = [];
+    for (const peer of peers && typeof peers === "object" ? Object.keys(peers as object) : []) {
+      if (excluded(peer)) continue;
+      const installed = dependencyOf(pkg, peer);
+      if (!installed || walked.has(installed.dir)) continue;
+      const optional = peersMeta?.[peer]?.optional === true;
+      const loaded =
+        dependsOnReactNative(installed.manifest) && runtimeImports(pkg.dir, pkg.manifest).has(peer);
+      if ((!optional && detectedSet.has(peer)) || loaded) out.push([peer, installed]);
+    }
+    return out;
+  };
   // The project's Babel parser, for the undeclared workspace edge (staticImports), and its
   // results for this detection only: a source edit can add or drop an import between two
   // detections in one process (watch mode), which a process-wide memo would miss.
@@ -1087,30 +1120,8 @@ export function detectEcosystemPackages(
         if (!inClosure.has(dep) && publishesOnlyEsm(installed.manifest)) continue;
         if (admits(installed)) reach(dep, installed);
       }
-      const peers = pkg.manifest.peerDependencies;
-      const peersMeta = pkg.manifest.peerDependenciesMeta as
-        | Record<string, { optional?: unknown } | undefined>
-        | undefined;
-      for (const peer of peers && typeof peers === "object" ? Object.keys(peers as object) : []) {
-        // One rule for every peer, however the peer was detected (#883): an optional peer
-        // is never an edge. Those grew one Expo app from 157 to 206 compiled packages
-        // (expo's web peers), and the app never loads them. A package the project
-        // declares is walked as a seed in its own right, optional peer or not.
-        if (peersMeta?.[peer]?.optional === true || excluded(peer)) continue;
-        const installed = dependencyOf(pkg, peer);
-        if (!installed || !admits(installed) || walked.has(installed.dir)) continue;
-        // Into a detected package, as always; and into a React Native peer that nothing
-        // declares but that the package loads: required, installed beside it (pnpm, npm 7+
-        // and bun install a required peer themselves), and required or imported by the
-        // files its runtime entries reach (runtimeImports). That last test is what makes it
-        // reached: expo-constants lists `expo` as a required peer and names it only in its
-        // config plugin, scripts and types, and a library that only dev-depends on
-        // expo-constants must not compile expo (and get Expo's runtime).
-        const loadedReactNativePeer =
-          !detectedSet.has(peer) &&
-          dependsOnReactNative(installed.manifest) &&
-          runtimeImports(pkg.dir, pkg.manifest).has(peer);
-        if (detectedSet.has(peer) || loadedReactNativePeer) reach(peer, installed);
+      for (const [peer, installed] of loadedPeers(pkg)) {
+        if (admits(installed)) reach(peer, installed);
       }
       // A workspace member this workspace package imports without declaring it (#692): its
       // source imports `@w/lib`, resolved through the workspace's links, and `@w/lib` is
@@ -1222,6 +1233,14 @@ export function detectEcosystemPackages(
       if (excluded(dep) || !detectedSet.has(dep)) continue;
       const installed = installedFrom(member.dir, dep);
       if (installed && !walked.has(installed.dir)) reach(dep, installed);
+    }
+    // And the peers it loads, under the walk's own rule: a workspace library that lists
+    // `expo` as an optional peer and imports it loads expo as surely as one that lists it
+    // in `dependencies` (#975). A member that is not detected (its `exports` leave out
+    // ./package.json) is not walked, so this is its only edge. Installed peers, or detected
+    // ones, as for the dependencies above: a workspace member keeps its owner (#427).
+    for (const [peer, installed] of loadedPeers(member)) {
+      if (detectedSet.has(peer) || NODE_MODULES_DIR.test(installed.dir)) reach(peer, installed);
     }
   }
 

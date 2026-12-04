@@ -99,9 +99,10 @@ function untranspiledFailure(err) {
  */
 export function explainUncompiledDependency(err, file, entries) {
   if (!entries?.length) return null;
-  // The file Node could not compile, or the dependency's file whose import it could not
-  // link: any of its files, however deep in the ES module graph the CommonJS load entered.
-  const failed = compileFailure(err, file) ? file : unlinkedImporter(err);
+  // The file Node could not compile or link, or the dependency's file whose import it could
+  // not resolve: any of its files, however deep in the ES module graph the CommonJS load
+  // entered.
+  const failed = compileFailure(err, file) || linkFailure(err, file) ? file : unlinkedImporter(err);
   if (!failed) return null;
   const norm = String(failed).replace(/\\/g, "/");
   const name = packageNameFromPath(norm);
@@ -130,11 +131,36 @@ export function explainUncompiledDependency(err, file, entries) {
  * `JSON.parse` of HTML, has one, and is the file's own error.
  */
 function compileFailure(err, file) {
-  if (err?.name !== "SyntaxError" || !untranspiledFailure(err)) return false;
-  const frames = String(err.stack ?? "")
+  return err?.name === "SyntaxError" && untranspiledFailure(err) && !ranIn(err, file);
+}
+
+/** The error has a stack frame inside `file`: the file ran, and threw it itself. */
+function ranIn(err, file) {
+  return String(err.stack ?? "")
     .split("\n")
-    .filter((line) => line.trimStart().startsWith("at "));
-  return !frames.some((line) => line.includes(`${file}:`));
+    .some((line) => line.trimStart().startsWith("at ") && line.includes(`${file}:`));
+}
+
+/** Node's link error for an import of a name the imported module does not export. */
+const UNLINKED_EXPORT = /^The requested module '[^']+' does not provide an export named /;
+
+/**
+ * Node loaded `file` as an ES module (require(esm)) and could not link its graph: an import
+ * names an export the imported module does not provide. Linking runs before any module of
+ * the graph does, so nothing ran, and the error names neither the importer nor the package
+ * (#975: an Expo dependency's ES module build, whose extensionless import resolves to a
+ * platform file without the named export; compiled to CommonJS, the import is a property
+ * read). It is attributed to `file`, the dependency's file the CommonJS load entered.
+ * Matched on Node's sentence, never on the export's name; a SyntaxError with a stack frame
+ * inside `file` is one the file threw as it ran.
+ */
+function linkFailure(err, file) {
+  return (
+    err?.name === "SyntaxError" &&
+    !String(err.message).startsWith("[vitest-native]") &&
+    UNLINKED_EXPORT.test(String(err.message)) &&
+    !ranIn(err, file)
+  );
 }
 
 /**

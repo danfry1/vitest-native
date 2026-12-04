@@ -65,6 +65,7 @@ function app() {
         "esm-dir": "*",
         "esm-bare": "*",
         "esm-typo": "*",
+        "esm-link": "*",
         "json-dep": "*",
       },
     },
@@ -75,6 +76,7 @@ function app() {
       "exports.dir = () => require('esm-dir');\n" +
       "exports.bare = () => require('esm-bare');\n" +
       "exports.typo = () => require('esm-typo');\n" +
+      "exports.link = () => require('esm-link');\n" +
       "exports.runtime = () => require('json-dep');\n",
   );
   // expo-asset's shape: an ES module build with extensionless imports and no `type` field.
@@ -96,6 +98,12 @@ function app() {
   // Not fixable by compiling: a bare package that is not installed, and a typo.
   esm(root, "esm-bare", { "index.js": "export * from 'missing-peer';\n" });
   esm(root, "esm-typo", { "index.js": "export * from './Nope';\n" });
+  // #975's shape: every import resolves, and one names an export its module does not
+  // provide, so Node cannot link the graph (no file of it runs).
+  const esmLink = esm(root, "esm-link", {
+    "index.js": "export { Emitter } from './EventEmitter.js';\n",
+    "EventEmitter.js": "export default class {}\n",
+  });
   // Compiles, then throws a SyntaxError as it runs: not a file Node could not compile.
   pkg(root, "json-dep", { name: "json-dep" }, "module.exports = JSON.parse('<html>');\n");
   const jsxDep = pkg(root, "jsx-dep", { name: "jsx-dep" }, JSX);
@@ -107,7 +115,7 @@ function app() {
     "const nested = require('nested-jsx');\nexports.load = () => nested;\n",
   );
   const nestedJsx = pkg(root, "plain-dep/node_modules/nested-jsx", { name: "nested-jsx" }, JSX);
-  return { root, jsxDep, nestedJsx, esmDep, esmDeep, esmDir };
+  return { root, jsxDep, nestedJsx, esmDep, esmDeep, esmDir, esmLink };
 }
 
 /** An ES module build at `build/`, with no `type` field, as expo-asset publishes. */
@@ -146,7 +154,7 @@ process.env.VITEST_NATIVE_CONTEXT = writeProjectContext({
 installRequireHooks(root);
 const lib = createRequire(path.join(root, 'driver.cjs'))('rn-undeclared');
 const out = {};
-for (const which of ['jsx', 'nested', 'esm', 'deep', 'dir', 'bare', 'typo', 'runtime']) {
+for (const which of ['jsx', 'nested', 'esm', 'deep', 'dir', 'bare', 'typo', 'link', 'runtime']) {
   try { lib[which](); out[which] = { loaded: true }; }
   catch (e) { out[which] = { name: e.name, code: e.code, message: e.message }; }
 }
@@ -165,7 +173,7 @@ process.stdout.write(JSON.stringify(out));
   });
   expect(child.stderr).toBe("");
   return JSON.parse(child.stdout) as Record<
-    "jsx" | "nested" | "esm" | "deep" | "dir" | "bare" | "typo" | "runtime",
+    "jsx" | "nested" | "esm" | "deep" | "dir" | "bare" | "typo" | "link" | "runtime",
     { loaded?: true; name?: string; code?: string; message?: string }
   >;
 }
@@ -216,6 +224,33 @@ describe("a dependency of an installed React Native package nothing declares (#8
       expect(loaded[which].message).toContain("a dependency of 'rn-undeclared'");
       expect(loaded[which].message).toContain(`reactNative({ transform: ['${dep}'] })`);
     }
+  });
+
+  it("fails by name when Node cannot link an ES module dependency's imports (#975)", () => {
+    // Node's own error names neither the importer nor the package.
+    const { root, esmLink } = app();
+    const { detected, found } = detect(root);
+    const loaded = loadUnderHooks(root, found, detected);
+    expect(loaded.link.code).toBe("UNDECLARED_DEPENDENCY_UNCOMPILED");
+    expect(loaded.link.message).toContain(`'esm-link' (${esmLink}) ships source Node can't run`);
+    expect(loaded.link.message).toContain("does not provide an export named 'Emitter'");
+    expect(loaded.link.message).toContain("a dependency of 'rn-undeclared'");
+    expect(loaded.link.message).toContain("reactNative({ transform: ['esm-link'] })");
+  });
+
+  it("leaves a link error in a package it did not record as Node's own error", () => {
+    const { root } = app();
+    const { detected, found } = detect(root);
+    const loaded = loadUnderHooks(
+      root,
+      found.filter(([, name]) => name !== "esm-link"),
+      detected,
+    );
+    expect(loaded.link.name).toBe("SyntaxError");
+    expect(loaded.link.code).toBeUndefined();
+    expect(loaded.link.message).toMatch(
+      /^The requested module '.\/EventEmitter.js' does not provide/,
+    );
   });
 
   it("does not name an import that compiling cannot fix: a missing package, or a typo", () => {
