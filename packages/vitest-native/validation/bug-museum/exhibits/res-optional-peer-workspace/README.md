@@ -2,7 +2,7 @@
 
 - **Class:** transform/resolution
 - **Source:** #975. A workspace library lists `expo` as an optional peer (and a devDependency) and imports it; the app declares only the library. On 0.16.0 every test file failed at import: "SyntaxError: The requested module './EventEmitter' does not provide an export named 'EventEmitter'".
-- **Fixed by:** the pull request that closes #975 (a regression guard for #924; `buggyRef` a833f71)
+- **Fixed by:** #976 (a regression guard for #924; `buggyRef` a833f71)
 - **Needs:** nothing beyond this repository's install
 
 ## The bug

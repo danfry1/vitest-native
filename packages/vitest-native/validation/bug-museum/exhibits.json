@@ -1605,7 +1605,7 @@
       "class": "transform/resolution",
       "title": "An optional peer a workspace library loads is not compiled",
       "source": "#975: a workspace library lists expo as an optional peer and imports it; the app declares only the library (\"SyntaxError: The requested module './EventEmitter' does not provide an export named 'EventEmitter'\")",
-      "fixedBy": "#975 fix (regression guard for #924)",
+      "fixedBy": "#976 (regression guard for #924)",
       "buggyRef": "a833f71",
       "links": {
         "museum-ui": "packages/ui"
