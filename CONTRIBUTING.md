@@ -51,8 +51,10 @@ by name and which read as checklists for anyone:
 | Skill | When |
 |---|---|
 | `fix-a-bug` | Reproducing and fixing a bug so it cannot ship again |
+| `review-a-pr` | Reviewing a PR before it merges, or re-reviewing new commits |
 | `land-a-stack` | Merging a PR or a stack of PRs into main |
 | `perf-measurement` | Measuring speed or resource use |
+| `real-app-check` | Running a third-party app's tests against a build |
 | `docs-claims` | Changing user-facing docs or site copy |
 | `changeset-style` | Writing or reviewing changesets |
 | `release-rc` | Cutting a release candidate or a release |
