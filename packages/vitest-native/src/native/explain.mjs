@@ -8,7 +8,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { docsUrl } from "../docs-url.mjs";
 import { VitestNativeError } from "../errors.mjs";
-import { listDirectory } from "./resolve.mjs";
+import { projectContext } from "../context.mjs";
+import {
+  hasKnownExtension,
+  listDirectory,
+  METRO_SOURCE_EXTS,
+  resolvePlatformFile,
+} from "./resolve.mjs";
+import { moduleAst } from "./transform.mjs";
 
 /** The npm package name owning `file`, from its deepest node_modules segment, or null. */
 export function packageNameFromPath(file) {
@@ -148,9 +155,8 @@ function ranIn(err, file) {
 const UNLINKED_EXPORT =
   /^The requested module '([^']+)' does not provide an export named '([^']+)'/;
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
-const PLATFORM_SUFFIX = /\.(?:native|ios|android|web)$/;
-const MAX_LINK_SCAN_FILES = 5000;
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const DECLARATION_FILE = /\.d\.[cm]?ts$/;
+const MAX_LINK_SCAN_ENTRIES = 5000;
 
 /**
  * Node loaded `file` as an ES module (require(esm)) and could not link its graph: an import
@@ -162,12 +168,20 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
  * `./EventEmitter`, which exports `EventEmitter`). Compiled to CommonJS, the import is a
  * property read.
  *
- * The evidence is that file: one named after the requested module (any platform suffix,
- * any source extension) in an uncompiled dependency recorded in `entries`, whose source
- * exports the name. That file is returned, so the error names the package that owns it,
- * which may not be `file`'s. With no such file, the export is genuinely missing and Node's
- * own error stands: compiling cannot fix it. A relative request only; a stack frame inside
- * `file` means it ran, and the error is its own.
+ * The evidence is the import itself. An importer is a file that imports or re-exports the
+ * name from the requested module, by that exact specifier. Its request is resolved from the
+ * importer's directory as the engine resolves it for a compiled load (requestTarget:
+ * platform suffixes and extensions in Metro's order). The file it resolves to must export
+ * the name, read by Babel's parser, so an alias, a type-only export or commented-out code
+ * is not mistaken for it, and neither is another file of the same name. That file is returned,
+ * so the error names the package that owns it, which may not be `file`'s. With no such
+ * file, the export is genuinely missing and Node's own error stands, because compiling
+ * cannot fix it. Without a project's @babel/core on this thread nothing is attributed.
+ *
+ * Only a relative request is considered. A stack frame inside `file` means it ran, and the
+ * error is its own. The search covers the linked packages (linkedPackages) and stops after
+ * MAX_LINK_SCAN_ENTRIES directory entries in all, of any kind. It runs only when a load
+ * has already failed.
  */
 function linkedExportSource(err, file, entries) {
   if (err?.name !== "SyntaxError" || String(err.message).startsWith("[vitest-native]")) {
@@ -175,18 +189,108 @@ function linkedExportSource(err, file, entries) {
   }
   const found = UNLINKED_EXPORT.exec(String(err.message));
   if (!found || !found[1].startsWith(".") || ranIn(err, file)) return null;
-  const base = path.basename(found[1]).replace(SOURCE_FILE, "").replace(PLATFORM_SUFFIX, "");
-  const name = found[2];
-  if (!IDENTIFIER.test(name)) return null;
-  const exported = new RegExp(
-    `\\bexport\\s+(?:(?:async\\s+)?function\\*?|class|const|let|var)\\s+${escapeIdentifier(name)}(?![\\w$])` +
-      `|\\bexport\\s*\\{[^}]*(?<![\\w$])${escapeIdentifier(name)}(?![\\w$])[^}]*\\}`,
-  );
+  const [, request, name] = found;
+  const budget = { entries: MAX_LINK_SCAN_ENTRIES };
+  const platform = projectContext()?.platform ?? "ios";
   for (const dir of linkedPackages(file, entries)) {
-    const hit = namedSourceFile(dir, base, (text) => exported.test(text));
-    if (hit) return hit;
+    for (const importer of sourceFiles(dir, budget)) {
+      const text = fs.readFileSync(importer, "utf8");
+      if (!text.includes(request)) continue;
+      const ast = moduleAst(text, importer);
+      if (!ast || !importsName(ast, request, name)) continue;
+      const target = requestTarget(path.dirname(importer), request, platform);
+      if (target === null || !SOURCE_FILE.test(target)) continue;
+      const targetAst = moduleAst(fs.readFileSync(target, "utf8"), target);
+      if (targetAst && exportedNames(targetAst).has(name)) return target;
+    }
   }
   return null;
+}
+
+/** Whether `ast` imports, or re-exports, `name` from `request` as a value. */
+function importsName(ast, request, name) {
+  return ast.program.body.some((node) => {
+    if (node.source?.value !== request) return false;
+    if (node.type === "ImportDeclaration" && node.importKind !== "type") {
+      return node.specifiers.some(
+        (spec) =>
+          (spec.type === "ImportDefaultSpecifier" && name === "default") ||
+          (spec.type === "ImportSpecifier" &&
+            spec.importKind !== "type" &&
+            nameOf(spec.imported) === name),
+      );
+    }
+    if (node.type === "ExportNamedDeclaration" && node.exportKind !== "type") {
+      return node.specifiers.some(
+        (spec) =>
+          spec.type === "ExportSpecifier" &&
+          spec.exportKind !== "type" &&
+          nameOf(spec.local) === name,
+      );
+    }
+    return false;
+  });
+}
+
+/**
+ * The value names `ast` exports itself: declarations, specifiers under their exported
+ * name, and `default`. Not `export *`, whose names live in another module, and no
+ * type-only or `declare` export.
+ */
+function exportedNames(ast) {
+  const names = new Set();
+  for (const node of ast.program.body) {
+    if (node.type === "ExportDefaultDeclaration") names.add("default");
+    if (node.type !== "ExportNamedDeclaration" || node.exportKind === "type") continue;
+    const decl = node.declaration;
+    if (decl && !decl.declare) {
+      if (decl.type === "VariableDeclaration") {
+        for (const d of decl.declarations) bindingNames(d.id, names);
+      } else if (
+        decl.id &&
+        ["FunctionDeclaration", "ClassDeclaration", "TSEnumDeclaration"].includes(decl.type)
+      ) {
+        names.add(decl.id.name);
+      }
+    }
+    for (const spec of node.specifiers) {
+      if (spec.exportKind === "type") continue;
+      if (spec.type === "ExportSpecifier" || spec.type === "ExportNamespaceSpecifier") {
+        names.add(nameOf(spec.exported));
+      }
+    }
+  }
+  return names;
+}
+
+/** The names a declaration's binding pattern introduces, added to `names`. */
+function bindingNames(id, names) {
+  if (!id) return;
+  if (id.type === "Identifier") names.add(id.name);
+  else if (id.type === "ObjectPattern") {
+    for (const p of id.properties)
+      bindingNames(p.type === "RestElement" ? p.argument : p.value, names);
+  } else if (id.type === "ArrayPattern") {
+    for (const e of id.elements) bindingNames(e?.type === "RestElement" ? e.argument : e, names);
+  } else if (id.type === "AssignmentPattern") bindingNames(id.left, names);
+}
+
+/** An import or export specifier's name: an identifier, or a string (`export { "a-b" }`). */
+function nameOf(node) {
+  return node?.type === "StringLiteral" ? node.value : node?.name;
+}
+
+/**
+ * The file `request` names from `dir` as the engine resolves it for a compiled load: with a
+ * known extension, that file; without, its platform variant in Metro's order
+ * (resolvePlatformFile) or the directory's index. Null when nothing exists.
+ */
+function requestTarget(dir, request, platform) {
+  const base = path.resolve(dir, request);
+  if (hasKnownExtension(request, METRO_SOURCE_EXTS, [])) {
+    return fs.statSync(base, { throwIfNoEntry: false })?.isFile() ? base : null;
+  }
+  return resolvePlatformFile(base, platform);
 }
 
 /**
@@ -229,35 +333,23 @@ function nearestPackage(dir, name) {
   }
 }
 
-/** An identifier, escaped for a regular expression: `$` is its only special character. */
-function escapeIdentifier(name) {
-  return name.replaceAll("$", "\\$");
-}
-
 /**
- * A source file under `dir` named `base` (any platform suffix, any source extension) that
- * `test` accepts, or null. Not in a nested node_modules, a hidden directory or a symlink;
- * declaration files are not source. Read through listDirectory, at most
- * MAX_LINK_SCAN_FILES files: this runs only when a load has already failed.
+ * The source files under `dir`, read through listDirectory. Not in a nested node_modules,
+ * a hidden directory or a symlink, and no declaration files (`.d.ts`, `.d.mts`, `.d.cts`).
+ * Every directory entry, of any kind, spends one of `budget.entries`; at zero it stops.
  */
-function namedSourceFile(dir, base, test) {
+function* sourceFiles(dir, budget) {
   const pending = [dir];
-  let seen = 0;
-  while (pending.length > 0 && seen < MAX_LINK_SCAN_FILES) {
+  while (pending.length > 0) {
     const at = pending.pop();
     for (const [entry, symlink] of listDirectory(at) ?? []) {
+      if (budget.entries-- <= 0) return;
       if (symlink || entry.startsWith(".") || entry === "node_modules") continue;
       const full = path.join(at, entry);
-      if (!SOURCE_FILE.test(entry) || entry.endsWith(".d.ts")) {
-        pending.push(full); // A file here lists as empty.
-        continue;
-      }
-      seen++;
-      const stem = entry.replace(SOURCE_FILE, "").replace(PLATFORM_SUFFIX, "");
-      if (stem === base && test(fs.readFileSync(full, "utf8"))) return full;
+      if (SOURCE_FILE.test(entry) && !DECLARATION_FILE.test(entry)) yield full;
+      else if (!SOURCE_FILE.test(entry)) pending.push(full); // A file here lists as empty.
     }
   }
-  return null;
 }
 
 /**
