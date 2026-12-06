@@ -43,9 +43,18 @@ describe("workflow skills", () => {
         "fix-a-bug",
         "land-a-stack",
         "perf-measurement",
+        "real-app-check",
         "release-rc",
+        "review-a-pr",
       ]),
     );
+  });
+
+  it("AGENTS.md sends a ready pull request to a review-a-pr review", () => {
+    const agents = fs.readFileSync(path.join(repoRoot, "AGENTS.md"), "utf8");
+    // The ready list is the indented bullets under its heading; it ends at the next top-level line.
+    const ready = /Before a pull request is ready:\*\*\n((?:[ \t]+.*\n)+)/.exec(agents)?.[1];
+    expect(ready).toContain("`review-a-pr`");
   });
 
   it.each(skillDirs)("%s has front matter naming it and saying when to use it", (dir) => {
