@@ -86,7 +86,9 @@ describe("CI caches", () => {
     );
     // Two in save-caches and two in the RN matrix.
     expect(saves.length).toBeGreaterThanOrEqual(4);
-    const unguarded = saves.filter(([, cond]) => !cond.startsWith("github.ref == 'refs/heads/main' &&"));
+    const unguarded = saves.filter(
+      ([, cond]) => !cond.startsWith("github.ref == 'refs/heads/main' &&"),
+    );
     expect(unguarded).toEqual([]);
   });
 
@@ -117,7 +119,9 @@ describe("CI caches", () => {
     const scopes = new Map<string, string>();
     for (const [file, id, job] of callers) {
       const where = `${file} ${id}`;
-      const scope = job.match(/uses: \.\/\.github\/actions\/setup\n\s+with:\n(?:\s+[\w-]+:.*\n)*?\s+cache-scope:\s*(.+)/)?.[1];
+      const scope = job.match(
+        /uses: \.\/\.github\/actions\/setup\n\s+with:\n(?:\s+[\w-]+:.*\n)*?\s+cache-scope:\s*(.+)/,
+      )?.[1];
       expect(scope, where).toBeTruthy();
       // A matrix job's cells fill different caches, so its scope names the cell.
       if (/^ {4}strategy:/m.test(job)) expect(scope, where).toMatch(/matrix\.|strategy\.job-index/);
