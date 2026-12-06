@@ -43,9 +43,17 @@ describe("workflow skills", () => {
         "fix-a-bug",
         "land-a-stack",
         "perf-measurement",
+        "real-app-check",
         "release-rc",
+        "review-a-pr",
       ]),
     );
+  });
+
+  it("AGENTS.md asks for a review-a-pr review before a pull request is ready", () => {
+    const agents = fs.readFileSync(path.join(repoRoot, "AGENTS.md"), "utf8");
+    const ready = /\*\*Before a pull request is ready:\*\*([\s\S]*?)\n- \*\*/.exec(agents)?.[1];
+    expect(ready).toContain("`review-a-pr`");
   });
 
   it.each(skillDirs)("%s has front matter naming it and saying when to use it", (dir) => {

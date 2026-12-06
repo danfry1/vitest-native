@@ -25,7 +25,9 @@ linked, not restated.
   - `bun run test`, `bun run typecheck`, `bun run lint` and
     `bun run format:check` pass;
   - it has a changeset if `scripts/check-changeset.mjs` requires one
-    (`/CONTRIBUTING.md`, "Development Workflow", says when).
+    (`/CONTRIBUTING.md`, "Development Workflow", says when);
+  - an independent review following the `review-a-pr` skill has passed at
+    its head (see [Merging](#merging)).
 - **When you learn something that will stay true,** add it to your lane's
   file in the same pull request.
 
