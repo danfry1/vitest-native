@@ -19,7 +19,7 @@ The proof apparatus: the bug museum, cross-check, consumer tests, the ecosystem 
 - **Check an exhibit against both builds.** `build-ref.mjs main` prints a built package directory. Run `run.mjs --allow-na --build <dir> --only <id>` and expect FAIL with the exhibit's signature. Build the fix the same way and expect PASS.
 - **An exhibit's class is one of** config, env-contract, harness, ownership, per-file-state, presets or transform/resolution.
 - **Verify on a packed tarball,** byte-equal to `npm pack`, never on a workspace link. Cover stock and hot, cold and warm, and explain every stderr line.
-- **Freeze the pass criteria before collecting data.** Use interleaved A/B runs with a plain-Vitest control, and size samples to the flake rate.
+- **Freeze the pass criteria before collecting data.** Use interleaved A/B runs with a control (`real-app-check` says which applies), and size samples to the flake rate.
 - **Measure on a throwaway copy,** never on the prepared environment itself.
 
 ## Traps

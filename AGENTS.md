@@ -26,8 +26,8 @@ linked, not restated.
     `bun run format:check` pass;
   - it has a changeset if `scripts/check-changeset.mjs` requires one
     (`/CONTRIBUTING.md`, "Development Workflow", says when);
-  - once ready, it goes to an independent reviewer, who follows the
-    `review-a-pr` skill (see [Merging](#merging)).
+  - it is sent to an independent reviewer, who follows the `review-a-pr`
+    skill (see [Merging](#merging)).
 - **When you learn something that will stay true,** add it to your lane's
   file in the same pull request.
 
