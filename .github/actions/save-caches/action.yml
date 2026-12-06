@@ -4,7 +4,8 @@ description: >-
   ./.github/actions/setup restored, on main only, as the last step of every job that uses
   setup. Pull requests restore main's caches but never save their own: Dependabot's bun
   caches (about 1 GB each, used once) filled the repository's 10 GB store and pushed
-  main's entries toward eviction. A cache restored by its exact key is already saved.
+  main's entries toward eviction. A cache restored by its exact key is skipped: that key
+  is already saved.
 
 runs:
   using: composite

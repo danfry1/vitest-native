@@ -20,8 +20,7 @@ inputs:
     description: >-
       Names the job, and its matrix cell, in the transform cache key; unique across
       callers. Each job fills the cache with its own part of the RN graph, so jobs that
-      shared a key kept whichever saved first: once a 1 MB entry from a short job, where
-      a job that runs test:native fills 44-48 MB.
+      share a key keep whichever saved first.
     required: true
 
 runs:

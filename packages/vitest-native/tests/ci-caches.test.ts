@@ -65,8 +65,9 @@ function setupJobs(): [string, string, string][] {
     );
 }
 
-const SOURCE_HASH =
-  "hashFiles('bun.lock', 'packages/vitest-native/package.json', 'packages/vitest-native/src/**')";
+/** A step's `name: value` field, trimmed, or undefined. */
+const field = (step: string, name: string) =>
+  step.match(new RegExp(`^\\s*(?:- )?${name}:\\s*(.+)$`, "m"))?.[1].trim();
 
 describe("CI caches", () => {
   it("are restored and saved by separate steps, never by the combined action", () => {
@@ -101,7 +102,14 @@ describe("CI caches", () => {
       ".github/workflows/native-rn-matrix.yml",
     ]);
     for (const [file, key] of keys) {
-      expect(key, file).toContain(`-src-\${{ ${SOURCE_HASH} }}`);
+      const hashed = key.match(/-src-\$\{\{ hashFiles\(([^)]*)\) \}\}$/)?.[1].split(/,\s*/);
+      expect(hashed, file).toEqual(
+        expect.arrayContaining([
+          "'bun.lock'",
+          "'packages/vitest-native/package.json'",
+          "'packages/vitest-native/src/**'",
+        ]),
+      );
       // The fallback is the same job's latest entry, never another job's.
       const prefix = key.slice(0, key.indexOf("${{ hashFiles"));
       expect(read(file)).toContain(`restore-keys: ${prefix}\n`);
@@ -124,26 +132,51 @@ describe("CI caches", () => {
       )?.[1];
       expect(scope, where).toBeTruthy();
       // A matrix job's cells fill different caches, so its scope names the cell.
-      if (/^ {4}strategy:/m.test(job)) expect(scope, where).toMatch(/matrix\.|strategy\.job-index/);
+      if (/^ {4}strategy:/m.test(job)) expect(scope, where).toMatch(/matrix\./);
       expect(scopes.get(scope!), `${where} shares its scope`).toBeUndefined();
       scopes.set(scope!, where);
       expect(steps(job).at(-1)?.trim(), where).toBe("- uses: ./.github/actions/save-caches");
     }
   });
 
-  it("save the keys setup restored, skipping an exact hit", () => {
-    const setup = code(read(".github/actions/setup/action.yml"));
-    const save = code(read(".github/actions/save-caches/action.yml"));
-    for (const name of ["BUN_CACHE", "TRANSFORM_CACHE"]) {
-      expect(setup).toContain(`echo "VN_${name}_KEY=`);
-      expect(setup).toContain(`echo "VN_${name}_HIT=`);
-      expect(save).toContain(`key: \${{ env.VN_${name}_KEY }}`);
-      expect(save).toContain(`env.VN_${name}_HIT != 'true'`);
+  // A save under a key or path its restore never looks up makes an entry no run hits: a
+  // cache's version includes its path, and a restore matches only its own key or prefix.
+  it("save each cache under the key and path setup restored it from", () => {
+    const setupSteps = steps(code(read(".github/actions/setup/action.yml")));
+    const restores = new Map(
+      setupSteps
+        .filter((step) => /uses:\s*actions\/cache\/restore@/.test(step))
+        .map((step) => [field(step, "id"), field(step, "path")]),
+    );
+    expect(restores.size).toBe(2);
+    // setup hands each restore's outputs to save-caches through $GITHUB_ENV: an exported
+    // variable is set from a shell variable, which the step's env sets from an expression.
+    const exported = new Map<string, string>();
+    for (const step of setupSteps) {
+      const env = new Map(
+        [...step.matchAll(/^\s+(\w+):\s*(\$\{\{.+\}\})\s*$/gm)].map((m) => [m[1], m[2]]),
+      );
+      for (const m of step.matchAll(/^\s*(?:echo "?)?(\w+)=\$(\w+)"?\s*$/gm))
+        if (env.has(m[2])) exported.set(m[1], env.get(m[2])!);
     }
-    // The saved path is the restored one: a cache's version includes its path.
-    expect(setup).toContain("path: packages/vitest-native/node_modules/.cache/vitest-native\n");
-    expect(save).toContain("path: packages/vitest-native/node_modules/.cache/vitest-native\n");
-    expect(setup).toContain(`echo "VN_BUN_CACHE_PATH=`);
-    expect(save).toContain("path: ${{ env.VN_BUN_CACHE_PATH }}");
+    const resolve = (value = "") =>
+      value.replace(/\$\{\{ env\.(\w+) \}\}/, (whole, name) => exported.get(name) ?? whole);
+    const saves = steps(code(read(".github/actions/save-caches/action.yml"))).filter((step) =>
+      /uses:\s*actions\/cache\/save@/.test(step),
+    );
+    const saved = saves.map((step) => {
+      const id = resolve(field(step, "key")).match(
+        /^\$\{\{ steps\.([\w-]+)\.outputs\.cache-primary-key \}\}$/,
+      )?.[1];
+      expect(restores.has(id), `${field(step, "name")} saves a key no restore made`).toBe(true);
+      expect(resolve(field(step, "path")), field(step, "name")).toBe(restores.get(id));
+      // An exact hit is already saved; saving it again fails to reserve the key.
+      const hit = field(step, "if")?.match(/env\.(\w+) != 'true'/)?.[1] ?? "";
+      expect(resolve(`\${{ env.${hit} }}`), field(step, "name")).toBe(
+        `\${{ steps.${id}.outputs.cache-hit }}`,
+      );
+      return id;
+    });
+    expect(saved.sort()).toEqual([...restores.keys()].sort());
   });
 });
