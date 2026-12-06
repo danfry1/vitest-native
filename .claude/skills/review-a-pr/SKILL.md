@@ -17,10 +17,9 @@ description: Review a pull request independently before it merges, and give a ve
    green without the fix proves nothing.
 5. **Check claims against the source.** Comments, docs, the changeset and the PR text say
    what the code does, and no more.
-6. **Check the project's standards** in AGENTS.md, "Rules for every lane": the scorecard
-   invariant (no new patch sites or swallowed catches), honest and neutral public wording
-   that names no private source, closing keywords, and the changeset `check-changeset`
-   requires (see `changeset-style`).
+6. **Check every rule in AGENTS.md, "Rules for every lane",** and the lane file's own, then
+   that no public text names a private source and that the changeset `check-changeset`
+   requires is there (see `changeset-style`).
 7. **Give the verdict as `PASS at <sha>` or `FAIL at <sha>`,** then the findings, ranked:
    - **blocker:** `file:line` and a concrete failure scenario (this input, this wrong result);
    - **should-fix:** worth fixing before merge;
