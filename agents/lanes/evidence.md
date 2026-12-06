@@ -11,7 +11,7 @@ The proof apparatus: the bug museum, cross-check, consumer tests, the ecosystem 
 - **The only acceptable explanation for a pass→fail is Jest's behaviour or a declared deviation.** (ADR 0002)
 
 ## Settled decisions
-- **Run untrusted apps only in the hardened container.** If the release-age floor trips, stop. Never lower it.
+- **Run untrusted apps only in the hardened container** (the `real-app-check` skill says what that is). If the release-age floor trips, stop. Never lower it.
 - **Keep the raw output and SHAs of every performance run,** unflattering runs included, alongside the result. Bake-off numbers are tripwires only.
 
 ## Working rules

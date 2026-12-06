@@ -50,9 +50,10 @@ describe("workflow skills", () => {
     );
   });
 
-  it("AGENTS.md asks for a review-a-pr review before a pull request is ready", () => {
+  it("AGENTS.md sends a ready pull request to a review-a-pr review", () => {
     const agents = fs.readFileSync(path.join(repoRoot, "AGENTS.md"), "utf8");
-    const ready = /\*\*Before a pull request is ready:\*\*([\s\S]*?)\n- \*\*/.exec(agents)?.[1];
+    // The ready list is the indented bullets under its heading; it ends at the next top-level line.
+    const ready = /Before a pull request is ready:\*\*\n((?:[ \t]+.*\n)+)/.exec(agents)?.[1];
     expect(ready).toContain("`review-a-pr`");
   });
 
