@@ -449,56 +449,6 @@ export function cjsReexports(code) {
 /** A valid identifier, so a name can appear in the shorthand export hint. */
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
-let fallbackBabel;
-
-/**
- * A @babel/core to parse with: a project context's on this thread, else the project's
- * (from the run's context), else the one this package resolves. Null when none resolves.
- * Parse-only, so any version serves.
- */
-function parsingBabel() {
-  const ctx = anyContext();
-  if (ctx) {
-    if (!ctx.babel) ctx.babel = ctx.req("@babel/core");
-    return ctx.babel;
-  }
-  if (fallbackBabel === undefined) {
-    const root = projectContext()?.projectRoot;
-    const reqs = [
-      ...(root ? [createRequire(path.join(root, "package.json"))] : []),
-      createRequire(import.meta.url),
-    ];
-    const req = reqs.find((r) => resolvable(r, "@babel/core"));
-    fallbackBabel = req ? req("@babel/core") : null;
-  }
-  return fallbackBabel;
-}
-
-/**
- * The Babel AST of `code` read as an ES module, or null: no @babel/core resolves
- * (parsingBabel), or the code does not parse. `file`'s extension picks TypeScript or
- * Flow syntax. Parse-only, so any project's @babel/core serves, as for cjsExportNames.
- * For naming a failure (explain.mjs), which runs only after a load has failed.
- */
-export function moduleAst(code, file) {
-  const babel = parsingBabel();
-  if (babel === null) return null;
-  const typescript = /\.[cm]?tsx?$/.test(file);
-  const plugins = typescript
-    ? ["typescript", ...(file.endsWith("x") ? ["jsx"] : [])]
-    : ["jsx", "flow"];
-  try {
-    return babel.parseSync(code, {
-      babelrc: false,
-      configFile: false,
-      sourceType: "module",
-      parserOpts: { plugins },
-    });
-  } catch {
-    return null; // Not parseable: no evidence, so the failure keeps Node's own error.
-  }
-}
-
 /**
  * Named exports of already-transformed CommonJS code, read from its AST.
  *
