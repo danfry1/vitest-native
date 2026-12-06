@@ -292,6 +292,10 @@ function createState() {
    * Vitest's copy of the mock, whose factory is async (#896). Node's ESM resolution of a
    * package's `exports`, with Node's conditions: an answer it would not give leaves the
    * import unmatched, which fails by name (MOCK_NOT_SEEN_BY_NODE), as before.
+   * The registration stays keyed by name too, for a `require` of it. It is keyed when
+   * registered, not bound to a file on the first import: that made the result depend on
+   * load order. Known limit: only the copy Node's resolution reaches is keyed, so a
+   * nested copy of the package gets the real module.
    */
   function importOnlyFile(spec, from) {
     if (typeof spec !== "string" || !isBare(spec) || Module.isBuiltin(spec)) return null;
