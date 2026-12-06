@@ -83,6 +83,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: axes-${{ strategy.job-index }}
           # Node 22's bundled npm 10 crashes on these dependency graphs ("Cannot read
           # properties of null (reading 'edgesOut')"); the same step as ci.yml's packed cells.
           npm-version: 11.20.0
@@ -103,6 +104,8 @@ jobs:
             echo "::endgroup::"
           done < <(jq -c '.[]' <<< "$CELLS")
           exit "$status"
+
+      - uses: ./.github/actions/save-caches
 
   verdict:
     name: Config-axis verdict

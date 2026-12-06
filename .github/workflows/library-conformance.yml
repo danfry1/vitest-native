@@ -44,6 +44,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: newest-libraries
 
       - name: Each library at the newest release inside its supported range
         run: |
@@ -62,6 +63,8 @@ jobs:
 
       - name: Conformance probes
         run: node packages/vitest-native/scripts/ci/with-deadline.mjs 900 -- bun run --filter vitest-native test:native:conformance
+
+      - uses: ./.github/actions/save-caches
 
   report:
     name: File an issue when the scheduled run fails
