@@ -24,5 +24,5 @@ description: Measure vitest-native's speed or resource use so the result can be 
    (builds per worker, resolutions per lookup), not wall-clock time.
 7. **Compute what is fixed for a run once** (`agents/lanes/runtime.md`, "Conventions").
 8. **One heavy run at a time, on a machine that stays awake** (AGENTS.md, "Traps").
-9. **A real app's numbers are observations, not capability.** Audit the app's Jest setup
-   (mocks, mappers, shims) before comparing. Speed claims in docs need this log, linked.
+9. **A real app's numbers are observations, not capability.** Set a real app up with
+   `real-app-check` before comparing. Speed claims in docs need this log, linked.
