@@ -8,7 +8,6 @@ import { VitestNativeError } from "../errors.mjs";
 import path from "node:path";
 import fs from "node:fs";
 import { heldTransform, transformRN, isFlow, needsTransform } from "./transform.mjs";
-import { statOf } from "./file-facts.mjs";
 import { boundarySourceFor } from "./boundary.mjs";
 import {
   extensionsFor,
@@ -662,12 +661,19 @@ export function installRequireHooks(
         const key = resolutionKey(request, parent, rest);
         if (key !== null) {
           const held = resolutions.get(key);
-          // A bare request's hit costs one stat, once per test file (file-facts.mjs): a
-          // file removed since (a nested copy uninstalled, a fixture a test deleted) is
-          // resolved again, as Node would, instead of failing to load. A relative one is
-          // answered as the platform resolution's own cache would answer it
+          // A bare request's hit costs one stat: a file removed since (a nested copy
+          // uninstalled, a fixture a test deleted) is resolved again, as Node would, instead
+          // of failing to load. None while Node still holds the file in Module._cache: Node
+          // answers that request from its own caches without looking at the disk either,
+          // and a test that loads a file again deletes it from the cache first. A relative
+          // one is answered as the platform resolution's own cache would answer it
           // (resolve.mjs), which does not look at the disk again.
-          if (held !== undefined && (request.startsWith(".") || statOf(held)?.isFile())) {
+          if (
+            held !== undefined &&
+            (request.startsWith(".") ||
+              Module._cache[held] !== undefined ||
+              fs.statSync(held, { throwIfNoEntry: false })?.isFile())
+          ) {
             resolutionStats.hits++;
             resolved = held;
           } else {

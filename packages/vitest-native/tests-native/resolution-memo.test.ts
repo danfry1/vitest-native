@@ -3,7 +3,7 @@ import fs from "node:fs";
 import Module, { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { COLD_IMPORT_BUDGET_MS } from "./support/cold-import";
 
 // The require hook keeps the resolutions it made for the life of the worker, and the
@@ -85,28 +85,34 @@ describe("a resolution held from an earlier require", () => {
     expect(resolveWith(["require", "node"])).toBe(plain[1]);
   });
 
-  // Within one hot test file an installed file is checked once, as Jest reads it once per
-  // test file (file-facts.mjs, #935), so a removal is seen from the next test file on:
-  // the file-facts boundary pairs (hot-isolation 22/23, hot-fresh-runtime c/d) prove
-  // that. Without the hot runtime every load still goes to the disk, which these prove.
-  const hot = Boolean(
-    (globalThis as { __vitest_native_hot_reset?: unknown }).__vitest_native_hot_reset,
-  );
+  it("costs no stat while Node holds its file, and one once it no longer does", () => {
+    const file = exportsPackage("st", "held-q", "held");
+    const req = requireFrom("st");
+    expect(req("held-q")).toBe("held");
+    const stat = vi.spyOn(fs, "statSync");
+    const stats = () => stat.mock.calls.filter(([f]) => String(f) === file).length;
+    try {
+      for (let i = 0; i < 3; i++) expect(req("held-q")).toBe("held");
+      expect(stats(), "required again while in require.cache").toBe(0);
+      delete req.cache[file];
+      expect(req("held-q")).toBe("held");
+      expect(stats(), "required again after leaving require.cache").toBeGreaterThan(0);
+    } finally {
+      stat.mockRestore();
+    }
+  });
 
-  it.skipIf(hot)(
-    "is resolved again once its file is gone, reaching the outer copy as Node does",
-    () => {
-      exportsPackage("ro", "removed-q", "outer");
-      const inner = exportsPackage("ro/inner", "removed-q", "inner");
-      const req = requireFrom("ro/inner");
-      expect(req("removed-q")).toBe("inner");
-      delete req.cache[inner];
-      fs.rmSync(path.join(root, "ro/inner/node_modules"), { recursive: true });
-      expect(req("removed-q")).toBe("outer");
-    },
-  );
+  it("is resolved again once its file is gone, reaching the outer copy as Node does", () => {
+    exportsPackage("ro", "removed-q", "outer");
+    const inner = exportsPackage("ro/inner", "removed-q", "inner");
+    const req = requireFrom("ro/inner");
+    expect(req("removed-q")).toBe("inner");
+    delete req.cache[inner];
+    fs.rmSync(path.join(root, "ro/inner/node_modules"), { recursive: true });
+    expect(req("removed-q")).toBe("outer");
+  });
 
-  it.skipIf(hot)("is resolved again once its entry file is gone, failing as Node does", () => {
+  it("is resolved again once its entry file is gone, failing as Node does", () => {
     const entry = exportsPackage("ge", "gone-entry-q", "here");
     const req = requireFrom("ge");
     expect(req("gone-entry-q")).toBe("here");

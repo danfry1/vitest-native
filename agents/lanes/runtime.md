@@ -52,6 +52,7 @@ The native engine: ownership, resolution, the Node front door, loaders, workers,
 - **Decide a peer edge by what loads, not by `optional`** (`loadedPeers`). Follow a workspace member's own optional React Native peer without the import scan; follow an installed package's peer only when its runtime files import it, or Expo's web peers get compiled.
 - **Read a directory through `listDirectory` (`resolve.mjs`), not `readdirSync`.** The same map means an unchanged directory, so memoise derived data in a `WeakMap` keyed by it. A count test must backdate its fixture past `RACY_MS`, or the listing is never kept.
 - **The hot runtime's automatic worker count depends on the host** (`hostAutoWorkers`). A test that expects it must stub `childProcess.spawnSync` and `process.platform`, or pass `createHotMemoryPlan` an `autoWorkers`, or it fails on a Mac with more performance cores.
+- **Skip a disk check only where Node skips it.** A held resolution needs no stat while its file is in `Module._cache`, where Node answers without the disk too (`installRequireHooks`). Never keep a stat or read for the rest of a test file: a test that rewrites an installed file and loads it again must get the new version.
 - **Not ours:** Node 24.13.0 has a V8 GC SIGSEGV (exit 139, no output). The CI leg is pinned to 24.12.0.
 
 ## Verification

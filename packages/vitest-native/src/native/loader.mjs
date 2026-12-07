@@ -17,7 +17,6 @@ import {
   needsTransform,
 } from "./transform.mjs";
 import { boundarySourceFor } from "./boundary.mjs";
-import { bytesOf, statOf } from "./file-facts.mjs";
 import { anchoredImportParent, inViteSpelling, isDeduped } from "./react-dedupe.mjs";
 import { nativeAssetModuleSource } from "./assets.mjs";
 import {
@@ -880,7 +879,7 @@ function vitestModuleEvaluatorURL(projectRoot) {
 /** Whether `source` (a string or bytes) is the file's content on disk. */
 function isFileSource(file, source) {
   try {
-    const disk = bytesOf(file);
+    const disk = fs.readFileSync(file);
     return typeof source === "string"
       ? disk.toString("utf8") === source
       : Buffer.from(source.buffer, source.byteOffset, source.byteLength).equals(disk);
@@ -891,8 +890,8 @@ function isFileSource(file, source) {
 
 function fingerprintOf(file) {
   try {
-    const stat = statOf(file);
-    return stat === undefined ? undefined : `${stat.size}:${stat.mtimeMs}`;
+    const stat = fs.statSync(file);
+    return `${stat.size}:${stat.mtimeMs}`;
   } catch {
     return undefined;
   }

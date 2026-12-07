@@ -17,9 +17,6 @@ export default defineConfig({
     reactNative({
       engine: "native",
       hotRuntime: { allowUnboundedMemory: true, freshRuntime: process.env.VN_FRESH !== "0" },
-      // Compiled by the engine, so the file-facts boundary pair (c/d) can see an edit to a
-      // compiled installed file (hot-isolation/file-facts.ts).
-      transform: ["untranspiled-jsx-lib"],
     }),
   ],
   test: {
