@@ -223,4 +223,18 @@ describe("External app observations", () => {
     expect(used.length).toBe(2);
     for (const uses of used) expect(uses).toMatch(/^actions\/github-script@[0-9a-f]{40}\b/);
   });
+
+  it("tracks the issue whether the apps passed or failed", () => {
+    const [, job] = issueJobs[0];
+    // Without a status check function, `if` gets an implicit success() and skips this job
+    // whenever ratchet fails.
+    const condition = job.match(/^ {4}if:\s*(.+)$/m)?.[1] ?? "";
+    expect(condition).toContain("!cancelled()");
+    expect(condition).toContain("needs.ratchet.result == 'failure'");
+    expect(condition).toContain("needs.ratchet.result == 'success'");
+    const create = steps(job).filter((step) => /issues\.create\(/.test(step));
+    const close = steps(job).filter((step) => /state:\s*'closed'/.test(step));
+    expect(create.map((step) => field(step, "if"))).toEqual(["needs.ratchet.result == 'failure'"]);
+    expect(close.map((step) => field(step, "if"))).toEqual(["needs.ratchet.result == 'success'"]);
+  });
 });

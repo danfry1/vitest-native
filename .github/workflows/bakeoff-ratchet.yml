@@ -97,9 +97,12 @@ jobs:
 
   # The only job with a write token. It reads the ratchet job's result and verdict, and
   # runs no app code; the verdict only selects one of the fixed texts below.
+  # Without a status check function, `if` gets an implicit `success()` and would skip this
+  # job whenever ratchet fails. `!cancelled()` replaces it, as GitHub documents in
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions
   track:
     needs: ratchet
-    if: needs.ratchet.result == 'success' || needs.ratchet.result == 'failure'
+    if: ${{ !cancelled() && (needs.ratchet.result == 'success' || needs.ratchet.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -120,11 +123,14 @@ jobs:
               state: 'open',
               labels: 'bakeoff-ratchet',
             });
-            const title = {
+            const titles = {
               changed: 'External bake-off observation changed; investigation needed',
               mixed: 'External bake-off observations changed and had infrastructure failures',
               infra: 'External bake-off run did not produce comparable results',
-            }[process.env.VERDICT] ?? 'External bake-off workflow failed before classification';
+            };
+            const title = Object.hasOwn(titles, process.env.VERDICT)
+              ? titles[process.env.VERDICT]
+              : 'External bake-off workflow failed before classification';
             const body = [
               ['changed', 'mixed'].includes(process.env.VERDICT)
                 ? 'A pinned external-app pass count moved below its recorded observation baseline.'
