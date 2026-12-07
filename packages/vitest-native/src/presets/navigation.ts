@@ -598,7 +598,7 @@ export function navigation(presetOptions: NavigationPresetOptions = {}): Preset 
                 state: getState(),
                 navigation: helpers,
                 descriptors: {},
-                // A screen's navigation, read in this render: describe() runs after it,
+                // The navigation this render read: describe() runs after it,
                 // where a hook cannot (#747).
                 describe: vi.fn((route: any) => ({
                   route,

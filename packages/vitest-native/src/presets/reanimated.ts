@@ -727,24 +727,10 @@ const EVENT_PROPS: Record<string, keyof ScrollHandlers> = {
 };
 
 /**
- * React's `useRef` in a render, or null outside one. Reanimated's own mock gives shared
- * values outside a render, so its corrected hooks do too (#747). React has no public way
- * to ask whether a render is in progress, so this reads the hook dispatcher from React 19's
- * client internals (as resident-health.mjs reads its act queue), and never catches:
- * - null: no renderer has rendered yet;
- * - React's context-only dispatcher, which a renderer leaves in place between renders:
- *   its hooks are all one function that throws "Invalid hook call" (`useRef === useState`).
- * Otherwise `useRef` runs, and any error it throws propagates.
- *
- * React also leaves the context-only dispatcher in place for a rules-of-hooks bug (a hook
- * in a class component's render, an effect or an event handler), so such a call gets a
- * fresh value here, as it does from the library's mock, which calls no React hook.
- * A React without these internals calls `useRef` and throws outside a render; the
- * installed React's are checked by name in tests/reanimated-mock-corrections.test.ts.
- * Not covered: a second copy of React reads as outside a render here (its dispatcher is
- * null or context-only while the renderer's copy renders). Under the native engine the
- * factory refuses a copy resolved from another path (PRESET_REACT_MISMATCH); the mock
- * engine does not check, and neither sees two instances of one React file.
+ * React's `useRef` in a render, or null outside one, as Reanimated's own mock answers
+ * there (#747). Reads React 19's hook dispatcher rather than catching: null before any
+ * render, or the context-only dispatcher (`useRef === useState`, all throwing "Invalid
+ * hook call") between renders. Otherwise `useRef` runs, and any error it throws propagates.
  */
 function useRefOrNull<T>(React: typeof import("react")): { current: T | null } | null {
   const internals = (React as Record<string, any>)
