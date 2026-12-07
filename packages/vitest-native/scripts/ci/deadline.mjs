@@ -11,7 +11,8 @@
 // stuck file fails in minutes even while other files keep the run busy. An abort signal
 // (`signal`) stops it from outside: the CI wrappers use one to stop at the job's deadline
 // (`jobDeadlineMs`), so a step finishes, and its log is kept, before the job's own limit.
-// A GitHub job still running at its limit loses the running step's whole log (#946).
+// A GitHub job still running at its limit loses the running step's whole log (#946; the
+// API answers `BlobNotFound`).
 //
 // A stopped run is given up on 8 s after the stop even if its output pipes are still
 // open. `close` waits for every holder of the pipe, and a process outside the group (a

@@ -10,7 +10,7 @@ name: Repro
 # The command runs from the repository root after the same setup as the Full gate (the
 # lockfile install and the build). It is passed through an environment variable, never
 # interpolated into the script, and the job can read the repository only. It refuses to
-# run on main: the setup action saves its caches at the end of the job, and main's caches
+# run on main: a job on main saves its caches at its end (save-caches), and main's caches
 # are the ones every pull request restores.
 
 on:
@@ -47,6 +47,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ inputs.node-version }}
+          cache-scope: repro
 
       - name: Build
         run: bun run build
@@ -56,3 +57,5 @@ jobs:
         env:
           REPRO_COMMAND: ${{ inputs.command }}
         run: bash -c "$REPRO_COMMAND"
+
+      - uses: ./.github/actions/save-caches

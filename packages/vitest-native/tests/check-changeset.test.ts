@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   assessChangeset,
   BANNED_TERMS,
@@ -30,6 +30,7 @@ import {
   MANIFEST,
   shippedManifestChanges,
 } from "../scripts/check-changeset.mjs";
+import { gitFixture } from "./git-fixture";
 
 const SRC = "packages/vitest-native/src/cli/doctor.ts";
 
@@ -172,35 +173,59 @@ describe("check-changeset.mjs against a repository", () => {
     for (const r of roots) fs.rmSync(r, { recursive: true, force: true });
   });
 
-  function run(edit: (manifest: Record<string, unknown>) => void) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vn-changeset-"));
-    roots.push(root);
-    const git = (...args: string[]) =>
-      spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
-    const manifestPath = path.join(root, MANIFEST);
-    const manifest: Record<string, unknown> = {
-      name: "vitest-native",
-      engines: { node: ">=22.13.0" },
-      devDependencies: { typescript: "5.0.0" },
-    };
-    git("init", "-q");
-    git("config", "user.email", "ci@example.invalid");
-    git("config", "user.name", "ci");
-    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-    git("add", "-A");
-    git("commit", "-qm", "base");
-    const baseSha = git("rev-parse", "HEAD");
-    edit(manifest);
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-    git("commit", "-qam", "change");
-    return spawnSync(process.execPath, [script, baseSha, "HEAD"], { cwd: root, encoding: "utf8" });
-  }
+  // One repository for every test here, each on its own branch from `base` (#943).
+  const manifest = {
+    name: "vitest-native",
+    engines: { node: ">=22.13.0" },
+    devDependencies: { typescript: "5.0.0" },
+  };
+  const json = (value: unknown) => JSON.stringify(value, null, 2);
+  let repo: ReturnType<typeof gitFixture>;
+  beforeAll(() => {
+    const change = (name: string, files: Record<string, string | null>) => ({
+      name,
+      branch: name,
+      parent: "base",
+      files,
+    });
+    repo = gitFixture("vn-changeset-", [
+      {
+        name: "base",
+        branch: "main",
+        files: {
+          [MANIFEST]: json(manifest),
+          ".changeset/long.md": GOOD,
+          ".changeset/ok.md": GOOD,
+          ".changeset/gone.md": GOOD,
+        },
+      },
+      change("engines", { [MANIFEST]: json({ ...manifest, engines: { node: ">=22.15.0" } }) }),
+      change("devDependency", {
+        [MANIFEST]: json({ ...manifest, devDependencies: { typescript: "5.1.0" } }),
+      }),
+      // main changes `engines` after `branch` leaves it; `branch` only bumps a devDependency.
+      change("branch", {
+        [MANIFEST]: json({ ...manifest, devDependencies: { typescript: "5.1.0" } }),
+      }),
+      {
+        name: "main: engines",
+        branch: "main",
+        files: { [MANIFEST]: json({ ...manifest, engines: { node: ">=22.15.0" } }) },
+      },
+      change("long", { ".changeset/long.md": patch("A fix since rc.4. No action needed.") }),
+      change("ok", { ".changeset/ok.md": GOOD.replace("Windows", "macOS") }),
+      change("gone", { ".changeset/gone.md": null }),
+    ]);
+    roots.push(repo.root);
+  });
+
+  const run = (base: string, head: string) =>
+    spawnSync(process.execPath, [script, base, head], { cwd: repo.root, encoding: "utf8" });
+  /** The script on one branch's commit, against the commit it was made from. */
+  const runOn = (change: string) => run(repo.sha.base, repo.sha[change]);
 
   it("fails an engines change with no changeset (#328's shape)", () => {
-    const result = run((m) => {
-      m.engines = { node: ">=22.15.0" };
-    });
+    const result = runOn("engines");
     expect(result.status, result.stdout + result.stderr).toBe(1);
     expect(result.stderr).toContain(`${MANIFEST}#engines`);
   });
@@ -209,63 +234,14 @@ describe("check-changeset.mjs against a repository", () => {
     // main changes `engines` after the branch point; the branch only bumps a
     // devDependency. Against main's tip the branch's manifest would show an engines
     // difference it never made.
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vn-changeset-"));
-    roots.push(root);
-    const git = (...args: string[]) =>
-      spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
-    const manifestPath = path.join(root, MANIFEST);
-    const write = (manifest: Record<string, unknown>) =>
-      fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-    const manifest = {
-      name: "vitest-native",
-      engines: { node: ">=22.13.0" },
-      devDependencies: { typescript: "5.0.0" },
-    };
-    git("init", "-q", "-b", "main");
-    git("config", "user.email", "ci@example.invalid");
-    git("config", "user.name", "ci");
-    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-    write(manifest);
-    git("add", "-A");
-    git("commit", "-qm", "base");
-    git("checkout", "-qb", "branch");
-    write({ ...manifest, devDependencies: { typescript: "5.1.0" } });
-    git("commit", "-qam", "branch: devDependency");
-    git("checkout", "-q", "main");
-    write({ ...manifest, engines: { node: ">=22.15.0" } });
-    git("commit", "-qam", "main: engines");
-    const result = spawnSync(process.execPath, [script, "main", "branch"], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const result = run("main", "branch");
     expect(result.status, result.stdout + result.stderr).toBe(0);
     // An exit of 0 alone is also what a script that never ran returns.
     expect(result.stdout).toContain("✓ no shipped source");
   });
 
-  function runWithChangeset(name: string, text: string | null) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "vn-changeset-"));
-    roots.push(root);
-    const git = (...args: string[]) =>
-      spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
-    const file = path.join(root, ".changeset", name);
-    git("init", "-q");
-    git("config", "user.email", "ci@example.invalid");
-    git("config", "user.name", "ci");
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, GOOD);
-    git("add", "-A");
-    git("commit", "-qm", "base");
-    const baseSha = git("rev-parse", "HEAD");
-    if (text == null) fs.rmSync(file);
-    else fs.writeFileSync(file, text);
-    git("add", "-A");
-    git("commit", "-qm", "change");
-    return spawnSync(process.execPath, [script, baseSha, "HEAD"], { cwd: root, encoding: "utf8" });
-  }
-
   it("fails a changeset that does not follow the style, naming the file and the problem", () => {
-    const result = runWithChangeset("long.md", patch("A fix since rc.4. No action needed."));
+    const result = runOn("long");
     expect(result.status, result.stdout + result.stderr).toBe(1);
     expect(result.stderr).toContain(".changeset/long.md does not follow the changeset style");
     expect(result.stderr).toContain("no bold lead");
@@ -273,13 +249,13 @@ describe("check-changeset.mjs against a repository", () => {
   });
 
   it("passes a changeset that follows the style", () => {
-    const result = runWithChangeset("ok.md", GOOD.replace("Windows", "macOS"));
+    const result = runOn("ok");
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(result.stdout).toContain("✓ 1 changeset(s) follow the changeset style");
   });
 
   it("does not check a deleted changeset: a release consumes them all", () => {
-    const result = runWithChangeset("gone.md", null);
+    const result = runOn("gone");
     expect(result.status, result.stdout + result.stderr).toBe(0);
   });
 
@@ -300,9 +276,7 @@ describe("check-changeset.mjs against a repository", () => {
   });
 
   it("passes a devDependency bump with no changeset", () => {
-    const result = run((m) => {
-      m.devDependencies = { typescript: "5.1.0" };
-    });
+    const result = runOn("devDependency");
     expect(result.status, result.stdout + result.stderr).toBe(0);
   });
 });

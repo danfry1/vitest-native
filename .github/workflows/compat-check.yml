@@ -130,6 +130,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node }}
+          cache-scope: canary-${{ matrix.channel }}
           # Expo's next SDK is an app's dependency, not this repository's: the packed Expo
           # fixture on the prerelease, with `expo install --fix` aligning the rest, as an app
           # trying the beta would. Its matching packages ship the same day, so the release
@@ -192,6 +193,8 @@ jobs:
           VN_CANARY_UNAGED: "1"
         run: bun run test:consumers
 
+      - uses: ./.github/actions/save-caches
+
   check-expo-latest-supported:
     name: Supported Expo SDKs at their newest patch
     runs-on: ubuntu-latest
@@ -209,6 +212,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: expo-latest-supported
           npm-version: 11.20.0
 
       - name: Build
@@ -218,6 +222,8 @@ jobs:
         env:
           VN_CONSUMERS: expo-latest
         run: bun run test:consumers
+
+      - uses: ./.github/actions/save-caches
 
   compat-report:
     name: File issues for failed checks

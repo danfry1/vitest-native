@@ -119,9 +119,10 @@ jobs:
           node-version: "22.22.3"
 
       # Package-download cache: bun still verifies against the frozen lockfile,
-      # it just skips re-downloading unchanged tarballs.
-      - name: Cache bun downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # it just skips re-downloading unchanged tarballs. Saved at the end, on main only.
+      - name: Restore bun downloads
+        id: bun-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -142,13 +143,15 @@ jobs:
       # compile cache), keyed per matrix cell — each cell transforms a different
       # RN version. Entries are content/version-keyed internally, so a stale
       # restore is a miss, never a wrong hit. Restored after the version pins
-      # (bun add reshapes node_modules), saved automatically post-job.
-      - name: Cache vitest-native transform output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # (bun add reshapes node_modules), saved at the end on main only. The key
+      # follows the package's version and source, as in .github/actions/setup.
+      - name: Restore vitest-native transform output
+        id: transform-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/vitest-native/node_modules/.cache/vitest-native
-          key: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-${{ hashFiles('bun.lock') }}
-          restore-keys: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-
+          key: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-src-${{ hashFiles('bun.lock', 'packages/vitest-native/package.json', 'packages/vitest-native/src/**') }}
+          restore-keys: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-src-
 
       - name: Pin each peer to the newest supported release
         if: matrix.vitest == 'latest-supported'
@@ -207,6 +210,22 @@ jobs:
           path: packages/vitest-native/crosscheck/.out/report.json
           if-no-files-found: ignore
           retention-days: 30
+
+      # Pull requests restore main's caches but never save their own, so they cannot
+      # crowd main's entries out of the repository's cache store.
+      - name: Save bun downloads
+        if: github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
+
+      - name: Save vitest-native transform output
+        if: github.ref == 'refs/heads/main' && steps.transform-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/vitest-native/node_modules/.cache/vitest-native
+          key: ${{ steps.transform-cache.outputs.cache-primary-key }}
 
   # The one required check for this workflow, so branch protection does not list 16
   # cell names that change whenever a row is added. Fails if any cell failed or was

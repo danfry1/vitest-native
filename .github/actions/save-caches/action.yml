@@ -1,0 +1,25 @@
+name: Save vitest-native's caches
+description: >-
+  Saves the bun download cache and vitest-native's transform cache that
+  ./.github/actions/setup restored, on main only, as the last step of every job that uses
+  setup. Pull requests restore main's caches but never save their own: Dependabot's bun
+  caches (about 1 GB each, used once) filled the repository's 10 GB store and pushed
+  main's entries toward eviction. A cache restored by its exact key is skipped: that key
+  is already saved.
+
+runs:
+  using: composite
+  steps:
+    - name: Save bun downloads
+      if: github.ref == 'refs/heads/main' && env.VN_BUN_CACHE_KEY != '' && env.VN_BUN_CACHE_HIT != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.VN_BUN_CACHE_PATH }}
+        key: ${{ env.VN_BUN_CACHE_KEY }}
+
+    - name: Save vitest-native transform output
+      if: github.ref == 'refs/heads/main' && env.VN_TRANSFORM_CACHE_KEY != '' && env.VN_TRANSFORM_CACHE_HIT != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: packages/vitest-native/node_modules/.cache/vitest-native
+        key: ${{ env.VN_TRANSFORM_CACHE_KEY }}

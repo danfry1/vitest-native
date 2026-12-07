@@ -10,9 +10,12 @@ description: Cut a vitest-native release candidate (or a release). Use when prep
    then `bun run changeset version`, then set the version to `<version>-rc.<n>` (CONTRIBUTING.md,
    "Prereleases"). Keep the notes under one `## <version>` heading; a candidate can add a
    second one, so check.
+   For a final release, rewrite `website/roadmap.md` for the release after it and move its
+   `next` front matter on; `tests/roadmap.test.ts` fails until then.
 3. **Add the thank-you paragraph** from `scripts/release-thanks.mjs` (CONTRIBUTING.md,
    "Thanking contributors"). Read the list before pasting it.
-4. **Merge the version PR when its CI is green.** Title it `chore(release): <version>`.
+4. **Merge the version PR as AGENTS.md, "Merging", describes.** Title it
+   `chore(release): <version>`.
 5. **Tag only a verified commit on main.** Confirm the merge commit is on main and its
    `package.json` version matches the tag:
    ```bash
