@@ -29,7 +29,6 @@ export const gitEnv = Object.fromEntries(
 
 /** A repository in a new temporary directory, with `main` checked out as HEAD. */
 export function gitFixture(prefix: string, commits: FixtureCommit[]) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const marks = new Map(commits.map((commit, i) => [commit.name, `:${i + 1}`]));
   const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}`;
   const stream = commits.map((commit, i) => {
@@ -45,15 +44,27 @@ export function gitFixture(prefix: string, commits: FixtureCommit[]) {
       lines.push(`from ${mark}`);
     }
     for (const [file, text] of Object.entries(commit.files)) {
+      // fast-import would read such a path as quoted, or as two lines.
+      if (file.includes("\n") || file.startsWith('"')) {
+        throw new Error(
+          `git fixture: path ${JSON.stringify(file)} has a newline or a leading quote`,
+        );
+      }
       lines.push(text == null ? `D ${file}` : `M 100644 inline ${file}\n${data(text)}`);
     }
     return lines.join("\n");
   });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const exported = path.join(root, ".git", "fixture-marks");
   const git = (args: string[], input?: string) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8", env: gitEnv, input });
-  git(["init", "-q", "-b", "main"]);
-  git(["fast-import", "--quiet", `--export-marks=${exported}`], `${stream.join("\n")}\n`);
+  try {
+    git(["init", "-q", "-b", "main"]);
+    git(["fast-import", "--quiet", `--export-marks=${exported}`], `${stream.join("\n")}\n`);
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
   const sha = Object.fromEntries(
     fs
       .readFileSync(exported, "utf8")
