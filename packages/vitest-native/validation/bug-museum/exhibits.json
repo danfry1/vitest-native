@@ -1601,6 +1601,35 @@
       }
     },
     {
+      "id": "res-optional-peer-workspace",
+      "class": "transform/resolution",
+      "title": "An optional peer a workspace library loads is not compiled",
+      "source": "#975: a workspace library lists expo as an optional peer and imports it; the app declares only the library (\"SyntaxError: The requested module './EventEmitter' does not provide an export named 'EventEmitter'\")",
+      "fixedBy": "#976 (regression guard for #924)",
+      "buggyRef": "a833f71",
+      "links": {
+        "museum-ui": "packages/ui"
+      },
+      "bugSignature": "^optional-peer\\.test\\.ts: (SyntaxError: )?The requested module '\\./EventEmitter' does not provide an export named 'Emitter'",
+      "control": {
+        "why": "Listing museum-expo in museum-ui's dependencies, as a required edge, removes the precondition.",
+        "edits": [
+          {
+            "file": "packages/ui/package.json",
+            "find": "\"devDependencies\": {",
+            "replace": "\"dependencies\": {\n    \"museum-expo\": \"58.0.0\"\n  },\n  \"devDependencies\": {"
+          }
+        ]
+      },
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "buggy": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "guard proven"
+      }
+    },
+    {
       "id": "res-package-js-jsx",
       "class": "transform/resolution",
       "title": "A package with JSX in a .js file that declares no react-native fails to load",
