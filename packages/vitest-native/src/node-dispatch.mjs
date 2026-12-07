@@ -21,6 +21,8 @@ import { VitestNativeTypeError } from "./errors.mjs";
 
 /** `Module._load` steps, outermost first: the precedence of a CommonJS require. */
 export const LOAD_STEPS = Object.freeze({
+  /** The load the resolution memo is resolving for, seen before any step resolves it (native/hooks.mjs). */
+  resolutionMemo: 1,
   /** A library's own test support: its `@jest/globals` (native/library-jest.mjs). */
   librarySupport: 5,
   /** jest-compat's shims for Jest-only packages, such as `@jest/globals` (jest-compat/setup.mjs). */
