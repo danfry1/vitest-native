@@ -830,7 +830,7 @@ export function installRequireHooks(
         }
         // Every successful resolution (including platform hits) crosses this boundary.
         checkProjectSourceResolvedByNode(resolved, parent, projectDirs(), ownership);
-        // A load that is about to create its module (the preset step records who did).
+        // A load that is about to create its module (`resolutionMemo` records who did).
         if (isNodeLoad(request, parent) && Module._cache[resolved] === undefined) {
           nodeLoad.created = resolved;
         }
