@@ -196,3 +196,45 @@ describe("CI caches", () => {
     expect(saved.sort()).toEqual([...restores.keys()].sort());
   });
 });
+
+// The external app observation runs third-party install scripts and tests on the runner,
+// so it can neither touch this repository's caches nor hold a write token (#991).
+describe("External app observations", () => {
+  const workflow = code(read(".github/workflows/bakeoff-ratchet.yml"));
+  const all = jobs(workflow);
+  const appJobs = all.filter(([, job]) => /^\s+run:.*\/bakeoff-ratchet\.mjs/m.test(job));
+  const issueJobs = all.filter(([, job]) => /^\s+issues:\s*write\s*$/m.test(job));
+
+  it("runs the apps in a job with no cache access and a read-only token", () => {
+    expect(appJobs.map(([id]) => id)).toEqual(["ratchet"]);
+    const [, job] = appJobs[0];
+    expect(workflow.match(/^cache-mode:\s*(\S+)\s*$/m)?.[1]).toBe("none");
+    expect(job).not.toMatch(/^\s+cache-mode:/m);
+    expect(job.match(/^ {4}permissions:\n((?: {6}.*\n)+)/m)?.[1].trim()).toBe("contents: read");
+  });
+
+  it("tracks the issue in its own job that runs no app code", () => {
+    expect(issueJobs.length).toBe(1);
+    const [id, job] = issueJobs[0];
+    expect(id).not.toBe("ratchet");
+    expect(job).toMatch(/^ {4}needs:\s*ratchet\s*$/m);
+    // Only pinned github-script steps: no checkout, no run step, no setup.
+    const used = steps(job).map((step) => field(step, "uses") ?? field(step, "run"));
+    expect(used.length).toBe(2);
+    for (const uses of used) expect(uses).toMatch(/^actions\/github-script@[0-9a-f]{40}\b/);
+  });
+
+  it("tracks the issue whether the apps passed or failed", () => {
+    const [, job] = issueJobs[0];
+    // Without a status check function, `if` gets an implicit success() and skips this job
+    // whenever ratchet fails.
+    const condition = job.match(/^ {4}if:\s*(.+)$/m)?.[1] ?? "";
+    expect(condition).toContain("!cancelled()");
+    expect(condition).toContain("needs.ratchet.result == 'failure'");
+    expect(condition).toContain("needs.ratchet.result == 'success'");
+    const create = steps(job).filter((step) => /issues\.create\(/.test(step));
+    const close = steps(job).filter((step) => /state:\s*'closed'/.test(step));
+    expect(create.map((step) => field(step, "if"))).toEqual(["needs.ratchet.result == 'failure'"]);
+    expect(close.map((step) => field(step, "if"))).toEqual(["needs.ratchet.result == 'success'"]);
+  });
+});
