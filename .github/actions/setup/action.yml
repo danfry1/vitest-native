@@ -19,9 +19,12 @@ inputs:
   cache-scope:
     description: >-
       Names the job, and its matrix cell, in the transform cache key; unique across
-      callers. Each job fills the cache with its own part of the RN graph, so jobs that
-      share a key keep whichever saved first.
-    required: true
+      callers. A job's tests fill the cache with the part of the RN graph they transform,
+      so jobs that share a key keep whichever saved first. Empty for a job whose tests
+      never write the cache under packages/vitest-native: it then restores and saves only
+      the bun cache.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -74,6 +77,7 @@ runs:
     # saved, while the registry inside, keyed by package version, no longer hit.
     - name: Restore vitest-native transform output
       id: transform-cache
+      if: inputs.cache-scope != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: packages/vitest-native/node_modules/.cache/vitest-native

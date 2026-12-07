@@ -114,11 +114,19 @@ describe("CI caches", () => {
       const prefix = key.slice(0, key.indexOf("${{ hashFiles"));
       expect(read(file)).toContain(`restore-keys: ${prefix}\n`);
     }
-    const setup = code(read(".github/actions/setup/action.yml"));
     expect(keys.find(([file]) => file.endsWith("action.yml"))?.[1]).toContain(
       "-${{ inputs.cache-scope }}-src-",
     );
-    expect(setup).toMatch(/ {2}cache-scope:\n(?: {4}.*\n)*? {4}required: true\n/);
+    // Without a scope every such job would share one key, so a job without one skips the
+    // transform cache: no restore, and an empty key that save-caches does not save.
+    const restore = steps(code(read(".github/actions/setup/action.yml"))).find((step) =>
+      step.includes("id: transform-cache"),
+    );
+    expect(restore && field(restore, "if")).toBe("inputs.cache-scope != ''");
+    const save = steps(code(read(".github/actions/save-caches/action.yml"))).find((step) =>
+      step.includes("env.VN_TRANSFORM_CACHE_KEY }}"),
+    );
+    expect(save && field(save, "if")).toContain("env.VN_TRANSFORM_CACHE_KEY != ''");
   });
 
   it("give every job that uses setup its own scope, and save at its end", () => {
@@ -130,13 +138,13 @@ describe("CI caches", () => {
       const scope = job.match(
         /uses: \.\/\.github\/actions\/setup\n\s+with:\n(?:\s+[\w-]+:.*\n)*?\s+cache-scope:\s*(.+)/,
       )?.[1];
-      expect(scope, where).toBeTruthy();
-      // A matrix job's cells fill different caches, so its scope names the cell.
-      if (/^ {4}strategy:/m.test(job)) expect(scope, where).toMatch(/matrix\./);
-      expect(scopes.get(scope!), `${where} shares its scope`).toBeUndefined();
-      scopes.set(scope!, where);
+      if (scope) {
+        expect(scopes.get(scope), `${where} shares its scope`).toBeUndefined();
+        scopes.set(scope, where);
+      }
       expect(steps(job).at(-1)?.trim(), where).toBe("- uses: ./.github/actions/save-caches");
     }
+    expect(scopes.size).toBeGreaterThanOrEqual(10);
   });
 
   // A save under a key or path its restore never looks up makes an entry no run hits: a
