@@ -122,17 +122,23 @@ describe("CI caches", () => {
     const restore = steps(code(read(".github/actions/setup/action.yml"))).find((step) =>
       step.includes("id: transform-cache"),
     );
-    expect(restore && field(restore, "if")).toBe("inputs.cache-scope != ''");
+    expect(restore && field(restore, "if")).toMatch(/\binputs\.cache-scope != ''/);
     const save = steps(code(read(".github/actions/save-caches/action.yml"))).find((step) =>
       step.includes("env.VN_TRANSFORM_CACHE_KEY }}"),
     );
     expect(save && field(save, "if")).toContain("env.VN_TRANSFORM_CACHE_KEY != ''");
   });
 
+  // The jobs whose tests never write packages/vitest-native/node_modules/.cache/vitest-native,
+  // so they pass no scope and skip the transform cache. The config-axis probes run in a
+  // workspace under the temp directory (validation/config-axes/run.mjs).
+  const UNSCOPED = [".github/workflows/config-axis-matrix.yml cell"];
+
   it("give every job that uses setup its own scope, and save at its end", () => {
     const callers = setupJobs();
     expect(callers.length).toBeGreaterThanOrEqual(10);
     const scopes = new Map<string, string>();
+    const unscoped: string[] = [];
     for (const [file, id, job] of callers) {
       const where = `${file} ${id}`;
       const scope = job.match(
@@ -141,10 +147,12 @@ describe("CI caches", () => {
       if (scope) {
         expect(scopes.get(scope), `${where} shares its scope`).toBeUndefined();
         scopes.set(scope, where);
-      }
+      } else unscoped.push(where);
       expect(steps(job).at(-1)?.trim(), where).toBe("- uses: ./.github/actions/save-caches");
     }
-    expect(scopes.size).toBeGreaterThanOrEqual(10);
+    // A job that fills the cache and loses its scope stops restoring and saving it, with
+    // CI still green; only the jobs named above may have none, and each still exists.
+    expect(unscoped).toEqual(UNSCOPED);
   });
 
   // A save under a key or path its restore never looks up makes an entry no run hits: a
