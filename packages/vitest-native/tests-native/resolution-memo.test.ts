@@ -85,21 +85,95 @@ describe("a resolution held from an earlier require", () => {
     expect(resolveWith(["require", "node"])).toBe(plain[1]);
   });
 
-  it("costs no stat while Node holds its file, and one once it no longer does", () => {
+  it("costs no stat for a load from the directory that created the module, and one otherwise", () => {
     const file = exportsPackage("st", "held-q", "held");
-    const req = requireFrom("st");
+    const req = requireFrom("st/a");
+    const other = requireFrom("st/b");
     expect(req("held-q")).toBe("held");
+    expect(other("held-q")).toBe("held");
     const stat = vi.spyOn(fs, "statSync");
-    const stats = () => stat.mock.calls.filter(([f]) => String(f) === file).length;
+    // The stats of the held file that `run` costs.
+    const statsOf = (run: () => void) => {
+      const count = () => stat.mock.calls.filter(([f]) => String(f) === file).length;
+      const before = count();
+      run();
+      return count() - before;
+    };
     try {
-      for (let i = 0; i < 3; i++) expect(req("held-q")).toBe("held");
-      expect(stats(), "required again while in require.cache").toBe(0);
+      const again = statsOf(() => {
+        for (let i = 0; i < 3; i++) expect(req("held-q")).toBe("held");
+      });
+      expect(again, "required again from the directory that created it").toBe(0);
+      // Node resolves these again. A load is resolved once by Node and, under jest-compat,
+      // once before it by the per-file mock step, so its count is the configuration's.
+      const elsewhere = statsOf(() => expect(other("held-q")).toBe("held"));
+      expect(elsewhere, "required again from another directory").toBeGreaterThan(0);
+      const resolved = statsOf(() => expect(req.resolve("held-q")).toBe(file));
+      expect(resolved, "require.resolve from the directory that created it").toBe(1);
       delete req.cache[file];
-      expect(req("held-q")).toBe("held");
-      expect(stats(), "required again after leaving require.cache").toBeGreaterThan(0);
+      const reloaded = statsOf(() => expect(req("held-q")).toBe("held"));
+      expect(reloaded, "required again after leaving require.cache").toBe(elsewhere);
     } finally {
       stat.mockRestore();
     }
+  });
+
+  it("answers from require.cache once its file is removed only where plain Node does", () => {
+    // One installed copy, required from two directories; `a` loads it first. The
+    // expected answers are plain Node's, from a child process with none of
+    // vitest-native's hooks, on its own copy of the same layout.
+    const script =
+      `const {createRequire}=require("node:module");const fs=require("node:fs");` +
+      `const d=process.argv[1];const a=createRequire(d+"/a/parent.js"),b=createRequire(d+"/b/parent.js");` +
+      `const o=f=>{try{return String(f())}catch(e){return e.code}};` +
+      `const run=()=>[o(()=>a("removed-cached-q")),o(()=>b("removed-cached-q")),o(()=>a.resolve("removed-cached-q"))];` +
+      `const before=run();fs.rmSync(d+"/node_modules/removed-cached-q/i.js");` +
+      `console.log(JSON.stringify([before,run()]))`;
+    const fixture = (dir: string) => {
+      const entry = exportsPackage(dir, "removed-cached-q", "cached");
+      write(`${dir}/a/parent.js`, "");
+      write(`${dir}/b/parent.js`, "");
+      return entry;
+    };
+    fixture("rcn");
+    const plain = JSON.parse(
+      execFileSync(process.execPath, ["-e", script, path.join(root, "rcn")], {
+        encoding: "utf8",
+        env: { ...process.env, NODE_OPTIONS: "" },
+      }),
+    ) as [string[], string[]];
+    const entry = fixture("rc");
+    expect(plain).toEqual([
+      ["cached", "cached", path.join(root, "rcn/node_modules/removed-cached-q/i.js")],
+      ["cached", "MODULE_NOT_FOUND", "MODULE_NOT_FOUND"],
+    ]);
+    const a = requireFrom("rc/a");
+    const b = requireFrom("rc/b");
+    const outcome = (f: () => unknown) => {
+      try {
+        return String(f());
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+    };
+    const run = () => [
+      outcome(() => a("removed-cached-q")),
+      outcome(() => b("removed-cached-q")),
+      outcome(() => a.resolve("removed-cached-q")),
+    ];
+    expect(run()).toEqual([plain[0][0], plain[0][1], entry]);
+    fs.rmSync(entry);
+    expect(run()).toEqual(plain[1]);
+  });
+
+  it("loads the new version of a file rewritten and loaded again through a bare request", () => {
+    const entry = exportsPackage("rw", "rewritten-q", "before");
+    const req = requireFrom("rw");
+    expect(req("rewritten-q")).toBe("before");
+    expect(req("rewritten-q")).toBe("before");
+    fs.writeFileSync(entry, `module.exports = "after, and longer";`);
+    delete req.cache[entry];
+    expect(req("rewritten-q")).toBe("after, and longer");
   });
 
   it("is resolved again once its file is gone, reaching the outer copy as Node does", () => {
