@@ -726,13 +726,23 @@ const EVENT_PROPS: Record<string, keyof ScrollHandlers> = {
   onMomentumScrollEnd: "onMomentumEnd",
 };
 
-/** React's `useRef` in a render, or null outside one (where hooks cannot run). */
+/**
+ * React's `useRef` in a render, or null outside one, as Reanimated's own mock answers
+ * there (#747). Reads React 19's hook dispatcher rather than catching: null before any
+ * render, or the context-only dispatcher (`useRef === useState`, all throwing "Invalid
+ * hook call") between renders. Otherwise `useRef` runs, and any error it throws propagates.
+ */
 function useRefOrNull<T>(React: typeof import("react")): { current: T | null } | null {
-  try {
-    return React.useRef<T | null>(null);
-  } catch {
-    return null;
+  const internals = (React as Record<string, any>)
+    .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  if (internals != null && typeof internals === "object" && "H" in internals) {
+    const dispatcher = internals.H;
+    if (dispatcher === null) return null;
+    if (typeof dispatcher.useRef === "function" && dispatcher.useRef === dispatcher.useState) {
+      return null;
+    }
   }
+  return React.useRef<T | null>(null);
 }
 
 /** Whether the library registry holds `file` (native/registry.mjs, through the dispatcher). */
