@@ -746,6 +746,25 @@
       }
     },
     {
+      "id": "own-expo-peer-only",
+      "class": "ownership",
+      "title": "A library's peer-only expo has two owners, and Expo's runtime installs mid-run",
+      "source": "#977",
+      "fixedBy": "#977 fix",
+      "bugSignature": "^peer-only\\.test\\.ts: (AssertionError: )?Expo's runtime was installed at setup: expected 'undefined' to be 'function'",
+      "control": {
+        "why": "Declaring expo as a devDependency makes the engine detect it, which removes the precondition: Node owns expo once.",
+        "edits": [
+          {
+            "file": "package.json",
+            "find": "\"dependencies\": {\n    \"react-native\": \"*\"\n  }",
+            "replace": "\"dependencies\": {\n    \"react-native\": \"*\"\n  },\n  \"devDependencies\": {\n    \"expo\": \"58.0.0\"\n  }"
+          }
+        ]
+      },
+      "status": {}
+    },
+    {
       "id": "env-jest-renamed-jest-mock",
       "class": "env-contract",
       "title": "jest.mock through a renamed jest from @jest/globals is ignored",

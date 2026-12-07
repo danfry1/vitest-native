@@ -141,8 +141,9 @@ function exportTargets(exportsField: unknown): string[] {
  * root) through relative requires and imports, with comments and type-only imports left
  * out. Its config plugin, scripts and type declarations are not reached, so a package
  * that names another only there (expo-constants' `expo`, from `expo/config`) does not
- * load it. Read once per directory and process. For the peer edge only (see the closure
- * walk).
+ * load it. Read once per directory per detection (runtimeMemo is cleared when each
+ * detection starts). For peer edges only: the closure walk's, and the project's own
+ * peers (candidates).
  */
 function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<string> {
   let names = runtimeMemo.get(dir);
@@ -182,6 +183,20 @@ function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<str
   }
   runtimeMemo.set(dir, names);
   return names;
+}
+
+/**
+ * The peers a project manifest lists that its own source imports (runtimeImports), by
+ * name: the peers that load when its code runs. Whether they are installed is checked
+ * where each name is resolved, as for any declared name.
+ */
+function importedPeers(dir: string, manifest: Record<string, unknown>): string[] {
+  const peers = manifest.peerDependencies;
+  if (!peers || typeof peers !== "object") return [];
+  const names = Object.keys(peers as object);
+  if (names.length === 0) return [];
+  const imported = runtimeImports(dir, manifest);
+  return names.filter((name) => imported.has(name));
 }
 
 /**
@@ -733,6 +748,16 @@ export function detectEcosystemPackages(
       }
     }
   }
+  // The project's own peers, by what loads: a peer its source imports (importedPeers).
+  // A library tested in its own repository often lists the React Native packages it
+  // builds on only as peers, which pnpm installs; left undetected, Vite evaluated its
+  // import of `expo` while Node compiled Expo's runtime, so expo had two owners and its
+  // runtime ran twice, replacing the `URL` and other globals installed at setup (#977). A
+  // peer the source never imports is not a candidate: Expo's runtime is installed only
+  // for a project that loads expo (#432). They seed the walk too (projectDeclared).
+  for (const { manifest, dir } of found) {
+    for (const name of importedPeers(dir, manifest)) candidates.add(name);
+  }
   if (candidates.size === 0) return [];
 
   /**
@@ -970,6 +995,7 @@ export function detectEcosystemPackages(
         for (const name of Object.keys(deps as object)) projectDeclared.add(name);
       }
     }
+    for (const name of importedPeers(dir, manifest)) projectDeclared.add(name);
   }
 
   // Being in the set and having been walked are kept apart. A package detected on its
