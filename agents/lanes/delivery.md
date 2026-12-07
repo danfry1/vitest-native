@@ -28,6 +28,7 @@ CI, scripts, dependencies, the build, changesets and releasing. This lane owns t
 - **Changesets must pass `check-changeset`,** which decides when one is needed. `check-changeset.mjs --lint <file>` checks style; `check-changeset.mjs origin/main` checks the committed head, so run that after `git commit`.
 - **Build-file lists live in one place,** `scripts/verbatim-runtime.mjs`, shared by tsdown and the size check.
 - **`classify-change.mjs` maps every path,** and fails closed on paths it doesn't know.
+- **Build a test's scratch git repository with `tests/git-fixture.ts`,** one `git fast-import` per file with a branch per test, not `git init` and `commit` per test. Per-test fixtures timed out on slow runners (#943).
 - **In `src/`, the `escaped-regexp` lint rule flags a `new RegExp` built from interpolated values,** even constant ones. Prefer a regex literal; `lint/vitest-native-rules.mjs` lists what else it accepts.
 
 ## Traps
