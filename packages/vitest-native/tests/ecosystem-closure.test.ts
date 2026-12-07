@@ -818,22 +818,34 @@ describe("ecosystem detection: an isolated install layout", () => {
     expect(detected).toContain("linking-ish");
   });
 
-  it("does not follow an optional peer", () => {
-    const root = isolated(
+  // Optional decides only whether a peer is installed. Installed beside the package and
+  // loaded by it, it loads as a required one does (#975).
+  const optionalPeer = (source: string) =>
+    isolated(
       ["react-native", "router-ish"],
       {
         "react-native": {},
         "router-ish": {
           peerDeps: ["react-native", "linking-ish"],
           fields: { peerDependenciesMeta: { "linking-ish": { optional: true } } },
-          source: 'module.exports = require("linking-ish");',
+          source,
         },
         "linking-ish": { peerDeps: ["react-native"] },
       },
       [],
       { linkPeers: true },
     );
-    expect(detectEcosystemPackages(root)).not.toContain("linking-ish");
+
+  it("follows an installed optional peer the package loads", () => {
+    expect(
+      detectEcosystemPackages(optionalPeer('module.exports = require("linking-ish");')),
+    ).toContain("linking-ish");
+  });
+
+  it("does not follow an installed optional peer the package never loads", () => {
+    expect(detectEcosystemPackages(optionalPeer("module.exports = {};"))).not.toContain(
+      "linking-ish",
+    );
   });
 
   it("does not follow a required peer that is not React Native", () => {

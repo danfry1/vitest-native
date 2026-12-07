@@ -1,0 +1,17 @@
+{
+  "name": "museum-ui",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "devDependencies": {
+    "museum-expo": "58.0.0"
+  },
+  "peerDependencies": {
+    "museum-expo": "*",
+    "react-native": "*"
+  },
+  "peerDependenciesMeta": {
+    "museum-expo": {
+      "optional": true
+    }
+  }
+}

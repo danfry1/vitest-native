@@ -135,14 +135,18 @@ installed package that depends on React Native, whether or not the project decla
   TypeScript, or an ES module with a relative import that leaves out `.js` or `/index.js`), the run fails with
   `UNDECLARED_DEPENDENCY_UNCOMPILED` before any of the file runs. The error names the
   dependency, the package that pulled it in, and `transform: ['<dependency>']`.
-- **An optional peer is never followed,** however the peer was detected. A required
-  React Native peer is followed when the package loads it, and a peer that is detected in
-  its own right is followed. An optional peer joins the set only on its own merits: it is
-  detected like any installed package, and its dependencies are walked only when some
-  other edge reaches it (the project declares it, `transform` names it, or a walked
-  package lists it in `dependencies`). This includes an optional peer only a sibling
-  declares, whose dependencies were walked before: they now fail by name, as above, when
-  Node cannot run them.
+- **A peer is followed when the package loads it,** optional or required: installed where
+  the package resolves it, React Native, and imported or required by the files its runtime
+  entries reach. Optional decides only whether a peer is installed; once it resolves, the
+  package's import loads it, as under Metro and Jest (#975: a workspace library listing
+  `expo` as an optional peer, whose import left expo's dependencies uncompiled). A required
+  peer that is detected in its own right is followed too. A workspace member's own optional
+  React Native peer is followed without reading its imports: workspace source is TypeScript
+  of any shape (`./thing.js` naming `thing.ts`, a `main` naming an unbuilt `dist/`), and an
+  import the scan misses would leave the peer's dependencies uncompiled. The scan maps a
+  `.js`, `.mjs` or `.cjs` import to its TypeScript source. An installed package's optional
+  peer it never loads (expo's web peers) is not followed: it is detected like any installed
+  package, and its dependencies are walked only when some other edge reaches it.
 
 Measured with these rules (packages Node compiles, before and after):
 

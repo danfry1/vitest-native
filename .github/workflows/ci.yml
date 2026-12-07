@@ -75,6 +75,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: docs
 
       # The versioning contract checks the documented exports against the build.
       - name: Build
@@ -83,6 +84,8 @@ jobs:
       - name: Tests that read repository Markdown
         working-directory: packages/vitest-native
         run: bun run test:docs
+
+      - uses: ./.github/actions/save-caches
 
   # The README's and the quick start's marked code blocks, run against the packed
   # package in a copy of the Expo template fixture (scripts/doc-snippets.mjs). The packed
@@ -102,6 +105,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: snippets
           # As in the packed cells: the npm 10 that Node 22 bundles crashes on these fixtures'
           # dependency graphs.
           npm-version: 11.20.0
@@ -110,6 +114,8 @@ jobs:
         env:
           VN_CONSUMERS: doc-snippets
         run: bun run test:consumers
+
+      - uses: ./.github/actions/save-caches
 
   changeset:
     name: Changeset for shipped changes
@@ -150,6 +156,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: unit
 
       - name: Verify dependencies are pinned
         run: bun run lint:deps
@@ -169,6 +176,8 @@ jobs:
       - name: Test
         shell: bash
         run: node packages/vitest-native/scripts/ci/with-deadline.mjs 900 -- bun run test
+
+      - uses: ./.github/actions/save-caches
 
   check:
     # Unique per leg: the back-compat leg differs from another only by RNTL, and GitHub
@@ -260,6 +269,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node-version }}
+          cache-scope: full-rntl${{ matrix.rntl || '14' }}-${{ matrix.part || 'whole' }}-${{ matrix.shard || '1/1' }}
 
       - name: Verify dependencies are pinned
         if: matrix.part != 'native'
@@ -446,6 +456,8 @@ jobs:
           VN_CJS_DRAIN_RESEARCH: '1'
         run: node --test packages/vitest-native/validation/module-isolation/test-node-cjs-reset.mjs packages/vitest-native/validation/module-isolation/test-node-cjs-drain-contract.mjs
 
+      - uses: ./.github/actions/save-caches
+
   # The packed, install-heavy gates that need one canonical leg (Linux, Node 22, the
   # locked RNTL). They ran one after another on that leg of `check`, which made it
   # the critical path of every run (9.1 min, against under 4 for every other leg, on
@@ -489,6 +501,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: packed-${{ matrix.gate }}
           # Every packed cell installs fixtures with npm. Node 22 bundles npm 10.9,
           # whose arborist crashes with "Cannot read properties of null (reading
           # 'edgesOut')" on these fixtures' dependency graphs. It is not this package:
@@ -575,6 +588,8 @@ jobs:
           VN_CONSUMERS: expo-pnpm-suite
         run: bun run test:consumers
 
+      - uses: ./.github/actions/save-caches
+
   # The one required check for this workflow. Branch protection used to list every
   # matrix leg by name, plus a docs-only job that echoed the same names, and the two
   # had to be kept in step by hand (a name neither reported left a PR unmergeable).
@@ -629,12 +644,15 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: mock-conformance
 
       - name: Build
         run: bun run build
 
       - name: Conformance probes under the mock engine
         run: node packages/vitest-native/scripts/ci/with-deadline.mjs 600 -- bun run --filter vitest-native test:native:conformance-mock
+
+      - uses: ./.github/actions/save-caches
 
   # The latest-supported axis for Expo (docs/upstream-policy.md): the packed consumer
   # fixtures for each supported SDK with `expo` at that SDK's newest patch and `expo
@@ -660,6 +678,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: 22.22.3
+          cache-scope: expo-latest
           # npm 10.9's arborist crashes on these fixtures (see the packed job).
           npm-version: 11.20.0
 
@@ -670,6 +689,8 @@ jobs:
         env:
           VN_CONSUMERS: expo-latest
         run: bun run test:consumers
+
+      - uses: ./.github/actions/save-caches
 
   verdict:
     name: CI verdict

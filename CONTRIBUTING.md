@@ -10,7 +10,7 @@ git clone https://github.com/danfry1/vitest-native.git
 cd vitest-native
 
 # Install dependencies
-bun install
+bun install --frozen-lockfile
 
 # Build
 bun run build
@@ -24,10 +24,11 @@ bun run test
 1. Create a branch from `main`
 2. Make your changes in `packages/vitest-native/`
 3. Run `bun run lint` and `bun run format` before committing
-4. Add a changeset: `bun run changeset` (see [Writing a changeset](#writing-a-changeset)). CI
-   requires one when the change ships: anything under `packages/vitest-native/src/`, the build
-   files, or a consumer-facing `package.json` field (`exports`, `engines`, `bin`, `files`,
-   `dependencies`, peers and the like). A production dependency bump, a Dependabot one included,
+4. Add a changeset with `bun run changeset` when the change ships (see
+   [Writing a changeset](#writing-a-changeset)). CI (`check-changeset`) decides: it requires
+   one for anything under `packages/vitest-native/src/`, the build files, or a consumer-facing
+   `package.json` field (`exports`, `engines`, `bin`, `files`, `dependencies`, peers and the
+   like). Docs-only and CI-only changes need none. A production dependency bump, a Dependabot one included,
    takes a patch changeset naming the bump. An internal refactor takes `bun run changeset --empty`.
 5. Open a pull request
 
@@ -39,79 +40,24 @@ merges.
 
 ## Practices
 
-Each rule below comes from a bug or a lost CI round. The workflows that repeat are written up
-as skills in `.claude/skills/`, which Claude Code loads by name and which read as checklists for
-anyone:
+The rules every change follows, for people and agents alike, are in
+[AGENTS.md](AGENTS.md): how a change is made and merged, the invariants, the traps, how to
+verify a change, and the commands to use. Each area of the code adds its own in a lane file
+under `agents/lanes/`. Each rule there came from a bug or a lost CI round.
+
+The workflows that repeat are written up as skills in `.claude/skills/`, which Claude Code loads
+by name and which read as checklists for anyone:
 
 | Skill | When |
 |---|---|
 | `fix-a-bug` | Reproducing and fixing a bug so it cannot ship again |
+| `review-a-pr` | Reviewing a PR before it merges, or re-reviewing new commits |
 | `land-a-stack` | Merging a PR or a stack of PRs into main |
 | `perf-measurement` | Measuring speed or resource use |
+| `real-app-check` | Running a third-party app's tests against a build |
 | `docs-claims` | Changing user-facing docs or site copy |
 | `changeset-style` | Writing or reviewing changesets |
 | `release-rc` | Cutting a release candidate or a release |
-
-**Evidence**
-- A test is evidence only if it fails without the fix. Revert the fix and watch each new test
-  go red before calling it covered.
-- A test that loops over cases counts the cases it actually checked and asserts a floor on
-  that count; a test that renders 300 trees can assert nothing about 294 of them.
-- Run the gates as the package's scripts from `packages/vitest-native`. Run from the
-  repository root, a formatter can match no files and pass.
-- Never act on one timing sample (see `perf-measurement`).
-
-**Installs and tools**
-- In a new worktree, run `bun install --frozen-lockfile` right after `git worktree add`.
-- Never run a tool with `bunx` or `npx`. Use `bun run <script>` or `./node_modules/.bin/<tool>`.
-  Where a tool is missing from `node_modules`, `bunx` and `npx` fetch its latest release from
-  the registry and run it, unpinned. A tool that is not in the lockfile is a new dependency,
-  which needs the maintainer's approval. `tests/no-bunx-npx.test.ts` (package.json scripts,
-  workflows and repository scripts) and `tests/practices.test.ts` (the docs' instructions)
-  fail on either.
-- After moving fixtures around, check `bun.lock` for temporary `file:` paths before committing.
-- Install a throwaway fixture outside the repository (a reproduction, an older library) with
-  `node packages/vitest-native/scripts/scratch-install.mjs <dir>`, never a plain `bun install`.
-  bun reads `bunfig.toml` from the project it installs, so a scratch directory gets neither the
-  week-long release cooldown nor the repository's resolutions. The script applies both, refuses
-  young packages, installs with scripts off, and lists the packages new to the machine.
-- Don't use `git stash`. Every worktree of a repository shares one stash, so `git stash pop` can
-  apply someone else's changes. Commit work in progress to your own branch, or make a scratch
-  copy with `git worktree add`.
-
-**Code**
-- Compare paths in one spelling. `fs.realpathSync` keeps the spelling a path was given in (a
-  Windows short name such as `RUNNER~1`, the case it was typed in); `fs.realpathSync.native`
-  returns the long name and the on-disk case. Say in a comment which one a call needs. A
-  differently cased root on a case-insensitive disk reproduces the mismatch on macOS.
-- Do not reassign members of objects this package does not own (`vi`, `expect`, React
-  Native's exports). Add the member to our own object instead, and read state from its owner
-  rather than mirroring it in a flag. Where an override cannot be avoided, install it once per
-  object and test it under a reused worker and through `vi.resetAllMocks()`.
-- Read a child process's stdout and stderr separately, each with its own `StringDecoder` and
-  line buffer. A shared buffer, or `chunk.toString()`, splits lines and multi-byte characters.
-- Compute state that is fixed for a run once, in the plugin, and pass it to workers. A cache
-  created inside per-file setup is rebuilt for every file.
-
-**Files**
-- A CommonJS file inside a `"type": "module"` package uses `.cjs`.
-- Never commit reporter or coverage output, such as the file `--reporter=json` writes or a
-  coverage report. Check `git status` after a debugging run.
-- Guard every `rm -rf` in a script: `rm -rf "${dir:?}"`, and refuse a target outside the
-  scratch directory.
-
-**Commits and pull requests**
-- Use a closing keyword (`fixes`, `closes`, `resolves` and their forms) only for the issue the
-  change fixes. GitHub acts on it when the commit reaches main, and a squash-merge copies the
-  pull request's text into the commit, so "fix #566" written about another pull request closed
-  it. Refer to anything else as "see #566" or "(#566)". CI fails a pull request whose title or
-  body aims a closing keyword at another pull request.
-
-**Long runs**
-- Run one heavy suite at a time. To check for another, match the process, not text that your
-  own shell also contains: `pgrep -fl 'node .*vitest(\.mjs)? run'`. To queue behind a run,
-  wait on its PID.
-- Keep the machine awake for long runs. A sleeping laptop stalls a run and looks like a hang.
 
 ## Writing a changeset
 
@@ -135,6 +81,9 @@ agents read it for exact names. Keep it short and write for both.
    `Thanks @handle for reporting this (#12).`, `… for the fix (#12).` or
    `… for the pull request (#12).` Several people or references read `@a and @b`, `(#12, #14)`.
    Use public GitHub handles only, and never name a reporter who asked to stay anonymous.
+
+A behaviour change or a breaking change starts its bold lead with the prefix that
+`agents/lanes/delivery.md` names.
 
 | Instead of | Say |
 |---|---|
@@ -216,7 +165,8 @@ bun run changeset
 # 2. On a release branch, version the package: bumps package.json, writes CHANGELOG.md.
 bun run changeset version
 #    Add the "Thank you" paragraph at the end of the version's CHANGELOG section (see below).
-#    Open it as "chore(release): <version>" and merge it once CI is green (main is protected).
+#    For a final release (not a candidate), rewrite website/roadmap.md for the release after it.
+#    Open it as "chore(release): <version>" and merge it as AGENTS.md, "Merging", describes.
 
 # 3. Tag the merge commit on main and push the tag.
 git tag -a v<version> -m v<version> <merge-commit>
