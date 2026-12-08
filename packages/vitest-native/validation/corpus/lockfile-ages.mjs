@@ -77,7 +77,7 @@ async function publishTimes(packages) {
   const worker = async () => {
     while (next < names.length) {
       const name = names[next++];
-      const url = `https://registry.npmjs.org/${name.replace("/", "%2F")}`;
+      const url = `https://registry.npmjs.org/${name.replaceAll("/", "%2F")}`;
       let doc;
       for (let attempt = 1; !doc; attempt++) {
         try {
