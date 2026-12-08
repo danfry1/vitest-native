@@ -123,6 +123,8 @@ jobs:
 
       - name: Show them unreachable from a container
         timeout-minutes: 5
+        env:
+          STEP_MINUTES: 5
         run: bash "$CORPUS/host.sh" probe
 
       # cache-mode: none must refuse this save; the summary job checks that no entry exists.
@@ -135,30 +137,43 @@ jobs:
 
       - name: Install the app
         timeout-minutes: 40
+        env:
+          STEP_MINUTES: 40
         run: bash "$CORPUS/host.sh" install
 
       - name: Wire the app
         if: inputs.mode != 'record'
         timeout-minutes: 10
+        env:
+          STEP_MINUTES: 10
         run: bash "$CORPUS/host.sh" wire
 
       - name: Compare the baseline
         if: inputs.mode == 'compare' && steps.inputs.outputs.baseline != ''
         timeout-minutes: 50
+        env:
+          STEP_MINUTES: 50
         run: bash "$CORPUS/host.sh" compare baseline
 
       - name: Compare the candidate
         if: inputs.mode != 'record'
         timeout-minutes: 50
+        env:
+          STEP_MINUTES: 50
         run: bash "$CORPUS/host.sh" compare candidate
 
       - name: Install the candidate itself and compare
         if: inputs.mode == 'swap-check'
         timeout-minutes: 60
+        env:
+          STEP_MINUTES: 60
         run: bash "$CORPUS/host.sh" full-install
 
       - name: Plant a copy-out fault
         if: inputs.fault == 'symlink' || inputs.fault == 'oversize'
+        timeout-minutes: 5
+        env:
+          STEP_MINUTES: 5
         run: bash "$CORPUS/host.sh" plant
 
       - name: Copy the results out

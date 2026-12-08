@@ -44,6 +44,7 @@ const code = (text: string) =>
 
 const workflow = code(read(".github/workflows/corpus.yml"));
 const hostScript = code(read("packages/vitest-native/validation/corpus/host.sh"));
+const containerScript = code(read("packages/vitest-native/validation/corpus/container.sh"));
 
 /** A workflow's jobs, as [job id, text]. */
 function jobs(text: string): [string, string][] {
@@ -189,9 +190,67 @@ describe("host.sh", () => {
     );
   });
 
+  it("fences a container's stdout and stderr, and stops it before its step's timeout", () => {
+    expect(hostScript).toMatch(
+      /^ {2}timeout -k 30 "\$left" "\$\{args\[@\]\}" .* "\$@" 2>&1 \|\| rc=\$\?$/m,
+    );
+    expect(hostScript).toMatch(/^DEADLINE=.*\$\{STEP_MINUTES:-0\} \* 60 - 120 \)\)$/m);
+    expect(hostScript).toMatch(/run_in net -- probe 2>&1 \| tee/);
+    // Every step whose command starts a container says its own timeout to host.sh.
+    const containerSteps = steps(new Map(jobs(workflow)).get("bluesky") ?? "").filter((step) =>
+      /host\.sh" (?:probe|install|wire|compare|full-install|plant)\b/.test(step),
+    );
+    expect(containerSteps.length).toBe(7);
+    for (const step of containerSteps) {
+      const minutes = step.match(/^ {8}timeout-minutes: (\d+)$/m)?.[1];
+      expect(minutes, step).toBeDefined();
+      expect(step.match(/^ {10}STEP_MINUTES: (\d+)$/m)?.[1], step).toBe(minutes);
+    }
+  });
+
   it.skipIf(process.platform === "win32")("and container.sh parse as bash", () => {
     for (const script of ["host.sh", "container.sh"])
       execFileSync("bash", ["-n", path.join(corpus, script)]);
+  });
+});
+
+describe("container.sh compare", () => {
+  const compare = containerScript.match(/^ {2}compare\)\n([\s\S]*?)^ {4};;$/m)?.[1] ?? "";
+
+  it("touches a .snap while compare runs, after the count before it, for the snap fault", () => {
+    const at = (text: string) => {
+      const i = compare.indexOf(text);
+      expect(i, text).toBeGreaterThan(-1);
+      return i;
+    };
+    const before = at('snaps > "/out/$name.snaps-before"');
+    const write = at('(sleep 5; echo "// injected" >> "$file") &');
+    const run = at("node node_modules/vitest-native/dist/cli.mjs compare");
+    const wait = at('wait "$fault"');
+    const after = at('snaps > "/out/$name.snaps-after"');
+    expect(before < write && write < run && run < wait && wait < after).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("counts a changed .snap whose path git quotes", () => {
+    const snaps = compare.match(/^\s*(snaps\(\) \{.*\})$/m)?.[1];
+    expect(snaps).toBeDefined();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corpus-snaps-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+      git("init", "-q");
+      const names = ["plain.snap", "with space.snap", 'quo"te.snap', "tab\there.snap"];
+      for (const name of names) fs.writeFileSync(path.join(dir, name), "a\n");
+      git("add", ".");
+      git("commit", "-qm", "init");
+      const count = () =>
+        execFileSync("bash", ["-c", `${snaps}\nsnaps`], { cwd: dir, encoding: "utf8" }).trim();
+      expect(count()).toBe("0");
+      for (const name of names) fs.appendFileSync(path.join(dir, name), "b\n");
+      expect(count()).toBe(String(names.length));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -561,7 +620,45 @@ describe("verdict", () => {
         dependencies: { "magic-string": "^1.5.0" },
         peerDependencies: { vite: "^8.0.5", react: ">=19" },
       }),
-    ).toEqual(["dependencies.magic-string: ^1.4.5 → ^1.5.0", "peerDependencies.react: - → >=19"]);
+    ).toEqual([
+      'dependencies.magic-string: "^1.4.5" → "^1.5.0"',
+      'peerDependencies.react: - → ">=19"',
+    ]);
+    expect(
+      differentDependencies(
+        { ...reference, peerDependenciesMeta: { vite: { optional: true } } },
+        { ...reference, optionalDependencies: { fsevents: "^2.3.3" } },
+      ),
+    ).toEqual([
+      'optionalDependencies.fsevents: - → "^2.3.3"',
+      'peerDependenciesMeta.vite: {"optional":true} → -',
+    ]);
+  });
+
+  it("exits 3 only on a dependency difference, so a crash is not reported as one", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corpus-deps-"));
+    try {
+      const write = (name: string, manifest: object) => {
+        fs.writeFileSync(path.join(dir, name), JSON.stringify(manifest));
+        return path.join(dir, name);
+      };
+      const a = write("a.json", { dependencies: { x: "1" } });
+      const b = write("b.json", { dependencies: { x: "2" } });
+      const run = (...files: string[]) =>
+        spawnSync(process.execPath, [path.join(corpus, "corpus.mjs"), "same-deps", ...files], {
+          encoding: "utf8",
+        }).status;
+      expect(run(a, a)).toBe(0);
+      expect(run(a, b)).toBe(3);
+      expect(run(a, path.join(dir, "missing.json"))).toBe(1);
+      fs.writeFileSync(path.join(dir, "bad.json"), "{");
+      expect(run(a, path.join(dir, "bad.json"))).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    // container.sh passes exit 3 on and names any other failure itself.
+    const swap = containerScript.match(/^ {2}swap\)\n([\s\S]*?)^ {4};;$/m)?.[1] ?? "";
+    expect(swap).toMatch(/\[ "\$rc" != 3 \] \|\| exit 3\n\s+\[ "\$rc" = 0 \] \|\| die /);
   });
 });
 
@@ -576,15 +673,24 @@ describe("summary", () => {
     expect(escapeText("x".repeat(400))).toBe(`${"x".repeat(300)}&#8230;`);
   });
 
+  it("leaves no bare URL or www. name to become a link", () => {
+    const escaped = escapeText("see https://evil.example/x or www.evil.example, HTTP://E.VIL");
+    expect(escaped).not.toMatch(/[.:/]/);
+    expect(escaped).toBe(
+      "see https&#58;&#47;&#47;evil&#46;example&#47;x or www&#46;evil&#46;example, HTTP&#58;&#47;&#47;E&#46;VIL",
+    );
+  });
+
   it("renders app-chosen names only escaped, inside code", () => {
-    const name = "@everyone <script>alert(1)</script> #42 [link](http://x)";
+    const name =
+      "@everyone <script>alert(1)</script> #42 [link](http://x) https://evil.example/a www.evil.example";
     const markdown = renderSummary(
       {
         app: "bluesky",
         mode: "compare",
         fault: "none",
         class: "verdict-fail",
-        infra: [],
+        infra: ["copy-out rejected out/https://evil.example/www.evil.example: symlink"],
         builds: [
           {
             name: "candidate",
@@ -604,8 +710,10 @@ describe("summary", () => {
     );
     expect(markdown).toContain("## Corpus <code>bluesky</code>: FAIL");
     expect(markdown).toContain("cache save was refused");
-    for (const raw of ["@everyone", "<script", "#42", "[link]", "(http"])
+    for (const raw of ["@everyone", "<script", "#42", "[link]", "(http", "://", "www."])
       expect(markdown).not.toContain(raw);
+    expect(markdown).not.toMatch(/https?:|www\./i);
+    expect(markdown).toContain("- infra: copy-out rejected out&#47;https&#58;");
     expect(markdown).toContain("<code>&#64;everyone &#60;script&#62;");
   });
 

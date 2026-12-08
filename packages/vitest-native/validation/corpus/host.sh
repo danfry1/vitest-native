@@ -16,7 +16,8 @@
 #   host.sh plant                       the copy-out faults (FAULT=symlink|oversize)
 #   host.sh copy-out <dest> <report>    the results volume, through corpus.mjs copy-out
 #
-# Environment: APP, MODE, FAULT, and RUNNER_TEMP. Results go to $RUNNER_TEMP/corpus-report;
+# Environment: APP, MODE, FAULT, RUNNER_TEMP, and, for a command that starts a container,
+# STEP_MINUTES (the step's timeout-minutes). Results go to $RUNNER_TEMP/corpus-report;
 # a failed step adds a line to its infra.txt, which the judge reads.
 set -eEuo pipefail
 
@@ -30,6 +31,9 @@ BUILDS="$RUNNER_TEMP/corpus-builds"
 IMAGE=vn-corpus
 APP_JSON="$HERE/$APP/app.json"
 mkdir -p "$REPORT" "$BUILDS"
+# Containers stop 2 minutes before the step's own timeout, so a stuck one ends here, with
+# its output fenced and logged.
+DEADLINE=$(( $(date +%s) + ${STEP_MINUTES:-0} * 60 - 120 ))
 
 # Every container runs with these, whatever it runs.
 FLAGS=(--init --user node --cap-drop ALL --security-opt no-new-privileges
@@ -55,8 +59,8 @@ timed() { # <label> <command...>: the command's wall time, measured here, to tim
 }
 
 # run_in <net|nonet> [docker args...] -- <container.sh args...>
-# The container's output goes to the log between ::stop-commands:: markers, so nothing
-# the app prints is read as a workflow command.
+# The container's output, stderr included, goes to the log between ::stop-commands::
+# markers, so nothing the app prints is read as a workflow command.
 run_in() {
   local net="$1"; shift
   local extra=()
@@ -69,11 +73,15 @@ run_in() {
     -v "$PKG/scripts/release-age.mjs:/pkg/scripts/release-age.mjs:ro"
     -v vn-corpus-out:/out "${extra[@]}" -w /work)
   if [ "$net" = nonet ]; then args+=(--network none); fi
-  local token rc=0
+  local token rc=0 left
+  left=$(( DEADLINE - $(date +%s) ))
+  if [ "$left" -le 0 ]; then
+    infra "no time left in the step for a container (STEP_MINUTES=${STEP_MINUTES:-unset})"
+    return 1
+  fi
   token="corpus-$(od -An -N8 -tx8 /dev/urandom | tr -d ' ')"
   echo "::stop-commands::$token"
-  # Under the workflow's step timeouts, so a stuck container ends here and keeps its log.
-  timeout 2700 "${args[@]}" "$IMAGE" bash /pkg/validation/corpus/container.sh "$@" || rc=$?
+  timeout -k 30 "$left" "${args[@]}" "$IMAGE" bash /pkg/validation/corpus/container.sh "$@" 2>&1 || rc=$?
   echo "::$token::"
   return "$rc"
 }
@@ -150,7 +158,7 @@ case "$cmd" in
     ;;
 
   probe)
-    run_in net -- probe | tee "$REPORT/probe.txt"
+    run_in net -- probe 2>&1 | tee "$REPORT/probe.txt"
     ;;
 
   install)

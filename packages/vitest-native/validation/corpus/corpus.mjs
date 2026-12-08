@@ -4,7 +4,7 @@
 //
 //   node corpus.mjs inputs                       CANDIDATE and BASELINE, checked and resolved
 //   node corpus.mjs copy-out <dest> <app.json> <report.json>   the results volume, from a tar on stdin
-//   node corpus.mjs same-deps <installed package.json> <candidate package.json>
+//   node corpus.mjs same-deps <installed package.json> <candidate package.json>   exit 3 if they differ
 //   node corpus.mjs judge <report dir> <app dir> <builds> <mode> <fault>
 //   node corpus.mjs summary <verdict.json> <cache entries>
 import { execFileSync } from "node:child_process";
@@ -233,11 +233,18 @@ async function copyOut(dest, appJson, reportPath) {
 /** The dependency fields that differ between two manifests, as `field.name` keys. */
 export function differentDependencies(installed, candidate) {
   const out = [];
-  for (const field of ["dependencies", "peerDependencies"]) {
+  const show = (value) => (value === undefined ? "-" : JSON.stringify(value));
+  for (const field of [
+    "dependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "peerDependenciesMeta",
+  ]) {
     const a = installed[field] ?? {};
     const b = candidate[field] ?? {};
     for (const name of new Set([...Object.keys(a), ...Object.keys(b)]))
-      if (a[name] !== b[name]) out.push(`${field}.${name}: ${a[name] ?? "-"} → ${b[name] ?? "-"}`);
+      if (show(a[name]) !== show(b[name]))
+        out.push(`${field}.${name}: ${show(a[name])} → ${show(b[name])}`);
   }
   return out;
 }
@@ -404,12 +411,13 @@ function judge(reportDir, appDir, builds, mode, fault) {
 /**
  * Text for the step summary: every character outside a small safe set becomes an HTML
  * entity, so no app-chosen text can open a tag, a link, a mention (@), an issue
- * reference (#), emphasis or a code span. Newlines are kept only where asked.
+ * reference (#), emphasis or a code span. `.`, `:` and `/` are encoded too, so no bare
+ * URL or `www.` name is left for autolinking. Newlines are kept only where asked.
  */
 export function escapeText(value, { max = 300, newlines = false } = {}) {
   let text = String(value);
   if (text.length > max) text = `${text.slice(0, max)}…`;
-  return text.replace(/[^A-Za-z0-9 ,.:;/=+-]/g, (ch) =>
+  return text.replace(/[^A-Za-z0-9 ,;=+-]/g, (ch) =>
     newlines && ch === "\n" ? "\n" : `&#${ch.codePointAt(0)};`,
   );
 }
@@ -500,7 +508,8 @@ async function main([command, ...args]) {
       const [installed, candidate] = args.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
       const diff = differentDependencies(installed, candidate);
       for (const line of diff) console.error(`the candidate declares other dependencies: ${line}`);
-      return diff.length ? 1 : 0;
+      // 3, not 1, so container.sh can tell a difference from a crash.
+      return diff.length ? 3 : 0;
     }
     case "judge": {
       const [reportDir, appDir, builds, mode, fault] = args;

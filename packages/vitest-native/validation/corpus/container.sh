@@ -116,7 +116,11 @@ case "$cmd" in
     cd /work/app
     vn="$(realpath node_modules/vitest-native)"
     tmp="$(mktemp -d)"; tar -xzf "$VN" -C "$tmp"
-    node "$CORPUS/corpus.mjs" same-deps "$vn/package.json" "$tmp/package/package.json" || exit 3
+    # Exit 3 means only "other dependencies" to host.sh; any other failure is named here.
+    rc=0
+    node "$CORPUS/corpus.mjs" same-deps "$vn/package.json" "$tmp/package/package.json" || rc=$?
+    [ "$rc" != 3 ] || exit 3
+    [ "$rc" = 0 ] || die "corpus.mjs same-deps failed (exit $rc)"
     rm -rf "${vn:?}/dist" && cp -R "$tmp/package/dist" "$vn/dist" && cp "$tmp/package/package.json" "$vn/package.json"
     rm -rf node_modules/.cache/vitest-native node_modules/.vite
     echo "swapped to vitest-native $(node -p "require('$vn/package.json').version")"
@@ -125,21 +129,25 @@ case "$cmd" in
   compare)
     name="${1:?usage: container.sh compare <name>}"
     cd /work/app
-    snaps() { git status --porcelain | grep -c '\.snap$' || true; }
+    # NUL-separated, because git quotes a path with unusual characters ("a b.snap").
+    snaps() { git status --porcelain -z | grep -zc '\.snap$' || true; }
     extra=()
-    case "${FAULT:-none}" in
-      snap)
-        file="$(git ls-files '*.snap' | head -1)"
-        [ -n "$file" ] || die "FAULT=snap: the app has no committed .snap file"
-        echo "// injected" >> "$file" ;;
-      exit-2) extra=(--vitest-config injected-missing.config.mts) ;;
-    esac
+    if [ "${FAULT:-none}" = exit-2 ]; then extra=(--vitest-config injected-missing.config.mts); fi
     snaps > "/out/$name.snaps-before"
+    fault=
+    if [ "${FAULT:-none}" = snap ]; then
+      # A .snap touched while compare runs, after the count before it.
+      file="$(git ls-files '*.snap' | head -1)"
+      [ -n "$file" ] || die "FAULT=snap: the app has no committed .snap file"
+      (sleep 5; echo "// injected" >> "$file") &
+      fault=$!
+    fi
     set +e
     node node_modules/vitest-native/dist/cli.mjs compare --root /work/app \
       --json "/out/$name.json" --timeout 1200 "${extra[@]}" > "/out/$name.log" 2>&1
     echo "$?" > "/out/$name.exit"
     set -e
+    if [ -n "$fault" ]; then wait "$fault"; fi
     snaps > "/out/$name.snaps-after"
     tail -n 30 "/out/$name.log"
     ;;
