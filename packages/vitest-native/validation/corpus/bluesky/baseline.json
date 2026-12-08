@@ -1,0 +1,16 @@
+{
+ "unconfirmed": [
+  "src/ageAssurance/state.test.ts › computeAgeAssuranceState › computes access after a successful response without a birthdate",
+  "src/ageAssurance/state.test.ts › computeAgeAssuranceState › computes access while required account data is pending",
+  "src/ageAssurance/state.test.ts › computeAgeAssuranceState › denies access when required account data fails",
+  "src/ageAssurance/state.test.ts › computeAgeAssuranceState › preserves authoritative terminal server state without account data",
+  "src/ageAssurance/util.test.ts › getAgeAssuranceRegionConfigForGeolocation › matches a region-specific config before a later country config",
+  "src/ageAssurance/util.test.ts › getAgeAssuranceRegionConfigForGeolocation › skips regions for other platforms and continues matching",
+  "src/analytics/identifiers/session.test.ts › native analytics sessions › replaces an invalid record: []",
+  "src/screens/Search/__tests__/utils.test.ts › parseSearchQuery › bluesky \"literal\" lang:en \"from:invalid\" -> bluesky \"literal\" \"from:invalid\" {\"lang\": \"en\"}",
+  "src/screens/Search/__tests__/utils.test.ts › parseSearchQuery › bluesky from:esb.lol -> bluesky {\"from\": \"esb.lol\"}",
+  "src/screens/Search/__tests__/utils.test.ts › parseSearchQuery › bluesky lang:\"en\" -> bluesky {\"lang\": \"en\"}",
+  "src/screens/Search/__tests__/utils.test.ts › parseSearchQuery › bluesky mentions:@esb.lol -> bluesky {\"mentions\": \"@esb.lol\"}",
+  "src/screens/Search/__tests__/utils.test.ts › parseSearchQuery › bluesky since:2021-01-01:00:00:00 -> bluesky {\"since\": \"2021-01-01:00:00:00\"}"
+ ]
+}
