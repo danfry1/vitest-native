@@ -17,15 +17,20 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 
-const INSTALLED = /[\\/]node_modules[\\/]/;
 type Realpath = typeof fs.realpathSync;
 
-function countRealpaths() {
+/**
+ * Counts realpaths of the graph's own installed paths. Other work in the worker can realpath
+ * other installed files meanwhile (a fixture another config resolves, on Windows), so only
+ * paths inside this test's scratch directory count: its name is unique, and it survives the
+ * temp directory's other spellings (a Windows short name, macOS's /private).
+ */
+function countRealpaths(within: string) {
   const js = fs.realpathSync;
   const native = js.native;
   const calls = { js: new Map<string, number>(), native: new Map<string, number>() };
   const count = (map: Map<string, number>, file: unknown) => {
-    if (typeof file === "string" && INSTALLED.test(file)) map.set(file, (map.get(file) ?? 0) + 1);
+    if (typeof file === "string" && file.includes(within)) map.set(file, (map.get(file) ?? 0) + 1);
   };
   const wrapped = function (this: unknown, ...args: Parameters<Realpath>) {
     // The engine's calls pass no options. Node's own pass its realpath cache.
@@ -74,7 +79,7 @@ function installedGraph() {
   write(path.join(store, "index.js"), 'require("./util"); require("./util");');
   write(path.join(store, "util.js"), "module.exports = 2;");
   fs.symlinkSync(store, path.join(modules, "graph-dep"), "junction");
-  return path.join(app, "index.js");
+  return { entry: path.join(app, "index.js"), name: path.basename(scratch) };
 }
 
 // Where a path sits in the installed tree, the same on every platform and run.
@@ -86,8 +91,8 @@ const installedAs = (file: string) =>
 const asked = (map: Map<string, number>) => [...map.keys()].map(installedAs).sort();
 
 it("realpaths each installed path at most once per spelling while an installed graph loads", () => {
-  const entry = installedGraph();
-  const calls = countRealpaths();
+  const { entry, name } = installedGraph();
+  const calls = countRealpaths(name);
   createRequire(import.meta.url)(entry);
   restore();
   // Node's spelling: the files the engine resolves itself (the entry, and the targets of
