@@ -98,9 +98,9 @@ export const ESM_INTEROP_RUNTIME = "vitest-native.esmInterop.3";
 // importer, as in Node). It is source text because each compiled file carries the
 // installer: compiled package files cannot rely on resolving vitest-native itself.
 // The installer and the mark run in the compiled module's own scope, which may declare a
-// global's name (react-native-svg's `class Symbol`), so they read globals through
-// `globalThis`; the runtime takes the ones it uses as parameters.
-const ESM_INTEROP_RUNTIME_SOURCE = `function (Symbol, Object, WeakMap) {
+// global's name (react-native-svg's `class Symbol`): the plugin renames such a binding
+// (GENERATED_GLOBALS) before it adds them.
+const ESM_INTEROP_RUNTIME_SOURCE = `function () {
   var key = Symbol.for(${JSON.stringify(ESM_INTEROP_RUNTIME)});
   var runtime = globalThis[key];
   if (runtime) return runtime;
@@ -168,9 +168,17 @@ function ${wild}(e, t) {
   return ${runtime}().interopWildcard(e, t);
 }
 function ${runtime}() {
-  return (${ESM_INTEROP_RUNTIME_SOURCE})(globalThis.Symbol, globalThis.Object, globalThis.WeakMap);
+  return (${ESM_INTEROP_RUNTIME_SOURCE})();
 }
 `;
+
+/**
+ * The globals the mark and the interop helpers read by name. A module may bind one of
+ * these names at its top level (react-native-svg's `export default class Symbol`), which
+ * would shadow the global for the code added beside it; such a binding is renamed first,
+ * through Babel's scope, so every reference to it and its export name stay as they were.
+ */
+const GENERATED_GLOBALS = ["globalThis", "Symbol", "Object", "WeakMap"];
 
 export function esmImportInterop({ template, types: t }) {
   return {
@@ -182,13 +190,16 @@ export function esmImportInterop({ template, types: t }) {
       file.path.unshiftContainer(
         "body",
         template.statement.ast(
-          `globalThis.Object.defineProperty(exports, globalThis.Symbol.for(${JSON.stringify(ESM_EXPORTS_MARK)}), { value: true });`,
+          `Object.defineProperty(exports, Symbol.for(${JSON.stringify(ESM_EXPORTS_MARK)}), { value: true });`,
         ),
       );
     },
     visitor: {
       Program: {
-        enter(_, state) {
+        enter(program, state) {
+          for (const name of GENERATED_GLOBALS) {
+            if (program.scope.hasOwnBinding(name)) program.scope.rename(name);
+          }
           const file = state.file;
           const next = file.get("helperGenerator");
           let ids = null;

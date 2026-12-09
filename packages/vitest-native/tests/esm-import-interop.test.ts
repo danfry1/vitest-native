@@ -191,29 +191,49 @@ afterAll(() => {
 
 describe("ESM-goal default imports", () => {
   // The mark and the interop runtime run in the compiled module's own scope, which may
-  // declare a global's name, as react-native-svg's `class Symbol` does.
-  it("runs a module that declares Symbol, Object and WeakMap", () => {
-    write({
-      "esm/shadows.js": [
-        "import tslib from '../cjs/tslib.js';",
-        "import * as ns from '../cjs/plain.js';",
-        "export default class Symbol {}",
-        "export class WeakMap {}",
-        "export const extendsResult = tslib.__extends();",
-        "export const plain = ns.plain;",
-        "",
-      ].join("\n"),
-    });
+  // bind a global's name, as react-native-svg's `class Symbol` does, or `globalThis`.
+  // Without imports only the mark is added: that shape loaded before the mark read
+  // globals by name, and must still load.
+  const IMPORTS = [
+    "import tslib from '../cjs/tslib.js';",
+    "import * as ns from '../cjs/plain.js';",
+    "export const extendsResult = tslib.__extends();",
+    "export const plain = ns.plain;",
+  ];
+  it.each([
+    [
+      "Symbol, Object and WeakMap",
+      "export default class Symbol {}\nexport class Object {}\nexport class WeakMap {}",
+      true,
+    ],
+    [
+      "globalThis",
+      "var globalThis = { kind: 'local' };\nexport const own = globalThis.kind;",
+      true,
+    ],
+    [
+      "globalThis, with no imports",
+      "var globalThis = { kind: 'local' };\nexport const own = globalThis.kind;",
+      false,
+    ],
+  ])("runs a module that binds %s", (_, declarations, imports) => {
+    const file = `esm/binds-${crypto.randomUUID()}.js`;
+    write({ [file]: [declarations, ...(imports ? IMPORTS : []), ""].join("\n") });
     // The runtime is installed by the first compiled file that needs it: uninstalled, so
     // this one installs it.
-    const installed = Object.getOwnPropertyDescriptor(globalThis, Symbol.for(ESM_INTEROP_RUNTIME));
-    delete (globalThis as Record<symbol, unknown>)[Symbol.for(ESM_INTEROP_RUNTIME)];
+    const key = Symbol.for(ESM_INTEROP_RUNTIME);
+    const installed = Object.getOwnPropertyDescriptor(globalThis, key);
+    delete (globalThis as Record<symbol, unknown>)[key];
     try {
-      const out = run("esm/shadows.js");
-      expect(out).toMatchObject({ extendsResult: "extends-ok", plain: "plain" });
-      expect(out.WeakMap).not.toBe(globalThis.WeakMap);
+      const out = run(file);
+      if (imports) expect(out).toMatchObject({ extendsResult: "extends-ok", plain: "plain" });
+      if ("WeakMap" in out) {
+        expect(out.WeakMap).not.toBe(globalThis.WeakMap);
+        expect(out.Object).not.toBe(globalThis.Object);
+        expect(typeof out.default).toBe("function");
+      } else expect(out.own).toBe("local");
     } finally {
-      if (installed) Object.defineProperty(globalThis, Symbol.for(ESM_INTEROP_RUNTIME), installed);
+      if (installed) Object.defineProperty(globalThis, key, installed);
     }
   });
 

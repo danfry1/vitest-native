@@ -616,7 +616,7 @@ describe("transform output guard", () => {
  */
 const INTEROP_FINGERPRINTS: Record<string, string> = {
   "vitest-native.esmInterop.2": "7dfaf9e53b94b8cc",
-  "vitest-native.esmInterop.3": "fd9dab8bf26dc173",
+  "vitest-native.esmInterop.3": "0c8c675ff9a51b1c",
 };
 
 describe("ES-module interop guard", () => {

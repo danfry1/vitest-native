@@ -27,11 +27,13 @@ import { docsUrl } from "../docs-url.mjs";
 export const OWNERSHIP_CHANNEL = "ownership";
 /**
  * How code Vite runs reaches the ledger: through the dispatcher, whose one per-worker
- * global it shares, rather than a global of its own. It runs in the scope of the module it
- * is appended to, which may declare a global's name (react-native-svg's `class Symbol`),
- * so it reads globals through `globalThis`.
+ * global it shares, rather than a global of its own. It is appended as text to compiled
+ * code, in the scope of the module, which may bind a global's name (react-native-svg's
+ * `class Symbol`) and cannot be renamed here. So it takes `Symbol` from `globalThis` when
+ * that is the global object, and its own `Symbol` when the module binds `globalThis`: a
+ * module that binds either still loads.
  */
-export const OWNERSHIP_ACCESS = `globalThis[globalThis.Symbol.for("vitest-native.node-dispatch")]?.channel(${JSON.stringify(OWNERSHIP_CHANNEL)})`;
+export const OWNERSHIP_ACCESS = `globalThis[(typeof globalThis.Symbol === "function" ? globalThis.Symbol : Symbol).for("vitest-native.node-dispatch")]?.channel(${JSON.stringify(OWNERSHIP_CHANNEL)})`;
 export const OWNERSHIP_META_KEY = "vitestNativeOwnership";
 
 // The engine's own runtime (src/ or dist/): exempt, as the hot worker loads it through
