@@ -1,15 +1,22 @@
 /**
- * The engine's own lookups of installed paths, by count, while a test file loads an
- * installed graph (#936). Several parts of the engine ask about the same installed file
- * (the require hooks, the jest-compat registry, the root check, the ownership ledger),
- * and Node's and Vite's instances of one module each ask too. Under per-file isolation
- * each test file runs in a new worker, so every repeat happens inside one test file.
+ * The engine's realpath lookups of installed paths, by the filesystem calls they make, while
+ * a test file loads an installed graph (#936). Several parts of the engine ask about the
+ * same installed file (the require hooks, the jest-compat registry, the root check, the
+ * ownership ledger), and Node's and Vite's instances of one module each ask too. Under
+ * per-file isolation each test file runs in a new worker, so every repeat happens inside one
+ * test file. The engine holds each answer for the worker, and works a new file out from its
+ * directory's held real path with one lstat (src/native/installed-realpath.mjs).
  *
- * The graph is built by the test, under a new directory each run, so no earlier file in
- * a reused or hot worker can have resolved it already: what the engine sees is fixed.
+ * Counted at Node's fs binding (lstat, stat, readlink, realpath): what reaches the
+ * filesystem, beneath the engine's `fs.realpathSync` and `.native` calls and the shared
+ * cache's own lstats. Other engine code stats files for other reasons, and the experimental
+ * shared resolver (`ownershipModel: 'resolver'`) walks paths with its own segment cache. The graph is built by the test, under a new directory each run, so no earlier
+ * file in a reused or hot worker can have looked it up already: what the engine sees is
+ * fixed. Only paths inside that directory count, since other work in the worker can look up
+ * other installed files meanwhile.
  *
- * Node's own `toRealPath` calls are not counted: Node passes its process-wide realpath
- * cache with each of them, and answers from it.
+ * Node's own realpaths are left out: Node passes its process-wide realpath cache with each
+ * of them (the second argument), and answers most from it.
  */
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -17,33 +24,59 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 
-type Realpath = typeof fs.realpathSync;
+type Binding = Record<string, (...args: unknown[]) => unknown>;
+const binding = (() => {
+  const quiet = process.noDeprecation;
+  process.noDeprecation = true; // process.binding is deprecated (DEP0111)
+  try {
+    return (process as unknown as { binding(name: string): Binding }).binding("fs");
+  } finally {
+    process.noDeprecation = quiet;
+  }
+})();
 
-/**
- * Counts realpaths of the graph's own installed paths. Other work in the worker can realpath
- * other installed files meanwhile (a fixture another config resolves, on Windows), so only
- * paths inside this test's scratch directory count: its name is unique, and it survives the
- * temp directory's other spellings (a Windows short name, macOS's /private).
- */
-function countRealpaths(within: string) {
-  const js = fs.realpathSync;
-  const native = js.native;
-  const calls = { js: new Map<string, number>(), native: new Map<string, number>() };
-  const count = (map: Map<string, number>, file: unknown) => {
-    if (typeof file === "string" && file.includes(within)) map.set(file, (map.get(file) ?? 0) + 1);
-  };
-  const wrapped = function (this: unknown, ...args: Parameters<Realpath>) {
-    // The engine's calls pass no options. Node's own pass its realpath cache.
-    if (args.length === 1) count(calls.js, args[0]);
-    return js.apply(this, args);
-  } as Realpath;
-  wrapped.native = function (this: unknown, ...args: Parameters<Realpath["native"]>) {
-    count(calls.native, args[0]);
-    return native.apply(this, args);
-  } as Realpath["native"];
+/** The fs binding calls on paths inside the directory named `within`, as "op path-inside". */
+function countFsCalls(within: string) {
+  const calls: string[] = [];
+  const realpathSync = fs.realpathSync;
+  const depth = { node: 0, engine: 0 };
+  const wrapped = function (this: unknown, ...args: Parameters<typeof fs.realpathSync>) {
+    const whose = args.length === 1 ? "engine" : "node";
+    depth[whose]++;
+    try {
+      return realpathSync.apply(this, args);
+    } finally {
+      depth[whose]--;
+    }
+  } as typeof fs.realpathSync;
+  wrapped.native = function (this: unknown, ...args: Parameters<typeof realpathSync.native>) {
+    depth.engine++;
+    try {
+      return realpathSync.native.apply(this, args);
+    } finally {
+      depth.engine--;
+    }
+  } as typeof realpathSync.native;
   fs.realpathSync = wrapped;
+  const originals = new Map<string, Binding[string]>();
+  for (const op of ["lstat", "stat", "readlink", "realpath"]) {
+    const original = binding[op];
+    originals.set(op, original);
+    binding[op] = function (this: unknown, ...args: unknown[]) {
+      const at = String(args[0]);
+      const i = at.indexOf(within);
+      const counted =
+        depth.node === 0 &&
+        (depth.engine > 0 || (op === "lstat" && /installed-realpath/.test(new Error().stack!)));
+      if (i >= 0 && counted) {
+        calls.push(`${op} ${at.slice(i + within.length).replaceAll("\\", "/")}`);
+      }
+      return original.apply(this, args);
+    };
+  }
   restore = () => {
-    fs.realpathSync = js;
+    fs.realpathSync = realpathSync;
+    for (const [op, original] of originals) binding[op] = original;
   };
   return calls;
 }
@@ -82,33 +115,28 @@ function installedGraph() {
   return { entry: path.join(app, "index.js"), name: path.basename(scratch) };
 }
 
-// Where a path sits in the installed tree, the same on every platform and run.
-const installedAs = (file: string) =>
-  file
-    .split(/[\\/]node_modules[\\/]/)
-    .pop()!
-    .replaceAll("\\", "/");
-const asked = (map: Map<string, number>) => [...map.keys()].map(installedAs).sort();
-
-it("realpaths each installed path at most once per spelling while an installed graph loads", () => {
+it("reaches the filesystem once per installed path while an installed graph loads", () => {
   const { entry, name } = installedGraph();
-  const calls = countRealpaths(name);
+  const calls = countFsCalls(name);
   createRequire(import.meta.url)(entry);
   restore();
-  // Node's spelling: the files the engine resolves itself (the entry, and the targets of
-  // the four extensionless relative requests), and each package root.
-  expect(asked(calls.js)).toEqual([
-    ".store/graph-dep",
-    ".store/graph-dep/util.js",
-    "graph-app",
-    "graph-app/index.js",
-    "graph-app/one.js",
-    "graph-app/shared.js",
-    "graph-app/two.js",
+  expect(calls.toSorted()).toEqual([
+    // The scratch directory and its node_modules: walked once, then held.
+    "lstat ",
+    "lstat /node_modules",
+    // Each directory and file the engine resolves itself (the entry, and the targets of the
+    // four extensionless relative requests): one lstat each, from its directory's held path.
+    "lstat /node_modules/.store",
+    "lstat /node_modules/.store/graph-dep",
+    "lstat /node_modules/.store/graph-dep/util.js",
+    "lstat /node_modules/graph-app",
+    "lstat /node_modules/graph-app/index.js",
+    "lstat /node_modules/graph-app/one.js",
+    "lstat /node_modules/graph-app/shared.js",
+    "lstat /node_modules/graph-app/two.js",
+    // The native spelling of each package root, which the root check and the ownership
+    // ledger both ask about.
+    "realpath /node_modules/.store/graph-dep",
+    "realpath /node_modules/graph-app",
   ]);
-  // The native spelling: each package root, which both the root check and the ownership
-  // ledger ask about.
-  expect(asked(calls.native)).toEqual([".store/graph-dep", "graph-app"]);
-  expect([...calls.js].filter(([, n]) => n > 1)).toEqual([]);
-  expect([...calls.native].filter(([, n]) => n > 1)).toEqual([]);
 });
