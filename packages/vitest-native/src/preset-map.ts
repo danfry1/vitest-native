@@ -94,6 +94,22 @@ export const NATIVE_ENGINE_RUNS_PACKAGES: readonly PresetName[] = [
 ];
 
 /**
+ * Presets neither engine applies unless asked to, because the packages they cover run
+ * as themselves under the mock engine too: plain JavaScript over React Native's public
+ * API, with no native module of their own to stand in for.
+ *
+ * - svg: react-native-svg's components render its `RNSVG*` host components through React
+ *   Native's native-component registry, which both engines serve, so they render the host
+ *   tree they render under Jest; its XML, CSS and URI components and utilities run as
+ *   written. Under the mock engine this holds without React Native's Babel toolchain, as
+ *   the mock engine's projects have it. The preset rendered hosts named after the
+ *   components and lacked 62 of the package's 96 exports (#716).
+ *
+ * `presets: { svg: true }` applies one again.
+ */
+export const BOTH_ENGINES_RUN_PACKAGES: readonly PresetName[] = ["svg"];
+
+/**
  * The versions supported of each library the native engine serves a mock for or runs with
  * its own Jest support: one table, which the conformance gate's latest-supported CI axis
  * reads (tests-native/conformance/) and tests/library-versions.test.ts holds to the presets
@@ -301,17 +317,19 @@ export function libraryRegistryEntries(
 
 /**
  * Whether an auto-detected preset applies under `engine`, given the `presets` option:
- * every one under the mock engine, and under the native engine all but those in
- * NATIVE_ENGINE_RUNS_PACKAGES, unless the option turns one on (`{ expo: true }`).
+ * every one but those in BOTH_ENGINES_RUN_PACKAGES, and under the native engine also
+ * not those in NATIVE_ENGINE_RUNS_PACKAGES, unless the option turns one on
+ * (`{ expo: true }`).
  */
 export function autoDetectedPresetApplies(
   preset: string,
   engine: "mock" | "native",
   presetsOption?: unknown,
 ): boolean {
-  if (engine === "mock" || !(NATIVE_ENGINE_RUNS_PACKAGES as readonly string[]).includes(preset)) {
-    return true;
-  }
+  const runsAsItself =
+    (BOTH_ENGINES_RUN_PACKAGES as readonly string[]).includes(preset) ||
+    (engine === "native" && (NATIVE_ENGINE_RUNS_PACKAGES as readonly string[]).includes(preset));
+  if (!runsAsItself) return true;
   return (
     presetsOption !== null &&
     typeof presetsOption === "object" &&

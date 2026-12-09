@@ -19,6 +19,7 @@ import { createHotMemoryPlan, formatHotMemoryPlan } from "../native/memory.mjs";
 import { HOT_STATE_MANIFEST_ENTRIES } from "../native/state-manifest.mjs";
 import {
   AUTO_DETECT_PRESETS,
+  BOTH_ENGINES_RUN_PACKAGES,
   LIBRARY_SETUP_FILES,
   PRESET_MODULES,
   autoDetectedPresetApplies,
@@ -561,6 +562,11 @@ export function runDoctor(root: string, nodeVersion: string = process.versions.n
     if (installedTestsItself(root, pkg)) {
       lines.push(
         `  · ${pkg} ${installedMajor(root, pkg)} runs its own test mode under Vitest, so no preset replaces it`,
+      );
+    } else if ((BOTH_ENGINES_RUN_PACKAGES as readonly string[]).includes(preset)) {
+      lines.push(
+        `  · ${pkg} runs as itself under both engines; ` +
+          `the ${preset} preset applies with \`presets: { ${preset}: true }\``,
       );
     } else if (!autoDetectedPresetApplies(preset, decision.engine)) {
       const setupFile = LIBRARY_SETUP_FILES[preset as PresetName];
