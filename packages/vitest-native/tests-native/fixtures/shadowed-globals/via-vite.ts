@@ -8,6 +8,7 @@ export default class Symbol {
   readonly kind = "local Symbol";
 }
 export class WeakMap {}
+export class Object {}
 export class Map {}
 export const imported = {
   defaultImport: typeof React.createElement,
