@@ -2105,19 +2105,18 @@
       "class": "ownership",
       "title": "A workspace library a React Native sibling's compiled CommonJS requires without declaring it is loaded twice",
       "source": "#881: the sibling's runtime entry is tsc CommonJS output, `__importStar(require(\"@m/lib\"))`",
-      "fixedBy": "#996",
-      "fixRef": "16409487",
+      "fixedBy": "#996 (merged)",
+      "preFixRef": "bb4e50cc^",
       "links": {
         "@m/feature": "packages/feature",
         "@m/lib": "packages/lib"
       },
       "bugSignature": "^shared-store\\.test\\.ts: AssertionError: one store: expected null to be 'written by the test'",
       "status": {
-        "main": "FAIL (bug)",
-        "fix": "PASS",
-        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
-        "mainSignature": "shared-store.test.ts: AssertionError: one store: expected null to be 'written by the test' // Object.is equality",
-        "proof": "fix proven"
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "bb4e50cc855100639ccb5968845c76375ec47c73",
+        "proof": "landed proven"
       }
     },
     {
