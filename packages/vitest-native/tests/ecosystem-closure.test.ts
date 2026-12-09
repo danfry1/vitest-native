@@ -670,6 +670,10 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
       "an IIFE's return value",
       'module.exports = (function () {\n  return require("@w/lib");\n})();\n',
     ],
+    ["a computed property key", 'module.exports = { [require("@w/lib").key]: true };\n'],
+    ["a tagged template's tag", 'exports.label = require("@w/lib").tag`label`;\n'],
+    ["an assignment's target", 'require("@w/lib").store.value = "set";\n'],
+    ["an IIFE called with .apply", '(function () {\n  require("@w/lib");\n}).apply(this);\n'],
   ])("counts a require in %s", (_form, code) => {
     const entry = "lib/index.js";
     const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
@@ -694,6 +698,10 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
       ["lib/index.js", 'module.exports = { get lib() { return require("@w/lib"); } };\n'],
       ["lib/index.js", 'exports.loaders = [function () { return require("@w/lib"); }];\n'],
       ["lib/index.js", 'exports.lib = maybe?.(require("@w/lib"));\n'],
+      ["lib/index.js", 'exports.lib ??= require("@w/lib");\n'],
+      ["lib/index.js", 'exports.lib ||= require("@w/lib");\n'],
+      ["lib/index.js", 'exports.lib &&= require("@w/lib");\n'],
+      ["lib/index.js", '(async function () {\n  require("@w/lib");\n})();\n'],
       ["lib/index.js", '(function* () {\n  require("@w/lib");\n})();\n'],
       ["lib/index.js", 'exports.lib = `${__DEV__ ? require("@w/lib") : ""}`;\n'],
       ["lib/index.js", '(function () {\n  if (__DEV__) require("@w/lib");\n})();\n'],
