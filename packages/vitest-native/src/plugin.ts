@@ -884,7 +884,8 @@ async function resolveOptions(
   const root = projectRoot ?? process.cwd();
   const { listed, modulePaths } = selectPresets(options.presets, root);
   const builtIn =
-    listed ?? (await presetsNamed(appliedPresetNames(options.presets, null, engine, root, diagnostics)));
+    listed ??
+    (await presetsNamed(appliedPresetNames(options.presets, null, engine, root, diagnostics)));
   const presets = [...builtIn, ...(await loadPresetModules(modulePaths, root))];
 
   return {

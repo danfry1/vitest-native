@@ -108,14 +108,24 @@ function project(engine: "mock" | "native"): string {
   } else {
     // A component library's own install: the test tooling and react-native-svg, without
     // react-native, a React Native Babel preset or @babel/core.
-    for (const name of ["react", "vitest", "vite", "@testing-library/react-native", "test-renderer"]) {
+    for (const name of [
+      "react",
+      "vitest",
+      "vite",
+      "@testing-library/react-native",
+      "test-renderer",
+    ]) {
       link(modules, name);
     }
     expect(copySvg(modules)).toBeGreaterThan(1);
   }
   link(modules, "vitest-native", PACKAGE_ROOT);
   write(root, "package.json", `{ "name": "svg-app", "private": true, "type": "module" }\n`);
-  write(root, "node_modules/svg-dot-lib/package.json", `{ "name": "svg-dot-lib", "main": "index.js", "peerDependencies": { "react-native": "*", "react-native-svg": "*" } }\n`);
+  write(
+    root,
+    "node_modules/svg-dot-lib/package.json",
+    `{ "name": "svg-dot-lib", "main": "index.js", "peerDependencies": { "react-native": "*", "react-native-svg": "*" } }\n`,
+  );
   write(root, "node_modules/svg-dot-lib/index.js", LIBRARY);
   write(root, "vitest.config.mjs", CONFIG);
   write(root, "svg.test.jsx", TEST);
@@ -135,7 +145,8 @@ function run(root: string, svgPreset: boolean) {
     { cwd: root, encoding: "utf8", env, timeout: 120_000 },
   );
   const output = stripVTControlCharacters(`${child.stdout}\n${child.stderr}`);
-  if (process.env.SVG_E2E_DUMP) process.stderr.write(`\n=== ${root} preset=${svgPreset}\n${output}\n`);
+  if (process.env.SVG_E2E_DUMP)
+    process.stderr.write(`\n=== ${root} preset=${svgPreset}\n${output}\n`);
   const banner = output.match(/\[vitest-native\] engine: (\w+)[^\n]*/);
   const tree = output.match(/^TREE (.*)$/m);
   const filter = output.match(/^FILTER (.*)$/m)?.[1];
@@ -152,34 +163,37 @@ function run(root: string, svgPreset: boolean) {
 const REAL = ["RNSVGSvgView", "RNSVGGroup", "RNSVGCircle"];
 const PRESET = ["Svg", "Circle"];
 
-describe.each(["mock", "native"] as const)("react-native-svg under the %s engine (#716)", (engine) => {
-  it("needs dist", () => {
-    expect(built, "run `bun run build` before this suite — CI builds first").toBe(true);
-  });
+describe.each(["mock", "native"] as const)(
+  "react-native-svg under the %s engine (#716)",
+  (engine) => {
+    it("needs dist", () => {
+      expect(built, "run `bun run build` before this suite — CI builds first").toBe(true);
+    });
 
-  it.runIf(built)(
-    "runs as itself through import and require, and the banner names no svg preset",
-    () => {
-      const result = run(project(engine), false);
-      expect(result.engine, result.output).toBe(engine);
-      expect(result.banner).not.toMatch(/\bsvg\b/);
-      expect(result.tree, result.output).toEqual([...REAL, ...REAL]);
-      expect(result.filter).toBe("import=function require=function");
-      expect(result.status, result.output).toBe(0);
-    },
-    150_000,
-  );
+    it.runIf(built)(
+      "runs as itself through import and require, and the banner names no svg preset",
+      () => {
+        const result = run(project(engine), false);
+        expect(result.engine, result.output).toBe(engine);
+        expect(result.banner).not.toMatch(/\bsvg\b/);
+        expect(result.tree, result.output).toEqual([...REAL, ...REAL]);
+        expect(result.filter).toBe("import=function require=function");
+        expect(result.status, result.output).toBe(0);
+      },
+      150_000,
+    );
 
-  it.runIf(built)(
-    "applies the preset to import and require alike with presets: { svg: true }",
-    () => {
-      const result = run(project(engine), true);
-      expect(result.engine, result.output).toBe(engine);
-      expect(result.banner).toMatch(/mocked: [^\n]*\bsvg\b/);
-      expect(result.tree, result.output).toEqual([...PRESET, ...PRESET]);
-      expect(result.filter).toBe("import=undefined require=undefined");
-      expect(result.status, result.output).toBe(0);
-    },
-    150_000,
-  );
-});
+    it.runIf(built)(
+      "applies the preset to import and require alike with presets: { svg: true }",
+      () => {
+        const result = run(project(engine), true);
+        expect(result.engine, result.output).toBe(engine);
+        expect(result.banner).toMatch(/mocked: [^\n]*\bsvg\b/);
+        expect(result.tree, result.output).toEqual([...PRESET, ...PRESET]);
+        expect(result.filter).toBe("import=undefined require=undefined");
+        expect(result.status, result.output).toBe(0);
+      },
+      150_000,
+    );
+  },
+);
