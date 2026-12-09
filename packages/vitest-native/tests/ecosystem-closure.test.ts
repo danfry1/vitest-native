@@ -666,6 +666,10 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
     ],
     ["a negated IIFE", '!function () {\n  require("@w/lib");\n}();\n'],
     ["an IIFE called with .call", '(function () {\n  require("@w/lib");\n}).call(this);\n'],
+    [
+      "an IIFE's return value",
+      'module.exports = (function () {\n  return require("@w/lib");\n})();\n',
+    ],
   ])("counts a require in %s", (_form, code) => {
     const entry = "lib/index.js";
     const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
@@ -690,6 +694,7 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
       ["lib/index.js", 'module.exports = { get lib() { return require("@w/lib"); } };\n'],
       ["lib/index.js", 'exports.loaders = [function () { return require("@w/lib"); }];\n'],
       ["lib/index.js", 'exports.lib = maybe?.(require("@w/lib"));\n'],
+      ["lib/index.js", '(function* () {\n  require("@w/lib");\n})();\n'],
       ["lib/index.js", 'exports.lib = `${__DEV__ ? require("@w/lib") : ""}`;\n'],
       ["lib/index.js", '(function () {\n  if (__DEV__) require("@w/lib");\n})();\n'],
       [

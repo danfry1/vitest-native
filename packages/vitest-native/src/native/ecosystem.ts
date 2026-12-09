@@ -370,13 +370,17 @@ function staticImports(
       return [];
     }
     const found: string[] = [];
-    // The `require("…")` calls an expression always evaluates when it runs: the call
-    // itself, and those inside a call's callee and arguments, a member access, an
-    // assignment's value or a sequence. So `module.exports = require("…")`,
-    // `exports.x = require("…").x` and compiled CommonJS's helpers
-    // (`__importDefault(require("…"))` from tsc, `_interopRequireDefault(require("…"))`
-    // from Babel) count (#881). A function, a condition (`?:`, `&&`, `||`, `??`) and an
-    // optional call are not followed: what they hold may never run.
+    // The `require("…")` calls an expression always evaluates when it runs (#881): the
+    // call itself, and those in a call's or `new`'s callee and arguments, a member access,
+    // an assignment, a sequence, an object's property values and spreads, an array's
+    // elements, a unary or binary operand, a template literal's expressions and a TS cast.
+    // So `module.exports = require("…")`, `module.exports = { a: require("…") }` and
+    // compiled CommonJS's helpers (`__importDefault(require("…"))` from tsc,
+    // `_interopRequireDefault(require("…"))` from Babel) count. A function called on the
+    // spot (an IIFE, `fn()`, `fn.call(…)` or `fn.apply(…)`) runs too: its body's
+    // statements are read as the file's are. Not followed, because what they hold may
+    // never run: a condition (`if`, `?:`, `&&`, `||`, `??`), an optional call, any other
+    // function or method (getters included), and an async or generator IIFE.
     const requiresIn = (node: Record<string, any> | null | undefined): void => {
       switch (node?.type) {
         case "CallExpression":
@@ -389,6 +393,9 @@ function staticImports(
             found.push(node.arguments[0].value);
             return;
           }
+          runsOnTheSpot(node.callee);
+        // falls through: the callee and the arguments are evaluated.
+        case "NewExpression":
           requiresIn(node.callee);
           for (const argument of node.arguments) requiresIn(argument);
           return;
@@ -397,15 +404,72 @@ function staticImports(
           if (node.computed) requiresIn(node.property);
           return;
         case "AssignmentExpression":
+          requiresIn(node.left);
+          requiresIn(node.right);
+          return;
+        case "BinaryExpression":
+          requiresIn(node.left);
           requiresIn(node.right);
           return;
         case "SequenceExpression":
           for (const expression of node.expressions) requiresIn(expression);
           return;
+        case "TemplateLiteral":
+          for (const expression of node.expressions) requiresIn(expression);
+          return;
+        case "TaggedTemplateExpression":
+          requiresIn(node.tag);
+          requiresIn(node.quasi);
+          return;
+        case "ArrayExpression":
+          for (const element of node.elements) requiresIn(element);
+          return;
+        case "ObjectExpression":
+          for (const property of node.properties) {
+            if (property.type === "SpreadElement") requiresIn(property.argument);
+            else if (property.type === "ObjectProperty") {
+              if (property.computed) requiresIn(property.key);
+              requiresIn(property.value);
+            }
+          }
+          return;
+        case "SpreadElement":
+        case "UnaryExpression":
+          requiresIn(node.argument);
+          return;
         case "TSAsExpression":
         case "TSSatisfiesExpression":
         case "TSNonNullExpression":
           requiresIn(node.expression);
+      }
+    };
+    // The body of a function a call runs on the spot: `(function () {…})()`,
+    // `(() => {…})()`, `!function () {…}()` and `(function () {…}).call(this)`.
+    const runsOnTheSpot = (callee: Record<string, any>): void => {
+      const fn =
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        (callee.property.name === "call" || callee.property.name === "apply")
+          ? callee.object
+          : callee;
+      if (
+        (fn.type !== "FunctionExpression" && fn.type !== "ArrowFunctionExpression") ||
+        fn.async ||
+        fn.generator
+      )
+        return;
+      if (fn.body.type === "BlockStatement") statementRequires(fn.body.body);
+      else requiresIn(fn.body);
+    };
+    // `require("…")` in statements that always run: an expression statement, a
+    // declaration's initialiser (`const x = require("…")`, `const { y } = require("…").z`)
+    // and a return value.
+    const statementRequires = (statements: Array<Record<string, any>>): void => {
+      for (const node of statements) {
+        if (node.type === "ExpressionStatement") requiresIn(node.expression);
+        else if (node.type === "ReturnStatement") requiresIn(node.argument);
+        else if (node.type === "VariableDeclaration")
+          for (const declaration of node.declarations) requiresIn(declaration.init);
       }
     };
     for (const node of program.body) {
@@ -421,11 +485,12 @@ function staticImports(
         node.exportKind !== "type"
       ) {
         found.push(node.source.value);
-      } else if (node.type === "ExpressionStatement") {
-        requiresIn(node.expression);
-      } else if (node.type === "VariableDeclaration") {
-        // `const x = require("…")` and `const { y } = require("…").z`.
-        for (const declaration of node.declarations) requiresIn(declaration.init);
+      } else if (
+        node.type === "ExpressionStatement" ||
+        node.type === "VariableDeclaration" ||
+        node.type === "ReturnStatement"
+      ) {
+        statementRequires([node]);
       } else if (
         // TypeScript's `import x = require("…")`, unless `import type`.
         node.type === "TSImportEqualsDeclaration" &&
