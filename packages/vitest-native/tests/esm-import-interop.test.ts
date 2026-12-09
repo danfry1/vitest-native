@@ -190,6 +190,33 @@ afterAll(() => {
 });
 
 describe("ESM-goal default imports", () => {
+  // The mark and the interop runtime run in the compiled module's own scope, which may
+  // declare a global's name, as react-native-svg's `class Symbol` does.
+  it("runs a module that declares Symbol, Object and WeakMap", () => {
+    write({
+      "esm/shadows.js": [
+        "import tslib from '../cjs/tslib.js';",
+        "import * as ns from '../cjs/plain.js';",
+        "export default class Symbol {}",
+        "export class WeakMap {}",
+        "export const extendsResult = tslib.__extends();",
+        "export const plain = ns.plain;",
+        "",
+      ].join("\n"),
+    });
+    // The runtime is installed by the first compiled file that needs it: uninstalled, so
+    // this one installs it.
+    const installed = Object.getOwnPropertyDescriptor(globalThis, Symbol.for(ESM_INTEROP_RUNTIME));
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for(ESM_INTEROP_RUNTIME)];
+    try {
+      const out = run("esm/shadows.js");
+      expect(out).toMatchObject({ extendsResult: "extends-ok", plain: "plain" });
+      expect(out.WeakMap).not.toBe(globalThis.WeakMap);
+    } finally {
+      if (installed) Object.defineProperty(globalThis, Symbol.for(ESM_INTEROP_RUNTIME), installed);
+    }
+  });
+
   it("gives tslib's Node ESM wrapper module.exports from __esModule CommonJS with no default", () => {
     const tslib = run("esm/tslib-wrapper.js");
     expect(typeof tslib.__extends).toBe("function");
