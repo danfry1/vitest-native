@@ -34,6 +34,7 @@ import { nodeDispatch } from "../node-dispatch.mjs";
 import { isRuntimeResidentFile } from "../native/ownership.mjs";
 import { jestMockInterop } from "./interop.mjs";
 import { owningPackageOfFile, packageNameOf } from "../native/match.mjs";
+import { nodeRealpath } from "../native/installed-realpath.mjs";
 
 const STATE = "__vitest_native_jest_registry";
 /** The manifest id under which the hot runtime clears the registry per file. */
@@ -104,7 +105,7 @@ function canonical(file) {
   if (real === undefined) {
     try {
       // Node's spelling (fs.realpathSync): the key Module._cache holds the file under.
-      real = fs.realpathSync(file);
+      real = nodeRealpath(file);
     } catch {
       real = file;
     }
