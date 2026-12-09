@@ -39,7 +39,7 @@ export default defineConfig({
 })
 ```
 
-Presets apply under **both** engines, with exceptions under the native engine. `expo`, `gestureHandler` and `flashList` step aside: the Expo packages run as themselves against the engine's Expo runtime, and gesture-handler and flash-list run as themselves with their own Jest setup, as a Jest suite lists it. Setting the preset to `true` (for example `presets: { expo: true }`) turns it back on. Setting `gestureHandler` or `flashList` to `false` leaves their own Jest setup running: it is the library's, not a preset, and their native layer cannot load without it. Several other presets serve their library's own test mock under the native engine; each row says which. `svg` steps aside under **both** engines: react-native-svg runs as itself under each, and `presets: { svg: true }` turns the preset back on.
+Presets apply under **both** engines, with exceptions. `svg` steps aside under both: react-native-svg runs as itself, and `presets: { svg: true }` turns the preset back on. Under the native engine, `expo`, `gestureHandler` and `flashList` also step aside: the Expo packages run as themselves against the engine's Expo runtime, and gesture-handler and flash-list run as themselves with their own Jest setup, as a Jest suite lists it. Setting the preset to `true` (for example `presets: { expo: true }`) turns it back on. Setting `gestureHandler` or `flashList` to `false` leaves their own Jest setup running: it is the library's, not a preset, and their native layer cannot load without it. Several other presets serve their library's own test mock under the native engine; each row says which.
 
 ## Turning a preset off
 
@@ -145,13 +145,14 @@ CanvasKit loads before each test file, as Skia's Jest environment does, so a pro
 
 ## Supported library versions
 
-The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships; a version outside its range may work, but nothing checks it.
+The versions these libraries are supported at. Each floor is the version Expo SDK 57 ships; a version outside its range may work, but nothing checks it.
 
 | Library | Supported |
 |---|---|
 | `react-native-reanimated` | `>=4.5.0 <5` |
 | `react-native-worklets` | `>=0.10.0 <1` |
 | `react-native-gesture-handler` | `>=2.32.0 <4` |
+| `react-native-svg` | `>=15.15.4 <16` |
 
 Preset mocks keep working through `vi.resetAllMocks()` and `mockReset: true`. A reset clears the calls each spy recorded, but a builder still chains, so `LinearTransition.springify().damping(20)` returns the transition, and a `Gesture.Pan()` built at module scope keeps its `onStart(...)`. Every preset's mock functions are built with their implementation (`vi.fn(impl)`), which Vitest restores on a reset. A package test (`tests/preset-mock-reset.test.ts`) walks every preset and fails if a reset drops one.
 

@@ -110,8 +110,8 @@ export const NATIVE_ENGINE_RUNS_PACKAGES: readonly PresetName[] = [
 export const BOTH_ENGINES_RUN_PACKAGES: readonly PresetName[] = ["svg"];
 
 /**
- * The versions supported of each library the native engine serves a mock for or runs with
- * its own Jest support: one table, which the conformance gate's latest-supported CI axis
+ * The versions supported of each library the native engine serves a mock for, runs with
+ * its own Jest support, or runs as itself in place of a preset: one table, which the conformance gate's latest-supported CI axis
  * reads (tests-native/conformance/) and tests/library-versions.test.ts holds to the presets
  * guide. Ranges use engines-style comparators (node-range.ts satisfiesNodeRange).
  *
@@ -124,6 +124,7 @@ export const SUPPORTED_LIBRARY_VERSIONS: Readonly<Record<string, string>> = {
   "react-native-reanimated": ">=4.5.0 <5",
   "react-native-worklets": ">=0.10.0 <1",
   "react-native-gesture-handler": ">=2.32.0 <4",
+  "react-native-svg": ">=15.15.4 <16",
 };
 
 /**
