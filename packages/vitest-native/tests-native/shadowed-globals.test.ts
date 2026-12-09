@@ -40,11 +40,22 @@ describe("a module that binds a global's name", () => {
     expect(loaded.imported).toEqual({ defaultImport: "function", namespaceImport: "function" });
   });
 
-  // Babel's own CommonJS header, `Object.defineProperty(exports, "__esModule", …)`, reads
-  // `Object` before the module's code runs: a module that binds it fails under any Babel
-  // CommonJS pipeline, before any code of ours, as it did before.
-  it("fails through Node in Babel's own header for a module that binds Object", () => {
-    expect(() => viaNode("Object")).toThrow(/Object\.defineProperty is not a function/);
+  // Compiled by Babel for Node, Babel's own CommonJS header,
+  // `Object.defineProperty(exports, "__esModule", …)`, reads `Object` before the module's
+  // code runs: a module that binds it fails there, before any code of ours, as it did
+  // before. Where Node's require reaches it through Vite (ownershipModel 'resolution'), it
+  // loads as written.
+  it("binds Object through Node as Babel's header allows", () => {
+    let loaded: Record<string, unknown> | undefined;
+    try {
+      loaded = viaNode("Object");
+    } catch (error) {
+      expect(String(error)).toMatch(/Object\.defineProperty is not a function/);
+      return;
+    }
+    const fn = loaded!.default as () => void;
+    expect(fn.name).toBe("Object");
+    expect(loaded!.seenByEval).toBe("local");
   });
 
   it("loads through Vite with its own Symbol and globalThis together", () => {

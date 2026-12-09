@@ -130,7 +130,7 @@ export function viteMarkerFor(id) {
   if (!path.isAbsolute(file) || !/\.(?:[cm]?[jt]sx?|json)$/.test(file)) return null;
   const key = fileKey(file);
   return (
-    `import { vite as ${OWNERSHIP_MARKER_LOCAL} } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};` +
+    `import { vite as ${OWNERSHIP_MARKER_LOCAL} } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};\n` +
     `${OWNERSHIP_MARKER_LOCAL}(${JSON.stringify(key)}, ${JSON.stringify(file)});`
   );
 }

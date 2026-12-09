@@ -2099,7 +2099,9 @@ export function withOwnershipMarker(
   id: string,
 ): { code: string; map: null } | undefined {
   const marker = viteMarkerFor(id);
-  return marker === null ? undefined : { code: `${code}\n;${marker}\n`, map: null };
+  // The import starts a line, as Vite's own imports do: the require bridge (bridge.mjs,
+  // IMPORT_AWAIT) runs a module's imports synchronously only when they do.
+  return marker === null ? undefined : { code: `${code}\n;\n${marker}\n`, map: null };
 }
 
 /** The ownership summary of each running Vitest, and the exemption lists it reports on. */

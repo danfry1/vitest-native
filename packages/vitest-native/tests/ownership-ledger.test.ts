@@ -316,7 +316,7 @@ describe("the Vite marker", () => {
     // An import of the marker module and a call: no global read by name in the module's
     // scope, which may bind one.
     expect(marker).toBe(
-      `import { vite as __vitestNativeOwnershipVite } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};` +
+      `import { vite as __vitestNativeOwnershipVite } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};\n` +
         `__vitestNativeOwnershipVite(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`,
     );
     expect(OWNERSHIP_MARKER_SOURCE).toContain(`${OWNERSHIP_ACCESS}.vite?.(key, file)`);
@@ -647,7 +647,7 @@ describe("the plugin's side of the guard", () => {
       // Every original byte where it was; the marker after a newline, so a trailing
       // line comment cannot swallow it.
       expect(
-        result.code.startsWith(`${code}\n;import { vite as __vitestNativeOwnershipVite }`),
+        result.code.startsWith(`${code}\n;\nimport { vite as __vitestNativeOwnershipVite }`),
       ).toBe(true);
       expect(result.map).toBeNull();
     } finally {
