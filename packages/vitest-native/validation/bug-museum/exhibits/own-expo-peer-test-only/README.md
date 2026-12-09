@@ -2,7 +2,7 @@
 
 - **Class:** ownership
 - **Source:** #998. A React Native library tested in its own repository lists `expo` only in `peerDependencies`, which pnpm installs. Its source never imports expo; its tests do.
-- **Fixed by:** #998's pull request
+- **Fixed by:** #1004
 - **Needs:** nothing beyond this repository's install
 
 ## The bug
