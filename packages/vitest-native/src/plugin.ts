@@ -64,10 +64,10 @@ import type { LoadChain } from "./project-jsx.js";
 import { detectEngine } from "./native/detect.js";
 import {
   aliasReachedPaths,
-  closureReaches,
   detectEcosystemPackages,
   MAX_RUNTIME_FILES,
   testFileImports,
+  workspaceRootOf,
 } from "./native/ecosystem.js";
 import { babelParser } from "./native/plain-javascript.js";
 import {
@@ -741,6 +741,47 @@ async function loadProjectMetroProfile(options: {
  * plain objects (its `test` section is Vitest's), which TypeScript cannot match to
  * Vite's `UserConfig` structurally.
  */
+/**
+ * The key a project's ownership state is kept under on its own Vite config (#998). One
+ * reactNative() can serve several Vitest projects (`extends: true`), and the run's test
+ * files can replace one project's policy in configureVitest, so nothing reads a policy
+ * from the plugin: each reader finds its project's here, through the project's resolved
+ * Vite config (the transform hook's environment, jest-compat's configResolved, the
+ * coverage provider's project, configureVitest's project).
+ */
+const OWNERSHIP_KEY = "vitestNativeOwnership";
+
+/** A project's ownership state (OWNERSHIP_KEY). */
+interface ProjectOwnership {
+  policy: NativeOwnershipPolicy;
+  /** The peers only the test and setup files could load, when there are any. */
+  testPeers?: {
+    peers: string[];
+    /** Which of the peers `imports` load (detection's probe mode). */
+    loadedBy: (imports: ReadonlySet<string>) => string[];
+    derive: (testImports: ReadonlySet<string>) => DerivedOwnership;
+    truncated: (found: ReadonlySet<string>) => void;
+  };
+  /** The transform cache key, and how it is made for an amended context. */
+  cacheKey?: string;
+  rekey?: (ref?: string) => string;
+}
+
+/** The ownership state config() left on a project's Vite config, or a named error. */
+function projectOwnership(config: unknown, reader: string): ProjectOwnership {
+  const holder = (config as Record<string, unknown> | null | undefined)?.[OWNERSHIP_KEY];
+  if (!holder) {
+    throw new VitestNativeError(
+      "CONTEXT_INVALID",
+      `the project context is invalid (${reader}): the Vite config of the project at ` +
+        `${(config as { root?: string } | null | undefined)?.root ?? "an unknown root"} has no ` +
+        `ownership policy from vitest-native's config hook. Report this, with the Vitest ` +
+        `config, as a vitest-native bug.`,
+    );
+  }
+  return holder as ProjectOwnership;
+}
+
 function asCompatibleViteConfig(config: object): Omit<UserConfig, "plugins"> {
   return config as unknown as Omit<UserConfig, "plugins">;
 }
@@ -2174,8 +2215,6 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // This plugin's part of Vitest's persistent transform cache key, per root (see
   // fs-module-cache.ts).
   const cacheKeys = new Map<string, string>();
-  // How each root's key is made, for a context the run's test files amend (#998).
-  const cacheKeyFor = new Map<string, (ref?: string) => string>();
   // The ownership guard's exemptions per root, for the end-of-run reporter.
   const ownershipAllow = new Map<string, { path: string; reason: string }[]>();
   let warnedMissingJestMockTransform = false;
@@ -2253,18 +2292,11 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // the native engine leaves `react-native` externalized exactly as before.
   let rnFacadeExports: string[] | null = null;
   let rnFacadeRoot = "";
-  // One project-scoped owner/transform/reset policy. Config, the Vite fallback
-  // transform, runtime serialization and diagnostics all consume this same object.
-  let nativeOwnership: NativeOwnershipPolicy | null = null;
-  // Each project's policy, by directoryKey of its root: a reactNative() shared by several
-  // Vitest projects (`extends: true`) builds one per project, and the run's test files can
-  // replace one project's (#998) without touching another's.
-  const ownershipByRoot = new Map<string, NativeOwnershipPolicy>();
-  const ownershipFor = (root?: string): NativeOwnershipPolicy | null =>
-    (root === undefined ? undefined : ownershipByRoot.get(directoryKey(path.resolve(root)))) ??
-    (ownershipByRoot.size === 1 ? [...ownershipByRoot.values()][0] : nativeOwnership);
-  const assertInlineOwnership = (inline: unknown, policy = nativeOwnership) => {
-    if (engine !== "native" || !policy) return;
+  // Each project's owner/transform/reset policy is on its Vite config (OWNERSHIP_KEY).
+  // Config, the Vite fallback transform, runtime serialization and diagnostics all consume
+  // that one object.
+  const assertInlineOwnership = (inline: unknown, policy: NativeOwnershipPolicy) => {
+    if (engine !== "native") return;
     const conflicts = findNativeInlineConflicts(policy, inline);
     if (conflicts.length === 0) return;
     const selection = conflicts.includes("*")
@@ -2293,17 +2325,6 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // experimental.ownershipModel: the registry options config() knows, built in
   // configureVitest once the resolver inputs are final (by directoryKey).
   const pendingRegistries = new Map<string, RegistryOptions>();
-  // The project's installed React Native peers that only its test and setup files could
-  // load, and how config() derives ownership again with the ones they do (#998), by
-  // directoryKey. Only for a project that has such a peer: no other reads a test file.
-  const pendingTestPeers = new Map<
-    string,
-    {
-      peers: string[];
-      derive: (testImports: ReadonlySet<string>) => DerivedOwnership;
-      truncated: (found: ReadonlySet<string>) => void;
-    }
-  >();
   // Projects whose registry config() left compiling in the background: only their
   // Vitest settles background builds when it closes.
   const backgroundRegistryRoots = new Set<string>();
@@ -2581,16 +2602,18 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     // factory's `jest.requireActual` to Vite (jest-compat/transform.ts). Null until
     // config() has built the policy, and under the mock engine.
     api: {
-      nativeOwnership: (root?: string): NativeOwnershipPolicy | null => ownershipFor(root),
+      // `config`: the asking project's resolved Vite config (OWNERSHIP_KEY).
+      nativeOwnership: (config: unknown): NativeOwnershipPolicy | null =>
+        engine === "native" ? projectOwnership(config, "jest-compat").policy : null,
       // For the coverage provider (native/coverage-v8.mjs): how to reproduce what Node
       // ran for a file this project's tests load through Node, or null for a file Vite
       // loads (and under the mock engine).
       nodeCoverageTarget: (
         file: string,
-        root?: string,
+        config: unknown,
       ): { root: string; platform: string } | null => {
-        const policy = ownershipFor(root);
-        if (engine !== "native" || policy === null) return null;
+        if (engine !== "native") return null;
+        const { policy } = projectOwnership(config, "coverage");
         if (policy.decideFile(file).owner !== "node") return null;
         return { root: alignRoot, platform };
       },
@@ -2967,11 +2990,20 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         };
         // The project's own setup files, read now: config() places its own setup file in
         // the same list below, and a second derivation must see what the first did.
+        // One report for every import scan that stops at its file limit: a package's
+        // (detection's onImportScanTruncated) and the run's test files' (#998).
+        const importScanTruncated = (what: string, limit: number, consequence: string) =>
+          say(`[vitest-native] ${what} read from the first ${limit} files only. ${consequence}`);
         const entryFiles = setupEntryFiles(
           (userConfig as { test?: { setupFiles?: unknown } }).test?.setupFiles,
           resolvedRoot,
         );
-        const deriveOwnership = (testImports?: ReadonlySet<string>): DerivedOwnership => {
+        // Detection with the packages the run's test and setup files load (#998); with
+        // `probeTestLoads`, its probe mode (ReachedPackages).
+        const detectOwnership = (
+          testImports?: ReadonlySet<string>,
+          probeTestLoads?: { imports: ReadonlySet<string>; onLoaded: (names: string[]) => void },
+        ) => {
           const scanFoundDependencies: [string, string, string][] = [];
           let unloadedPeers: string[] = [];
           const ecosystem = detectEcosystemPackages(
@@ -3011,6 +3043,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
                 }
               },
               testImports,
+              probeTestLoads,
               onUnloadedPeers: (names) => {
                 unloadedPeers = names;
               },
@@ -3019,15 +3052,20 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
               },
               onImportScanTruncated: (pkg, limit) => {
                 {
-                  say(
-                    `[vitest-native] ${pkg}: its imports were read from its first ${limit} ` +
-                      `files only. Workspace packages it imports from files past that, without ` +
-                      `listing them, are not compiled for Node.`,
+                  importScanTruncated(
+                    `${pkg}: its imports were`,
+                    limit,
+                    `Workspace packages it imports from files past that, without listing ` +
+                      `them, are not compiled for Node.`,
                   );
                 }
               },
             },
           );
+          return { ecosystem, scanFoundDependencies, unloadedPeers };
+        };
+        const deriveOwnership = (testImports?: ReadonlySet<string>): DerivedOwnership => {
+          const { ecosystem, scanFoundDependencies, unloadedPeers } = detectOwnership(testImports);
           // The directories Vite owns outright. Handed to the worker so the require
           // hook can say so if Node loads one of their files anyway — which happens
           // when an installed React Native package depends on the very package whose
@@ -3074,29 +3112,32 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         if (derived.scanFoundDependencies.length > 0) {
           fields.scanFoundDependencies = derived.scanFoundDependencies;
         }
-        nativeOwnership = derived.policy;
-        ownershipByRoot.set(directoryKey(resolvedRoot), derived.policy);
+        const holder: ProjectOwnership = { policy: derived.policy };
         if (derived.unloadedPeers.length > 0) {
-          pendingTestPeers.set(directoryKey(resolvedRoot), {
+          holder.testPeers = {
             peers: derived.unloadedPeers,
+            loadedBy: (imports) => {
+              let loaded: string[] = [];
+              detectOwnership(undefined, { imports, onLoaded: (names) => (loaded = names) });
+              return loaded;
+            },
             derive: deriveOwnership,
             truncated: (found) => {
               const unread = derived.unloadedPeers.filter((peer) => !found.has(peer));
               if (unread.length > 0) {
-                say(
-                  `[vitest-native] the imports of this run's test and setup files were read ` +
-                    `from their first ${MAX_RUNTIME_FILES} files only. ${unread.join(", ")}, ` +
-                    `which only they could load, ${unread.length === 1 ? "is" : "are"} not ` +
-                    `compiled for Node if a file past that imports ${unread.length === 1 ? "it" : "them"}; ` +
-                    `listing ${unread.length === 1 ? "it" : "them"} in devDependencies makes that explicit.`,
+                const one = unread.length === 1;
+                importScanTruncated(
+                  `the imports of this run's test and setup files were`,
+                  MAX_RUNTIME_FILES,
+                  `${unread.join(", ")}, which only they could load, ${one ? "is" : "are"} ` +
+                    `not compiled for Node if a file past that imports ${one ? "it" : "them"}; ` +
+                    `listing ${one ? "it" : "them"} in devDependencies makes that explicit.`,
                 );
               }
             },
-          });
-        } else {
-          pendingTestPeers.delete(directoryKey(resolvedRoot));
+          };
         }
-        assertInlineOwnership(userInline);
+        assertInlineOwnership(userInline, derived.policy);
 
         const userTest = (
           userConfig as {
@@ -3330,9 +3371,10 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           resolvedRoot,
           userInlinesEverything,
           projectDirs,
-          nativeOwnership,
+          derived.policy,
         );
         nativeConfig.test.env = withProjectContext(fields, env, resolvedRoot);
+        (nativeConfig as Record<string, unknown>)[OWNERSHIP_KEY] = holder;
         if (!hot && userRunnerOf(userConfig) == null) {
           (nativeConfig.test as { runner?: string }).runner = testRunnerPath;
         }
@@ -3436,7 +3478,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       const finalInline = (
         config as unknown as { test?: { server?: { deps?: { inline?: unknown } } } }
       ).test?.server?.deps?.inline;
-      assertInlineOwnership(finalInline, ownershipFor(config.root));
+      if (engine === "native")
+        assertInlineOwnership(finalInline, projectOwnership(config, "configResolved").policy);
 
       const duplicateReact = findDuplicateReact(
         (specifier, from) => {
@@ -3916,11 +3959,12 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       // matchers. This catches indirect noExternal settings and later plugin merges
       // that config-time pattern checks cannot predict.
       if (engine === "native") {
-        const policy = ownershipFor(
-          (this as { environment?: { config?: { root?: string } } } | undefined)?.environment
-            ?.config?.root,
+        const { policy } = projectOwnership(
+          (
+            this as { environment?: { getTopLevelConfig?: () => unknown } } | undefined
+          )?.environment?.getTopLevelConfig?.(),
+          "transform",
         );
-        if (!policy) return undefined;
         const conflict = findNativeOwnershipConflict(policy, id, "vite");
         if (!conflict) return withOwnershipMarker(code, id);
         throw new VitestNativeError(
@@ -3985,11 +4029,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
    * Vitest stops reading that array.
    */
   async function ownershipFromTestFiles(
-    pending: {
-      peers: string[];
-      derive: (testImports: ReadonlySet<string>) => DerivedOwnership;
-      truncated: (found: ReadonlySet<string>) => void;
-    },
+    ownership: ProjectOwnership,
     project: {
       config: {
         setupFiles?: unknown;
@@ -4000,6 +4040,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     root: string,
     contextRef: string,
   ): Promise<Partial<ProjectContextFields>> {
+    const pending = ownership.testPeers!;
     const deps = project.config.server?.deps;
     if (typeof project.globTestFiles !== "function" || !Array.isArray(deps?.external)) {
       throw new VitestNativeError(
@@ -4019,16 +4060,21 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     ).filter(
       (file): file is string => typeof file === "string" && !containsPath(ownPackageDir, file),
     );
-    const scan = testFileImports([...testFiles, ...setupFiles], babelParser(root), root);
+    const scan = testFileImports(
+      [...testFiles, ...setupFiles],
+      babelParser(root),
+      workspaceRootOf(root),
+    );
     if (scan.truncated) pending.truncated(scan.names);
-    // A peer loads when the files import it, or import a package that depends on it: a
-    // test importing react-native-gesture-handler loads react-native (#1001's shape).
-    const unimported = pending.peers.filter((peer) => !scan.names.has(peer));
-    const imports = new Set([...scan.names, ...closureReaches(scan.names, unimported, root)]);
-    if (!pending.peers.some((peer) => imports.has(peer))) return {};
-    const previous = ownershipFor(root);
-    const derived = pending.derive(imports);
-    ownershipByRoot.set(directoryKey(root), derived.policy);
+    // A peer loads when the files import it, or import a package that loads it by
+    // detection's own edges: a test importing react-native-gesture-handler loads
+    // react-native (#1001's shape); one importing a package that only lists expo as an
+    // optional peer, and never imports it, does not.
+    const loaded = pending.loadedBy(scan.names);
+    if (loaded.length === 0) return {};
+    const previous = ownership.policy;
+    const derived = pending.derive(new Set([...scan.names, ...loaded]));
+    ownership.policy = derived.policy;
     const replaced = new Set((previous?.externalPatterns ?? []).map(String));
     const external = deps!.external as unknown[];
     const kept = external.filter((pattern) => !replaced.has(String(pattern)));
@@ -4042,8 +4088,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     };
     // The transform cache key covers the packages Node compiles (#692): the key config()
     // would have made had it known these imports.
-    const rekey = cacheKeyFor.get(root);
-    if (rekey) cacheKeys.set(root, rekey(amendProjectContext(contextRef, changes, root)));
+    if (ownership.rekey)
+      ownership.cacheKey = ownership.rekey(amendProjectContext(contextRef, changes, root));
     return changes;
   }
 
@@ -4080,8 +4126,10 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         runner?: unknown;
         env?: Record<string, string>;
       };
-      // The project's Vite server, for asking its resolver what `vitest` resolves to.
+      // The project's Vite server, for asking its resolver what `vitest` resolves to,
+      // and its resolved config, which holds the project's ownership (OWNERSHIP_KEY).
       vite?: {
+        config?: unknown;
         pluginContainer?: HostResolver;
         environments?: Record<string, { pluginContainer?: HostResolver } | undefined>;
       };
@@ -4090,6 +4138,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     const projectConfig = project.config;
     const root = projectConfig.root ? path.resolve(projectConfig.root) : process.cwd();
     const coverage = engine === "native" && useNativeCoverageProvider(vitest.config?.coverage);
+    const ownership =
+      engine === "native" ? projectOwnership(project.vite?.config, "configureVitest") : undefined;
     // One summary per Vitest run, shared by every native project of every reactNative()
     // instance in it (a `projects` config calls it once per project). Vitest 5 builds its
     // reporters from `config.reporters` after this hook; if a version has already built
@@ -4174,7 +4224,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     if (cacheKeys.has(root)) {
       defineCacheKeyGenerator?.(
         (context?: { id?: string; sourceCode?: string }) =>
-          cacheKeys.get(root)! +
+          (ownership?.cacheKey ?? cacheKeys.get(root)!) +
           (context?.id
             ? (projectBabelFor(root)?.cacheKey(context.id, context.sourceCode) ?? "")
             : ""),
@@ -4281,9 +4331,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         : undefined;
       // A peer only the run's test and setup files load (#998), read while the registry
       // builds; published with the rest of the changes, before any worker starts.
-      const testPeers = pendingTestPeers.get(directoryKey(root));
-      const fromTests = testPeers
-        ? ownershipFromTestFiles(testPeers, project, root, contextRef)
+      const fromTests = ownership?.testPeers
+        ? ownershipFromTestFiles(ownership, project, root, contextRef)
         : undefined;
       const settle = (amended: Partial<ProjectContextFields>): Promise<void> | undefined =>
         fromTests
@@ -4563,7 +4612,14 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
               ),
             );
           cacheKeys.set(vitestRootOf(userConfig), keyOf());
-          cacheKeyFor.set(vitestRootOf(userConfig), keyOf);
+          // The project's own key, kept with its ownership: two projects may share a root.
+          const holder = (result as Record<string, unknown> | undefined)?.[OWNERSHIP_KEY] as
+            | ProjectOwnership
+            | undefined;
+          if (holder) {
+            holder.cacheKey = keyOf();
+            holder.rekey = keyOf;
+          }
         }
         if (test) {
           const viteRoot = userConfig.root ? path.resolve(userConfig.root) : process.cwd();

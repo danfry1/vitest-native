@@ -107,6 +107,15 @@ const LOGICAL_ASSIGNMENT = new Set(["??=", "||=", "&&="]);
 // A bare package specifier (not a path, a URL, a builtin or a template's `${…}`).
 const PACKAGE_SPECIFIER = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/|$)/;
 const runtimeMemo = new Map<string, Set<string>>();
+/** Installed manifests by directory, per detection, like runtimeMemo. */
+const manifestMemo = new Map<string, Record<string, unknown> | null>();
+/**
+ * The call forms that load a module by name wherever they appear in a test or setup file:
+ * `jest.requireActual`, `vi.importActual` and their `*Mock` forms. A globals-mode test can
+ * load a package through one of them and import nothing.
+ */
+const MOCK_LOAD =
+  /\.(?:requireActual|importActual|requireMock|importMock)\s*\(\s*["']([^"'\n]+)["']/g;
 
 /**
  * A TypeScript source's extensions for a JavaScript one: a TypeScript library imports its
@@ -587,7 +596,9 @@ function loadsAnywhere(node: unknown, found: string[]): void {
           (n.callee.type === "Identifier" && n.callee.name === "require") ||
           (n.callee.type === "MemberExpression" &&
             !n.callee.computed &&
-            ["importActual", "requireActual"].includes(n.callee.property.name))))
+            ["importActual", "requireActual", "importMock", "requireMock"].includes(
+              n.callee.property.name,
+            ))))
   ) {
     found.push(n.type === "ImportExpression" ? n.source.value : n.arguments[0].value);
   }
@@ -600,14 +611,15 @@ function loadsAnywhere(node: unknown, found: string[]): void {
  * The packages a run's test and setup files load, by name (#998): every import in the
  * files themselves (moduleImports' `anywhere`), and what the project files they import
  * through relative paths always load (staticImports' rule). Type-only imports and
- * `vi.mock("…")` load nothing. At most `limit` files are read; `truncated` says the limit
- * cut the scan short. A peer only these load is detected as a devDependency is,
- * so it is the plugin's, read in configureVitest, where Vitest has resolved the files.
+ * `vi.mock("…")` load nothing. Relative imports are followed anywhere inside `workspace`
+ * (workspaceRootOf), so a monorepo's shared test helpers count, and never into
+ * node_modules. At most `limit` files are read; `truncated` says the limit cut the scan
+ * short. Read by the plugin in configureVitest, where Vitest has resolved the files.
  */
 export function testFileImports(
   files: readonly string[],
   parse: Parse | null,
-  root: string,
+  workspace: string,
   limit = MAX_RUNTIME_FILES,
 ): StaticImports {
   const names = new Set<string>();
@@ -623,20 +635,23 @@ export function testFileImports(
     if (seen.has(file) || file.endsWith(".json")) continue;
     seen.add(file);
     const text = fs.readFileSync(file, "utf8");
-    // Parsed only when its text names a package: a file that imports only by relative
-    // path has its specifiers read from the text, to follow them.
-    const specifiers = [...text.replace(COMMENT, "$1").matchAll(SPECIFIER)].map((m) => m[1]);
+    // Parsed only when its text names a package, in an import, a require, an import() or,
+    // in a test or setup file, a MOCK_LOAD call. A file that imports only by relative path
+    // has its specifiers read from the text, to follow them.
+    const code = text.replace(COMMENT, "$1");
+    const specifiers = [
+      ...code.matchAll(SPECIFIER),
+      ...(entry ? code.matchAll(MOCK_LOAD) : []),
+    ].map((m) => m[1]);
     for (const specifier of specifiers.some((s) => !s.startsWith("."))
       ? moduleImports(parse, file, entry, text)
       : specifiers) {
       if (specifier.startsWith(".")) {
-        // The project's own files only: a relative import out of the project is not a
-        // test helper of its.
         const target = runtimeFile(path.resolve(path.dirname(file), specifier));
         if (
           target &&
-          containsPath(root, target) &&
-          !NODE_MODULES_DIR.test(relativeToRoot(root, target))
+          containsPath(workspace, target) &&
+          !relativeToRoot(workspace, target).split(/[\\/]/).includes("node_modules")
         )
           pending.push([target, false]);
       } else if (PACKAGE_SPECIFIER.test(specifier)) {
@@ -646,6 +661,20 @@ export function testFileImports(
     }
   }
   return { names, truncated: false };
+}
+
+/**
+ * The root of the workspace `projectRoot` is in: the outermost directory above it whose
+ * manifest has workspace members (workspaceMemberDirs, as detection reads them), or
+ * `projectRoot` itself outside a workspace.
+ */
+export function workspaceRootOf(projectRoot: string): string {
+  const project = path.resolve(projectRoot);
+  let root = project;
+  for (const { dir, manifest } of manifestsFrom(project)) {
+    if (containsPath(dir, project) && workspaceMemberDirs(dir, manifest).length > 0) root = dir;
+  }
+  return root;
 }
 
 /**
@@ -660,49 +689,19 @@ type Installed = { manifest: Record<string, unknown>; dir: string };
 function installedAt(dirOf: PackageDirOf, fromDir: string, name: string): Installed | null {
   const dir = dirOf(name, fromDir);
   if (!dir) return null;
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-    return { manifest: manifest as Record<string, unknown>, dir };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Which of `targets` the installed packages named in `names` reach through their
- * `dependencies`, `peerDependencies` and `optionalDependencies`, each resolved from the
- * package that lists it, as Node resolves it (#998). A test that imports
- * react-native-gesture-handler loads react-native, a peer of it, as surely as one that
- * imports react-native. At most `limit` packages are read; the walk stops once every
- * target is reached.
- */
-export function closureReaches(
-  names: Iterable<string>,
-  targets: readonly string[],
-  fromDir: string,
-  dirOf: PackageDirOf = dependencyDirOf,
-  limit = MAX_RUNTIME_FILES,
-): Set<string> {
-  const wanted = new Set(targets);
-  const reached = new Set<string>();
-  const pending: [string, string][] = [...names].map((name): [string, string] => [name, fromDir]);
-  const seen = new Set<string>();
-  while (pending.length > 0 && reached.size < wanted.size && seen.size < limit) {
-    const [name, from] = pending.pop() as [string, string];
-    const installed = installedAt(dirOf, from, name);
-    if (!installed || seen.has(installed.dir)) continue;
-    const { manifest, dir } = installed;
-    seen.add(dir);
-    for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
-      const deps = manifest[field];
-      if (!deps || typeof deps !== "object") continue;
-      for (const dep of Object.keys(deps as object)) {
-        if (wanted.has(dep)) reached.add(dep);
-        else pending.push([dep, dir]);
-      }
+  let manifest = manifestMemo.get(dir);
+  if (manifest === undefined) {
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      manifest = null;
     }
+    manifestMemo.set(dir, manifest);
   }
-  return reached;
+  return manifest ? { manifest, dir } : null;
 }
 
 /** Manifest fields that make a package part of the React Native ecosystem. */
@@ -944,6 +943,15 @@ export interface ReachedPackages {
    * setup files could load. Empty when there are none, so the plugin reads no test file.
    */
   onUnloadedPeers?: (names: string[]) => void;
+  /**
+   * Probe mode (#998): `onLoaded` is called with the peers onUnloadedPeers names that the
+   * run's test and setup files load, by the walk's own edges (edgesOf) from the installed
+   * packages `imports` (testFileImports) names. A peer is loaded when the files import it,
+   * or when a package they reach depends on it, or loads it as a peer (loadedPeers), or,
+   * for react-native, imports it from its runtime files. Detection then returns [] without
+   * walking: the plugin detects again with those peers among `testImports`.
+   */
+  probeTestLoads?: { imports: ReadonlySet<string>; onLoaded: (names: string[]) => void };
 }
 
 /**
@@ -992,10 +1000,12 @@ export function detectEcosystemPackages(
     compileReactNativeFieldSource,
     testImports,
     onUnloadedPeers,
+    probeTestLoads,
   }: ReachedPackages = {},
 ): string[] {
   // Per detection, so a reinstall in a watch session is read afresh.
   runtimeMemo.clear();
+  manifestMemo.clear();
   // More than one root because `manifestsFrom` only walks UP. In a workspace the
   // run root is often above the package under test — Nx invokes tasks from the
   // workspace root, and Vitest's root defaults to the working directory — and the
@@ -1125,8 +1135,8 @@ export function detectEcosystemPackages(
   // Native, the project's own, and neither loaded by its source nor declared anywhere.
   // Whether the tests load them is known only once Vitest has resolved its test files,
   // so the plugin reads those then, and only when there is one.
-  if (onUnloadedPeers) {
-    const unloaded = new Set<string>();
+  const unloaded = new Set<string>();
+  if (onUnloadedPeers || probeTestLoads) {
     for (const { manifest, dir } of found) {
       if (!ownerRoots.some((root) => containsPath(dir, root))) continue;
       for (const name of peerNames(manifest)) {
@@ -1143,9 +1153,13 @@ export function detectEcosystemPackages(
         if (pkg && dependsOnReactNative(pkg) && !ownsTheRun(name)) unloaded.add(name);
       }
     }
-    onUnloadedPeers([...unloaded]);
+    onUnloadedPeers?.([...unloaded]);
   }
-  if (candidates.size === 0) return [];
+  if (probeTestLoads && unloaded.size === 0) {
+    probeTestLoads.onLoaded([]);
+    return [];
+  }
+  if (candidates.size === 0 && !probeTestLoads) return [];
 
   const detected: string[] = [];
   for (const name of candidates) {
@@ -1422,7 +1436,7 @@ export function detectEcosystemPackages(
     for (const peer of peers && typeof peers === "object" ? Object.keys(peers as object) : []) {
       if (excluded(peer)) continue;
       const installed = dependencyOf(pkg, peer);
-      if (!installed || walked.has(installed.dir)) continue;
+      if (!installed) continue;
       const optional = peersMeta?.[peer]?.optional === true;
       if (!optional && detectedSet.has(peer)) {
         out.push([peer, installed]);
@@ -1443,6 +1457,64 @@ export function detectEcosystemPackages(
     }
     return out;
   };
+  /**
+   * The packages `pkg` loads, by the walk's rule: its runtime dependencies that are
+   * installed and may be walked, and the peers it loads (loadedPeers).
+   */
+  const edgesOf = (pkg: Installed): [string, Installed][] => {
+    const out: [string, Installed][] = [];
+    const deps = pkg.manifest.dependencies;
+    for (const dep of deps && typeof deps === "object" ? Object.keys(deps as object) : []) {
+      if (excluded(dep)) continue;
+      const installed = dependencyOf(pkg, dep);
+      if (!installed) continue; // declared but not installed
+      // A detected package stays in the set whatever it publishes; this test is for
+      // members the closure alone brings in.
+      if (!inClosure.has(dep) && publishesOnlyEsm(installed.manifest)) continue;
+      out.push([dep, installed]);
+    }
+    return [...out, ...loadedPeers(pkg)];
+  };
+
+  // Probe mode (probeTestLoads): which unloaded peers the test files' packages load.
+  // A package the files import is a seed unless its real source never loads (a package an
+  // active preset shadows, or one transform.exclude names); test infrastructure is a seed,
+  // since @testing-library/react-native loads react-native. React Native is never an edge
+  // (excluded), so a package loads it by listing it in `dependencies`, or as a peer its
+  // runtime files import: loadedPeers' rule for every other peer.
+  if (probeTestLoads) {
+    const loaded = new Set<string>();
+    const neverLoads = new Set([...shadowed, ...neverTransform]);
+    const pending: Installed[] = [];
+    for (const name of probeTestLoads.imports) {
+      if (unloaded.has(name)) loaded.add(name);
+      if (neverLoads.has(name)) continue;
+      const installed = installedOf(name);
+      if (installed && NODE_MODULES_DIR.test(installed.dir)) pending.push(installed);
+    }
+    const listsReactNative = (pkg: Installed, field: string) =>
+      Object.hasOwn((pkg.manifest[field] as object | undefined) ?? {}, "react-native");
+    const seen = new Set<string>();
+    while (pending.length > 0 && loaded.size < unloaded.size) {
+      const pkg = pending.pop() as Installed;
+      if (seen.has(pkg.dir)) continue;
+      seen.add(pkg.dir);
+      if (
+        unloaded.has("react-native") &&
+        (listsReactNative(pkg, "dependencies") ||
+          (listsReactNative(pkg, "peerDependencies") &&
+            runtimeImports(pkg.dir, pkg.manifest).has("react-native")))
+      )
+        loaded.add("react-native");
+      for (const [name, installed] of edgesOf(pkg)) {
+        if (unloaded.has(name)) loaded.add(name);
+        pending.push(installed);
+      }
+    }
+    probeTestLoads.onLoaded([...loaded]);
+    return [];
+  }
+
   // The project's Babel parser, for the undeclared workspace edge (staticImports), and its
   // results for this detection only: a source edit can add or drop an import between two
   // detections in one process (watch mode), which a process-wide memo would miss.
@@ -1452,19 +1524,8 @@ export function detectEcosystemPackages(
     const admits = (installed: Installed) => !installedOnly || NODE_MODULES_DIR.test(installed.dir);
     while (queue.length > 0) {
       const pkg = queue.pop() as Installed;
-      const deps = pkg.manifest.dependencies;
-      for (const dep of deps && typeof deps === "object" ? Object.keys(deps as object) : []) {
-        if (excluded(dep)) continue;
-        const installed = dependencyOf(pkg, dep);
-        if (!installed) continue; // declared but not installed
-        if (walked.has(installed.dir)) continue;
-        // A detected package stays in the set whatever it publishes; this test is for
-        // members the closure alone brings in.
-        if (!inClosure.has(dep) && publishesOnlyEsm(installed.manifest)) continue;
-        if (admits(installed)) reach(dep, installed);
-      }
-      for (const [peer, installed] of loadedPeers(pkg)) {
-        if (admits(installed)) reach(peer, installed);
+      for (const [name, installed] of edgesOf(pkg)) {
+        if (!walked.has(installed.dir) && admits(installed)) reach(name, installed);
       }
       // A workspace member this workspace package imports without declaring it (#692): its
       // source imports `@w/lib`, resolved through the workspace's links, and `@w/lib` is
@@ -1583,6 +1644,7 @@ export function detectEcosystemPackages(
     // ./package.json) is not walked, so this is its only edge. Installed peers, or detected
     // ones, as for the dependencies above: a workspace member keeps its owner (#427).
     for (const [peer, installed] of loadedPeers(member)) {
+      if (walked.has(installed.dir)) continue;
       if (detectedSet.has(peer) || NODE_MODULES_DIR.test(installed.dir)) reach(peer, installed);
     }
   }

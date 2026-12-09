@@ -13,11 +13,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CONTEXT_ENV, projectContext } from "../src/context.mjs";
-import { testFileImports } from "../src/native/ecosystem.js";
+import { testFileImports, workspaceRootOf } from "../src/native/ecosystem.js";
 import { babelParser } from "../src/native/plain-javascript.js";
 import { reactNative } from "../src/plugin.js";
 import { runPluginConfig } from "./plugin-config.js";
 
+// @ts-expect-error — runtime .mjs, no types
+const { nodeSource } = await import("../src/native/coverage-v8.mjs");
 // @ts-expect-error — runtime .mjs, no types
 const { materialise, packageRoot, museumRoot } =
   await import("../validation/bug-museum/lib/materialise.mjs");
@@ -41,9 +43,15 @@ afterAll(() => {
   fs.rmSync(work, { recursive: true, force: true });
 });
 
+type Policy = { manifest: () => unknown; decideFile: (file: string) => { owner: string } };
 type Plugin = {
+  name: string;
   configureVitest: (ctx: unknown) => unknown;
-  api: { nativeOwnership: (root?: string) => { manifest: () => unknown } | null };
+  transform: (this: unknown, code: string, id: string) => unknown;
+  api: {
+    nativeOwnership: (config: unknown) => Policy | null;
+    nodeCoverageTarget: (file: string, config: unknown) => object | null;
+  };
 };
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
@@ -53,19 +61,28 @@ type Prepared = Awaited<ReturnType<typeof prepare>>;
  * `server.deps` arrays are the ones config() returned, as Vitest's resolved config holds
  * them, and globTestFiles returns the root's test files, as the fixtures' include matches.
  */
-async function prepare(plugin: Plugin, root: string, setupFiles: string[] = []) {
+async function prepare(
+  plugin: Plugin,
+  root: string,
+  setupFiles: string[] = [],
+  only?: (file: string) => boolean,
+) {
   const setup = setupFiles.map((file) => path.join(root, file));
   const userConfig = { root, test: { include: ["*.test.{ts,tsx}"], setupFiles: setup } };
   const resolved = await runPluginConfig(plugin as never, userConfig);
+  // The project's resolved Vite config, as far as the plugin reads it: config()'s result,
+  // which carries the project's ownership, and the plugin list jest-compat and coverage
+  // search.
+  const viteConfig = { ...resolved, root, plugins: [plugin] };
   const deps = resolved.test.server.deps as { inline: unknown; external: unknown[] };
   const configured = {
     external: [...deps.external],
-    policy: plugin.api.nativeOwnership(root)?.manifest(),
+    policy: plugin.api.nativeOwnership(viteConfig)?.manifest(),
     context: projectContext(resolved.test.env[CONTEXT_ENV]),
   };
   const testFiles = fs
     .readdirSync(root)
-    .filter((file) => /\.test\.tsx?$/.test(file))
+    .filter((file) => /\.test\.tsx?$/.test(file) && (only?.(file) ?? true))
     .map((file) => path.join(root, file));
   const globTestFiles = vi.fn(async () => ({ testFiles, typecheckTestFiles: [] }));
   const project = {
@@ -77,15 +94,16 @@ async function prepare(plugin: Plugin, root: string, setupFiles: string[] = []) 
       env: { ...resolved.test.env } as Record<string, string>,
       server: { deps },
     },
+    vite: { config: viteConfig },
     globTestFiles,
   };
-  return { root, deps, configured, project, globTestFiles };
+  return { root, deps, configured, project, globTestFiles, viteConfig };
 }
 
 /** configureVitest for a prepared project, and the state it leaves. */
 async function finish(
   plugin: Plugin,
-  { root, deps, configured, project, globTestFiles }: Prepared,
+  { root, deps, configured, project, globTestFiles, viteConfig }: Prepared,
 ) {
   const keys: (() => string)[] = [];
   await plugin.configureVitest({
@@ -100,13 +118,14 @@ async function finish(
     deps,
     state: {
       context: projectContext(project.config.env[CONTEXT_ENV]),
-      policy: plugin.api.nativeOwnership(root)?.manifest(),
+      policy: plugin.api.nativeOwnership(viteConfig)?.manifest(),
       inline: deps.inline,
       external: [...deps.external],
     },
     // Not in `state`: the key also covers the project's manifest (its dependency
     // fingerprint), which a devDependency changes.
     cacheKey: keys[0]?.(),
+    viteConfig,
   };
 }
 
@@ -121,8 +140,15 @@ function fixture({
   files = {},
   id = EXHIBIT.id,
   from,
-}: { edits?: object[]; files?: Record<string, string>; id?: string; from?: string } = {}) {
-  const root = materialise({ id, links: {} }, { work, build: packageRoot, edits, from });
+  at = work,
+}: {
+  edits?: object[];
+  files?: Record<string, string>;
+  id?: string;
+  from?: string;
+  at?: string;
+} = {}) {
+  const root = materialise({ id, links: {} }, { work: at, build: packageRoot, edits, from });
   for (const [rel, text] of Object.entries(files)) {
     if (rel === "test-only.test.ts" || text === "")
       fs.rmSync(path.join(root, rel), { force: true });
@@ -267,6 +293,23 @@ describe("a peer that only a library's tests import (#998)", () => {
     expect(peerOnly.state).toEqual(devDependency.state);
   });
 
+  it("counts a peer a monorepo's shared test helper imports, above the package", async () => {
+    // The package is a member of a workspace whose shared helpers sit beside it.
+    const at = fs.mkdtempSync(path.join(work, "monorepo-"));
+    fs.writeFileSync(
+      path.join(at, "package.json"),
+      `${JSON.stringify({ private: true, workspaces: [EXHIBIT.id] })}\n`,
+    );
+    fs.mkdirSync(path.join(at, "test-utils"));
+    fs.writeFileSync(path.join(at, "test-utils", "expo.ts"), 'import "expo";\n');
+    const files = {
+      "test-only.test.ts":
+        'import { test } from "vitest";\nimport "../test-utils/expo";\ntest("runs", () => {});\n',
+    };
+    const { state } = await run({ at, files });
+    expect(nodeOwned(state)).toContain("expo");
+  });
+
   it("reads a helper a test imports as source: a top-level import counts, one in a function does not", async () => {
     const test =
       'import { test } from "vitest";\nimport { load } from "./helpers/expo";\ntest("runs", () => load);\n';
@@ -299,6 +342,10 @@ describe("a peer that only a library's tests import (#998)", () => {
       "vi.importActual in a test",
       'import { test, vi } from "vitest";\ntest("runs", () => vi.importActual("expo"));\n',
     ],
+    // Globals mode: the file imports nothing at all.
+    ["jest.requireActual alone", 'test("runs", () => jest.requireActual("expo"));\n'],
+    ["jest.requireMock alone", 'test("runs", () => jest.requireMock("expo"));\n'],
+    ["vi.importMock alone", 'test("runs", () => vi.importMock("expo"));\n'],
   ])("counts %s in a test file", async (_what, text) => {
     const { state } = await run({ files: { "test-only.test.ts": text } });
     expect(nodeOwned(state)).toContain("expo");
@@ -347,7 +394,10 @@ describe("a peer that only a library's tests import (#998)", () => {
  * else. Its tests import react-native-gesture-handler and FlashList (installed, never
  * react-native itself), and a CommonJS library in node_modules requires each of them.
  */
-function library1001(): string {
+function library1001(
+  tests?: Record<string, string>,
+  vendor: Record<string, [object, string]> = {},
+): string {
   const src = path.join(work, "src-1001");
   fs.rmSync(src, { recursive: true, force: true });
   const write = (rel: string, text: string) => {
@@ -370,6 +420,17 @@ function library1001(): string {
       `vendor/${name}/package.json`,
       `${JSON.stringify({ name, version: "1.0.0", main: "index.js", peerDependencies: { "react-native": "*" } })}\n`,
     );
+  }
+  for (const [name, [manifest, code]] of Object.entries(vendor)) {
+    write(`vendor/${name}/index.js`, code);
+    write(
+      `vendor/${name}/package.json`,
+      `${JSON.stringify({ name, version: "1.0.0", main: "index.js", ...manifest })}\n`,
+    );
+  }
+  if (tests) {
+    for (const [file, text] of Object.entries(tests)) write(file, text);
+    return src;
   }
   write(
     "gh.test.tsx",
@@ -409,19 +470,122 @@ describe("react-native as a peer the tests load only through other packages (#10
     expect(peerOnly.state).toEqual(declared.state);
   });
 
-  it("leaves another project of the same reactNative() as it was", async () => {
-    // Project B: the museum exhibit with expo declared, alone and beside project A.
-    const alone = await run({ edits: DEV_DEPENDENCY });
+  // Packages a test imports that list a peer without loading it: detection's own edges
+  // decide, so neither makes the peer the run's.
+  it("does not count react-native as loaded through a package that only lists it as an optional peer", async () => {
+    // react-i18next's shape: react-native an optional peer its runtime never imports.
+    const from = library1001(
+      {
+        "i18n.test.tsx":
+          'import { expect, it } from "vitest";\nimport { t } from "i18n-like";\nit("t", () => expect(t("k")).toBe("k"));\n',
+      },
+      {
+        "i18n-like": [
+          {
+            peerDependencies: { react: "*", "react-native": "*" },
+            peerDependenciesMeta: { "react-native": { optional: true } },
+          },
+          "exports.t = (key) => key;\n",
+        ],
+      },
+    );
+    const { state, configured, globTestFiles } = await run({ id: "lib1001", from });
+    expect(globTestFiles).toHaveBeenCalled();
+    expect(nodeOwned(state)).toEqual([]);
+    expect(state.external).toEqual(configured.external);
+    expect(state.policy).toEqual(configured.policy);
+    expect(state.context).toEqual(configured.context);
+  });
+
+  it("does not count expo as loaded through a package that only lists it as an optional peer", async () => {
+    const { state, configured, globTestFiles } = await run({
+      files: {
+        "test-only.test.ts":
+          'import { test } from "vitest";\nimport { s } from "opt-expo";\ntest("runs", () => s);\n',
+        "node_modules/opt-expo/package.json": `${JSON.stringify({
+          name: "opt-expo",
+          version: "1.0.0",
+          main: "index.js",
+          peerDependencies: { expo: "*" },
+          peerDependenciesMeta: { expo: { optional: true } },
+        })}\n`,
+        "node_modules/opt-expo/index.js": "exports.s = 1;\n",
+      },
+    });
+    expect(globTestFiles).toHaveBeenCalled();
+    expect(nodeOwned(state)).not.toContain("expo");
+    expect(state.external).toEqual(configured.external);
+    expect(state.policy).toEqual(configured.policy);
+    expect(state.context).toEqual(configured.context);
+  });
+});
+
+describe("each project of one reactNative() keeps its own ownership", () => {
+  const plain = 'import { test } from "vitest";\ntest("runs", () => {});\n';
+  const files = { "plain.test.ts": plain };
+  const onlyA = (file: string) => file === "test-only.test.ts";
+  const onlyB = (file: string) => file === "plain.test.ts";
+
+  async function pair() {
+    // B alone first: the fixture is materialised in the same directory every time.
+    const alonePlugin = newPlugin();
+    const alone = await finish(
+      alonePlugin,
+      await prepare(alonePlugin, fixture({ files }), [], onlyB),
+    );
     const plugin = newPlugin();
-    const a = await prepare(plugin, fixture({ id: "lib1001", from: library1001() }));
-    const b = await prepare(plugin, fixture({ edits: DEV_DEPENDENCY }));
-    const finishedA = await finish(plugin, a);
-    const finishedB = await finish(plugin, b);
-    expect(nodeOwned(finishedA.state)).toContain("react-native-gesture-handler");
-    expect(finishedB.state).toEqual(alone.state);
-    // A's policy is not B's: the transform guard and jest-compat ask by root.
-    expect(plugin.api.nativeOwnership(b.root)?.manifest()).toEqual(alone.state.policy);
-    expect(plugin.api.nativeOwnership(a.root)?.manifest()).toEqual(finishedA.state.policy);
+    // Two projects at one root, as a `projects` list with two includes gives: A's test
+    // imports expo, B's does not.
+    const root = fixture({ files });
+    const a = await finish(plugin, await prepare(plugin, root, [], onlyA));
+    const b = await finish(plugin, await prepare(plugin, root, [], onlyB));
+    return { plugin, root, a, b, alone };
+  }
+
+  it("leaves the other project as it was alone, at the same root", async () => {
+    const { a, b, alone } = await pair();
+    expect(nodeOwned(a.state)).toContain("expo");
+    expect(nodeOwned(alone.state)).not.toContain("expo");
+    expect(b.state).toEqual(alone.state);
+    expect(b.cacheKey).toBe(alone.cacheKey);
+    expect(a.cacheKey).not.toBe(b.cacheKey);
+  });
+
+  // A file of expo's: Node's in A, not in B.
+  const expoFile = (root: string) => {
+    const dir = fs.realpathSync(path.join(root, "node_modules/expo"));
+    const main = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).main;
+    return fs.realpathSync(path.join(dir, main));
+  };
+
+  it("guards each project's transforms with its own policy", async () => {
+    const { plugin, root, a, b } = await pair();
+    const file = expoFile(root);
+    const hook = plugin.transform as unknown as
+      | { handler: Plugin["transform"] }
+      | Plugin["transform"];
+    const handler = typeof hook === "function" ? hook : hook.handler;
+    const transform = (config: unknown) =>
+      handler.call({ environment: { getTopLevelConfig: () => config } }, "", file);
+    expect(() => transform(a.viteConfig)).toThrow(
+      expect.objectContaining({ code: "MODULE_OWNER_CONFLICT" }),
+    );
+    expect(() => transform(b.viteConfig)).not.toThrow();
+  });
+
+  it("gives the coverage provider each project's own policy", async () => {
+    const { root, a, b } = await pair();
+    const file = expoFile(root);
+    const toolchain = { needsTransform: () => false, transformRN: () => "" };
+    expect(nodeSource(file, { vite: { config: a.viteConfig } }, toolchain)).not.toBeNull();
+    expect(nodeSource(file, { vite: { config: b.viteConfig } }, toolchain)).toBeNull();
+  });
+
+  it("names a project whose config carries no ownership, rather than using another's", async () => {
+    const { plugin } = await pair();
+    expect(() => plugin.api.nativeOwnership({ root: "/elsewhere" })).toThrow(
+      expect.objectContaining({ code: "CONTEXT_INVALID" }),
+    );
   });
 });
 
@@ -465,12 +629,25 @@ describe("the test files' import scan", () => {
     expect(parse.mock.calls.map(([, options]) => options)).toHaveLength(1);
   });
 
-  it("follows relative imports only inside the project", () => {
+  it("follows relative imports anywhere in the workspace, and never into node_modules", () => {
     const at = dir();
-    fs.mkdirSync(path.join(at, "lib"));
-    fs.writeFileSync(path.join(at, "outside.ts"), 'import "expo";\n');
-    fs.writeFileSync(path.join(at, "lib", "a.test.ts"), 'import "../outside";\nimport "vitest";\n');
-    const scan = testFileImports([path.join(at, "lib", "a.test.ts")], parser, path.join(at, "lib"));
-    expect(scan.names).toEqual(new Set(["vitest"]));
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(at, rel)), { recursive: true });
+      fs.writeFileSync(path.join(at, rel), text);
+    };
+    write("repo/package.json", '{ "private": true, "workspaces": ["packages/*"] }\n');
+    write("repo/packages/lib/package.json", '{ "name": "lib" }\n');
+    // A monorepo's shared helper, above the package under test.
+    write("repo/test-utils/index.ts", 'import "expo";\n');
+    write("repo/node_modules/inside/index.js", 'require("installed-only");\n');
+    write("outside.ts", 'import "not-the-workspace";\n');
+    write(
+      "repo/packages/lib/a.test.ts",
+      'import "../../test-utils";\nimport "../../node_modules/inside";\nimport "../../../outside";\n',
+    );
+    const lib = path.join(at, "repo/packages/lib");
+    expect(workspaceRootOf(lib)).toBe(path.join(at, "repo"));
+    const scan = testFileImports([path.join(lib, "a.test.ts")], parser, workspaceRootOf(lib));
+    expect(scan.names).toEqual(new Set(["expo"]));
   });
 });
