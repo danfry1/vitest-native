@@ -102,7 +102,7 @@ const RUNTIME_EXTENSIONS = [
   ".ios.tsx",
   ".tsx",
 ];
-const MAX_RUNTIME_FILES = 5000;
+export const MAX_RUNTIME_FILES = 5000;
 const LOGICAL_ASSIGNMENT = new Set(["??=", "||=", "&&="]);
 // A bare package specifier (not a path, a URL, a builtin or a template's `${…}`).
 const PACKAGE_SPECIFIER = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/|$)/;
@@ -595,15 +595,24 @@ function loadsAnywhere(node: unknown, found: string[]): void {
  * The packages a run's test and setup files load, by name (#998): every import in the
  * files themselves (moduleImports' `anywhere`), and what the project files they import
  * through relative paths always load (staticImports' rule). Type-only imports and
- * `vi.mock("…")` load nothing. A peer only these load is detected as a devDependency is,
+ * `vi.mock("…")` load nothing. At most `limit` files are read; `truncated` says the limit
+ * cut the scan short. A peer only these load is detected as a devDependency is,
  * so it is the plugin's, read in configureVitest, where Vitest has resolved the files.
  */
-export function testFileImports(files: readonly string[], parse: Parse | null): Set<string> {
+export function testFileImports(
+  files: readonly string[],
+  parse: Parse | null,
+  limit = MAX_RUNTIME_FILES,
+): StaticImports {
   const names = new Set<string>();
-  if (!parse) return names;
-  const pending: [string, boolean][] = files.map((file) => [file, true]);
+  if (!parse) return { names, truncated: false };
+  // Popped from the end: the test and setup files first, in order, then what they import.
+  const pending: [string, boolean][] = files
+    .map((file): [string, boolean] => [file, true])
+    .reverse();
   const seen = new Set<string>();
   while (pending.length > 0) {
+    if (seen.size >= limit) return { names, truncated: true };
     const [file, entry] = pending.pop() as [string, boolean];
     if (seen.has(file) || file.endsWith(".json")) continue;
     seen.add(file);
@@ -617,7 +626,7 @@ export function testFileImports(files: readonly string[], parse: Parse | null): 
       }
     }
   }
-  return names;
+  return { names, truncated: false };
 }
 
 /** Manifest fields that make a package part of the React Native ecosystem. */

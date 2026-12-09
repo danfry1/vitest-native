@@ -62,7 +62,12 @@ import { installedManifest } from "./installed-manifest.js";
 import type { ProjectBabel } from "./project-babel.js";
 import type { LoadChain } from "./project-jsx.js";
 import { detectEngine } from "./native/detect.js";
-import { aliasReachedPaths, detectEcosystemPackages, testFileImports } from "./native/ecosystem.js";
+import {
+  aliasReachedPaths,
+  detectEcosystemPackages,
+  MAX_RUNTIME_FILES,
+  testFileImports,
+} from "./native/ecosystem.js";
 import { babelParser } from "./native/plain-javascript.js";
 import {
   containsPath,
@@ -2285,7 +2290,11 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // directoryKey. Only for a project that has such a peer: no other reads a test file.
   const pendingTestPeers = new Map<
     string,
-    { peers: string[]; derive: (testImports: ReadonlySet<string>) => DerivedOwnership }
+    {
+      peers: string[];
+      derive: (testImports: ReadonlySet<string>) => DerivedOwnership;
+      truncated: (found: ReadonlySet<string>) => void;
+    }
   >();
   // Projects whose registry config() left compiling in the background: only their
   // Vitest settles background builds when it closes.
@@ -3058,6 +3067,18 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           pendingTestPeers.set(directoryKey(resolvedRoot), {
             peers: derived.unloadedPeers,
             derive: deriveOwnership,
+            truncated: (found) => {
+              const unread = derived.unloadedPeers.filter((peer) => !found.has(peer));
+              if (unread.length > 0) {
+                say(
+                  `[vitest-native] the imports of this run's test and setup files were read ` +
+                    `from their first ${MAX_RUNTIME_FILES} files only. ${unread.join(", ")}, ` +
+                    `which only they could load, ${unread.length === 1 ? "is" : "are"} not ` +
+                    `compiled for Node if a file past that imports ${unread.length === 1 ? "it" : "them"}; ` +
+                    `listing ${unread.length === 1 ? "it" : "them"} in devDependencies makes that explicit.`,
+                );
+              }
+            },
           });
         } else {
           pendingTestPeers.delete(directoryKey(resolvedRoot));
@@ -3947,7 +3968,11 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
    * Vitest stops reading that array.
    */
   async function ownershipFromTestFiles(
-    pending: { peers: string[]; derive: (testImports: ReadonlySet<string>) => DerivedOwnership },
+    pending: {
+      peers: string[];
+      derive: (testImports: ReadonlySet<string>) => DerivedOwnership;
+      truncated: (found: ReadonlySet<string>) => void;
+    },
     project: {
       config: {
         setupFiles?: unknown;
@@ -3977,7 +4002,9 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     ).filter(
       (file): file is string => typeof file === "string" && !containsPath(ownPackageDir, file),
     );
-    const imports = testFileImports([...testFiles, ...setupFiles], babelParser(root));
+    const scan = testFileImports([...testFiles, ...setupFiles], babelParser(root));
+    if (scan.truncated) pending.truncated(scan.names);
+    const imports = scan.names;
     if (!pending.peers.some((peer) => imports.has(peer))) return {};
     const previous = nativeOwnership;
     const derived = pending.derive(imports);

@@ -13,6 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CONTEXT_ENV, projectContext } from "../src/context.mjs";
+import { testFileImports } from "../src/native/ecosystem.js";
+import { babelParser } from "../src/native/plain-javascript.js";
 import { reactNative } from "../src/plugin.js";
 import { runPluginConfig } from "./plugin-config.js";
 
@@ -230,5 +232,26 @@ describe("a peer that only a library's tests import (#998)", () => {
     } finally {
       read.mockRestore();
     }
+  });
+});
+
+describe("the test files' import scan", () => {
+  const files = (count: number) => {
+    const dir = fs.mkdtempSync(path.join(work, "scan-"));
+    return Array.from({ length: count }, (_, i) => {
+      const file = path.join(dir, `t${i}.test.ts`);
+      fs.writeFileSync(file, `import "peer-${i}";\n`);
+      return file;
+    });
+  };
+
+  it("reads every file under its limit", () => {
+    const scan = testFileImports(files(3), babelParser(process.cwd()), 3);
+    expect(scan).toEqual({ names: new Set(["peer-0", "peer-1", "peer-2"]), truncated: false });
+  });
+
+  it("stops at its limit, test files first, and says so", () => {
+    const scan = testFileImports(files(3), babelParser(process.cwd()), 2);
+    expect(scan).toEqual({ names: new Set(["peer-0", "peer-1"]), truncated: true });
   });
 });
