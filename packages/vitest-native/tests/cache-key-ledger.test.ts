@@ -384,6 +384,44 @@ describe("transform cache directory ledger", () => {
     expect(entries(root)).toHaveLength(2);
   });
 
+  // The fingerprint of the code that writes the interop keys it too, so an edit to that
+  // code needs no bump for warm caches to miss.
+  it("keys the interop's fingerprint on ESM-goal entries", async () => {
+    const root = transformRoot();
+    const file = goalPackage(root, "module");
+    transformRN(file, undefined, root);
+    expect(entries(root)).toHaveLength(1);
+    vi.resetModules();
+    vi.doMock("../src/native/esm-interop.mjs", async (importOriginal) => ({
+      ...(await importOriginal<Record<string, unknown>>()),
+      ESM_INTEROP_FINGERPRINT: "ledger-fingerprint",
+    }));
+    const edited = await import("../src/native/transform.mjs");
+    edited.transformRN(file, undefined, root);
+    expect(entries(root)).toHaveLength(2);
+  });
+
+  // A library's ES modules are stored compiled in the library registry, so the interop
+  // keys that layer as it keys the transform cache.
+  it("keys the library registry on the interop's revision and fingerprint", async () => {
+    const args = ["base", ["lib-a"], ["/r/node_modules/lib-a/index.js"]];
+    const { libraryRegistryKey } = await import("../src/native/registry.mjs");
+    const key = libraryRegistryKey(...args);
+    for (const mocked of [
+      { ESM_INTEROP_FINGERPRINT: "ledger-fingerprint" },
+      { ESM_INTEROP_RUNTIME: "vitest-native.esmInterop.ledger" },
+    ]) {
+      vi.resetModules();
+      vi.doMock("../src/native/esm-interop.mjs", async (importOriginal) => ({
+        ...(await importOriginal<Record<string, unknown>>()),
+        ...mocked,
+      }));
+      const edited = await import("../src/native/registry.mjs");
+      expect(edited.libraryRegistryKey(...args), JSON.stringify(mocked)).not.toBe(key);
+      vi.doUnmock("../src/native/esm-interop.mjs");
+    }
+  });
+
   it("keys the import.meta lowering's revision on entries that hold import.meta, and only those", async () => {
     const root = transformRoot();
     const dir = path.join(root, "node_modules", "meta-lib");
@@ -617,7 +655,7 @@ describe("transform output guard", () => {
  */
 const INTEROP_FINGERPRINTS: Record<string, string> = {
   "vitest-native.esmInterop.2": "7dfaf9e53b94b8cc",
-  "vitest-native.esmInterop.3": "9d0714f239c61567",
+  "vitest-native.esmInterop.3": "4ace0132593cb40e",
 };
 
 describe("ES-module interop guard", () => {

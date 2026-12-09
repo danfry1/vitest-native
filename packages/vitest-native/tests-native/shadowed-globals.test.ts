@@ -58,6 +58,16 @@ describe("a module that binds a global's name", () => {
     expect(loaded!.seenByEval).toBe("local");
   });
 
+  // An installed ES-module package, which Node compiles with the engine's import interop.
+  it("requires an installed ES module that declares class Symbol", () => {
+    const loaded = load("vn-shadow-esm") as Record<string, unknown>;
+    const Local = loaded.default as { name: string; kind: string };
+    expect(Local.name).toBe("Symbol");
+    expect(Local.kind).toBe("local");
+    expect(loaded.seenByEval).toBe("local");
+    expect(loaded.imported).toEqual({ defaultImport: "function", namespaceImport: "function" });
+  });
+
   it("loads through Vite with its own Symbol and globalThis together", () => {
     expect(new BothViaVite().kind).toBe("local Symbol");
     expect(bothViaVite.own).toBe("local globalThis");

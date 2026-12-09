@@ -353,12 +353,13 @@ describe("ESM-goal default imports", () => {
     const cacheDir = transformCacheDir(projectRoot);
     fs.mkdirSync(cacheDir, { recursive: true });
     // Keyed as before this interop, as its first revisions, and as this revision before
-    // the runtime's path keyed it.
+    // the runtime's path, then the interop's fingerprint, keyed it.
     const stale = [
       key(""),
       key("\0esm-goal-interop-2"),
       key("\0esm-goal\0vitest-native.esmInterop.2"),
       key(`\0esm-goal\0${ESM_INTEROP_RUNTIME}`),
+      key(`\0esm-goal\0${ESM_INTEROP_RUNTIME}\0${ESM_INTEROP_RUNTIME_FILE}`),
     ].map((k) => path.join(cacheDir, `${k}.js`));
     for (const entry of stale) fs.writeFileSync(entry, "exports.stale = true;\n");
     try {

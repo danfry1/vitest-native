@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // The interop a compiled ES module's default and namespace imports get. Its own module
@@ -105,6 +107,19 @@ export { ESM_EXPORTS_MARK, ESM_INTEROP_RUNTIME } from "./esm-interop-runtime.mjs
 export const ESM_INTEROP_RUNTIME_FILE = fileURLToPath(
   new URL("./esm-interop-runtime.mjs", import.meta.url),
 );
+
+/**
+ * What the interop writes into compiled output: a hash of this file, which generates it,
+ * and the runtime's path, which it names. The transform cache and the library registry
+ * key on it, so an edit here reaches warm caches without anyone bumping a token.
+ */
+export const ESM_INTEROP_FINGERPRINT = crypto
+  .createHash("sha1")
+  .update(fs.readFileSync(fileURLToPath(import.meta.url)))
+  .update("\0")
+  .update(ESM_INTEROP_RUNTIME_FILE)
+  .digest("hex")
+  .slice(0, 16);
 
 const ESM_INTEROP_HELPERS = ({ def, wild, runtime }) => `
 function ${def}(e) {

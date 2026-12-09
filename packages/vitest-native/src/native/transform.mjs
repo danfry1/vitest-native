@@ -30,7 +30,7 @@ import {
   IMPORT_META_LOWERING,
   mentionsImportMeta,
 } from "./babel-toolchain.mjs";
-import { ESM_EXPORTS_MARK, ESM_INTEROP_RUNTIME, ESM_INTEROP_RUNTIME_FILE } from "./esm-interop.mjs";
+import { ESM_EXPORTS_MARK, ESM_INTEROP_FINGERPRINT, ESM_INTEROP_RUNTIME } from "./esm-interop.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { resolveTransformPreset } from "./babel-preset.mjs";
 import { projectContext } from "../context.mjs";
@@ -1037,9 +1037,10 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
   // are byte-for-byte unchanged and stay warm. Output does not depend on any OTHER
   // package — the interop is decided at run time — so nothing else needs keying. The
   // token names the helpers' revision, so output from an earlier revision is not reused.
-  // The output requires the runtime by absolute path, so that path keys it too: output
-  // compiled against one install of vitest-native is not served after another.
-  if (esm) hash.update(`\0esm-goal\0${ESM_INTEROP_RUNTIME}\0${ESM_INTEROP_RUNTIME_FILE}`);
+  // The fingerprint covers the code that writes the interop and the runtime path the
+  // output requires: an edit to either, or another install of vitest-native, is not
+  // served output written before it.
+  if (esm) hash.update(`\0esm-goal\0${ESM_INTEROP_RUNTIME}\0${ESM_INTEROP_FINGERPRINT}`);
   // Source outside node_modules carries an inline source map (see SOURCE_MAP_TOKEN), so its
   // entries are keyed apart from the map-less output an earlier version cached for it.
   // React Native's sources and every other package keep their keys and stay warm.

@@ -12,6 +12,7 @@ import Module from "node:module";
 import { nodeDispatch } from "../node-dispatch.mjs";
 import { RUNTIME_RESIDENT_PATH, isFreshRuntime, isRuntimeResidentFile } from "./ownership.mjs";
 import { VitestNativeError } from "../errors.mjs";
+import { ESM_INTEROP_RUNTIME_FILE } from "./esm-interop.mjs";
 
 // Capture before the worker installs registry/preset _load interceptors.
 const CLEANUP_ID = "\0vitest-native:cjs-cache-drain";
@@ -144,6 +145,11 @@ export function trackCjsResolutions() {
 // Native addons cannot be unloaded — dropping one and requiring it again
 // re-initialises native state in the same process, which crashes some addons.
 const UNRESETTABLE = /\.node$/;
+// The interop runtime every compiled ES module requires (esm-interop.mjs): part of the
+// engine, resident for the worker's life. Node's require of it is an ES module, held in
+// the ESM registry as well as here, so dropping this entry would load it again beside
+// the first: a twin, as for the modules below.
+const KEPT = new Set([ESM_INTEROP_RUNTIME_FILE]);
 
 /**
  * Modules that must NOT be dropped, because dropping them creates a second copy
@@ -198,7 +204,8 @@ export function captureModuleBaseline(earlyResolutions) {
   return function resetModules() {
     const dropped = new Set();
     for (const id of Object.keys(Module._cache)) {
-      if (baseline.has(id) || UNRESETTABLE.test(id) || isRuntimeResidentFile(id)) continue;
+      if (baseline.has(id) || KEPT.has(id) || UNRESETTABLE.test(id) || isRuntimeResidentFile(id))
+        continue;
       dropped.add(Module._cache[id]);
       delete Module._cache[id];
     }

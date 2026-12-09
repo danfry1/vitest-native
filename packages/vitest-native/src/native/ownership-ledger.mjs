@@ -31,15 +31,16 @@ export const OWNERSHIP_CHANNEL = "ownership";
  */
 export const OWNERSHIP_ACCESS = `globalThis[Symbol.for("vitest-native.node-dispatch")]?.channel(${JSON.stringify(OWNERSHIP_CHANNEL)})`;
 /**
- * The module the marker imports its call from. The marker is appended to each module
- * Vite runs, in that module's scope, where the module may bind any global's name
- * (react-native-svg's `class Symbol`, a `var globalThis`): it reads no global by name,
- * only its import, which the module cannot shadow, under a reserved local name. The
- * marker module runs in its own scope, where the globals are real. An import is hoisted
- * wherever it stands, so appending it moves no line.
+ * The module the marker imports its call from (ownership-marker.mjs), by absolute path in
+ * Vite's spelling: a real file, resolved once a run like any other. The marker is appended
+ * to a module in that module's scope, where the module may bind a global's name: this
+ * form reads no global by name, only its import, under a reserved local name. An import
+ * is hoisted wherever it stands, so appending it moves no line.
  */
-export const OWNERSHIP_MARKER_ID = "virtual:vitest-native/ownership-marker";
-export const OWNERSHIP_MARKER_SOURCE = `export const vite = (key, file) => ${OWNERSHIP_ACCESS}.vite?.(key, file);\n`;
+export const OWNERSHIP_MARKER_FILE = fileURLToPath(
+  new URL("./ownership-marker.mjs", import.meta.url),
+);
+const OWNERSHIP_MARKER_SPECIFIER = OWNERSHIP_MARKER_FILE.replace(/\\/g, "/");
 const OWNERSHIP_MARKER_LOCAL = "__vitestNativeOwnershipVite";
 export const OWNERSHIP_META_KEY = "vitestNativeOwnership";
 
@@ -124,13 +125,33 @@ export function fileKey(file) {
   return nodeKey(path.join(realDir(path.dirname(file)), path.basename(file)));
 }
 
-export function viteMarkerFor(id) {
+/**
+ * Whether `code` may bind a name the plain marker reads (`globalThis`, `Symbol`). A module
+ * is strict, so a binding of either is written in its own text: the name followed by
+ * anything but a member access, or spelled with a Unicode escape. It may over-match,
+ * which only costs the module the imported marker; it never misses a binding.
+ */
+const MAY_BIND_MARKER_NAMES = /\b(?:globalThis|Symbol)\b(?!\s*[.[])|\\u/;
+
+/**
+ * The marker for a module Vite runs, or null for a module it does not mark. Given the
+ * module's `code`, a module that cannot bind the names the plain marker reads gets it, as
+ * every module did before; one that may gets the imported marker, which reads nothing in
+ * the module's scope but its import. An import costs each evaluation an awaited step, so
+ * only the modules that need it pay for it.
+ */
+export function viteMarkerFor(id, code) {
   if (typeof id !== "string" || id.includes("\0") || NOT_THE_MODULE.test(id)) return null;
   const file = id.replace(/[?#].*$/, "");
   if (!path.isAbsolute(file) || !/\.(?:[cm]?[jt]sx?|json)$/.test(file)) return null;
+  // The marker module itself, which Vite runs when vitest-native is not in node_modules.
+  if (file.replace(/\\/g, "/") === OWNERSHIP_MARKER_SPECIFIER) return null;
   const key = fileKey(file);
+  if (typeof code === "string" && !MAY_BIND_MARKER_NAMES.test(code)) {
+    return `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(key)}, ${JSON.stringify(file)});`;
+  }
   return (
-    `import { vite as ${OWNERSHIP_MARKER_LOCAL} } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};\n` +
+    `import { vite as ${OWNERSHIP_MARKER_LOCAL} } from ${JSON.stringify(OWNERSHIP_MARKER_SPECIFIER)};` +
     `${OWNERSHIP_MARKER_LOCAL}(${JSON.stringify(key)}, ${JSON.stringify(file)});`
   );
 }

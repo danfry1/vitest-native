@@ -12,8 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ENGINE_RUNTIME_DIR,
   OWNERSHIP_ACCESS,
-  OWNERSHIP_MARKER_ID,
-  OWNERSHIP_MARKER_SOURCE,
+  OWNERSHIP_MARKER_FILE,
   createOwnershipLedger,
   ledgerKey,
   nodeKey,
@@ -313,13 +312,20 @@ describe("the Vite marker", () => {
     // Vite's ids are already real paths; the marker keys them as Node keys its files.
     const id = "/Repo/src/A.ts";
     const marker = viteMarkerFor(id);
-    // An import of the marker module and a call: no global read by name in the module's
-    // scope, which may bind one.
+    // Without the module's code: an import of the marker module and a call, which read
+    // no global by name in the module's scope.
     expect(marker).toBe(
-      `import { vite as __vitestNativeOwnershipVite } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};\n` +
+      `import { vite as __vitestNativeOwnershipVite } from ${JSON.stringify(OWNERSHIP_MARKER_FILE.replace(/\\/g, "/"))};` +
         `__vitestNativeOwnershipVite(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`,
     );
-    expect(OWNERSHIP_MARKER_SOURCE).toContain(`${OWNERSHIP_ACCESS}.vite?.(key, file)`);
+    // The marker module's body is the ledger's access, and it imports nothing.
+    const markerSource = fs.readFileSync(OWNERSHIP_MARKER_FILE, "utf8");
+    expect(markerSource.replace(/\s+/g, "")).toContain(
+      `exportconstvite=(key,file)=>${OWNERSHIP_ACCESS.replace(/\s+/g, "")}.vite?.(key,file);`,
+    );
+    expect(markerSource).not.toMatch(/^\s*import\b/m);
+    // Not written into the marker module itself.
+    expect(viteMarkerFor(OWNERSHIP_MARKER_FILE)).toBeNull();
     // The same file's code under a query is recorded under the file.
     expect(viteMarkerFor(`${id}?x=1`)).toBe(marker);
     expect(viteMarkerFor("/repo/src/data.json")).not.toBeNull();
@@ -329,6 +335,34 @@ describe("the Vite marker", () => {
     expect(viteMarkerFor("\0virtual:x.ts")).toBeNull();
     expect(viteMarkerFor("src/a.ts")).toBeNull();
     expect(viteMarkerFor("/repo/src/a.css")).toBeNull();
+  });
+
+  it("imports the marker only into a module that may bind Symbol or globalThis", () => {
+    const id = "/Repo/src/A.ts";
+    const plain = `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`;
+    // Reads of the globals' members leave the plain marker, as before.
+    for (const code of [
+      "export const a = 1;",
+      "export const k = Symbol.for('k'); export const g = globalThis.x;",
+      "export const i = Symbol [ 'iterator' ]; export const h = globalThis['y'];",
+    ]) {
+      expect(viteMarkerFor(id, code), code).toBe(plain);
+    }
+    // Every way a module can bind either name takes the import.
+    for (const code of [
+      "export default class Symbol {}",
+      "export default function Symbol() {}",
+      "var globalThis = {};",
+      "const { globalThis } = o;",
+      "import { Symbol } from 'x';",
+      "import { s as Symbol } from 'x';",
+      "let a, Symbol;",
+      "var \\u0053ymbol = 1;",
+    ]) {
+      expect(viteMarkerFor(id, code), code).toMatch(
+        /^import \{ vite as __vitestNativeOwnershipVite \}/,
+      );
+    }
   });
 
   it("folds case only where the file system ignores it", () => {
@@ -646,9 +680,7 @@ describe("the plugin's side of the guard", () => {
       const result = withOwnershipMarker(code, file)!;
       // Every original byte where it was; the marker after a newline, so a trailing
       // line comment cannot swallow it.
-      expect(
-        result.code.startsWith(`${code}\n;\nimport { vite as __vitestNativeOwnershipVite }`),
-      ).toBe(true);
+      expect(result.code.startsWith(`${code}\n;${OWNERSHIP_ACCESS}.vite?.(`)).toBe(true);
       expect(result.map).toBeNull();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
