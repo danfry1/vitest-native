@@ -1,6 +1,6 @@
 // The corpus workflow's own logic (corpus.yml). Everything here reads the app's output
 // as data: nothing it reads is executed, and every name the app chose is escaped before
-// it reaches the step summary.
+// it reaches the runner log or the step summary.
 //
 //   node corpus.mjs inputs                       CANDIDATE and BASELINE, checked and resolved
 //   node corpus.mjs copy-out <dest> <app.json> <report.json>   the results volume, from a tar on stdin
@@ -111,16 +111,28 @@ export function relativeName(name, root) {
 const TYPES = { 1: "hard link", 2: "symlink", 3: "character device", 4: "block device", 6: "fifo" };
 
 /**
+ * A member's name for the runner log: one line of printable ASCII in double quotes, so
+ * no newline in it can start a workflow command (`::error`, `::add-mask::`) on a line.
+ */
+export const quoteName = (name) =>
+  JSON.stringify(name).replace(
+    /[^\x20-\x7e]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+
+/**
  * The regular files in a tar of `root` (as `docker cp <ctr>:/<root> -` writes it), read
  * as data and never extracted. Links, devices, other member types and names that are not
  * plain relative names are rejected. Reading stops at a malformed header, at more than
- * `limits.files` files, or at more than `limits.bytes` bytes of file data.
+ * `limits.files` files, or at more than `limits.bytes` bytes of file data. `stop` is this
+ * reader's own text; the member it stopped at, when there is one, is `stopAt`.
  */
 export function readTar(buffer, limits, root = "out") {
   const accepted = [];
   const rejected = [];
   const seen = new Set();
   let stop = null;
+  let stopAt = null;
   let total = 0;
   let pax = {};
   let longName = null;
@@ -137,17 +149,20 @@ export function readTar(buffer, limits, root = "out") {
     const name =
       longName ?? pax.path ?? (prefix ? `${prefix}/` : "") + cstring(header.subarray(0, 100));
     if (size === null || !Number.isSafeInteger(size) || size < 0) {
-      stop = `a size this reader does not accept (${name})`;
+      stop = "a size this reader does not accept";
+      stopAt = name;
       break;
     }
     if ((type === "0" || type === "7") && total + size > limits.bytes) {
-      stop = `more than ${limits.bytes} bytes of files (at ${name}, ${size} bytes)`;
+      stop = `more than ${limits.bytes} bytes of files (a member of ${size} bytes)`;
+      stopAt = name;
       break;
     }
     const start = at + 512;
     at = start + Math.ceil(size / 512) * 512;
     if (start + size > buffer.length) {
-      stop = `a truncated stream (at ${name})`;
+      stop = "a truncated stream";
+      stopAt = name;
       break;
     }
     const data = buffer.subarray(start, start + size);
@@ -168,7 +183,7 @@ export function readTar(buffer, limits, root = "out") {
       continue;
     }
     if (type !== "0" && type !== "7") {
-      rejected.push({ name, reason: TYPES[type] ?? `member type ${JSON.stringify(type)}` });
+      rejected.push({ name, reason: TYPES[type] ?? `member type ${header[156]}` });
       continue;
     }
     if (rel === null || rel === "") {
@@ -187,7 +202,7 @@ export function readTar(buffer, limits, root = "out") {
     total += size;
     accepted.push({ name: rel, data });
   }
-  return { accepted, rejected, stop };
+  return { accepted, rejected, stop, stopAt };
 }
 
 /** Reads stdin up to `cap` bytes; past it, stops reading and reports the overflow. */
@@ -219,11 +234,13 @@ async function copyOut(dest, appJson, reportPath) {
     accepted: result.accepted.map(({ name, data }) => ({ name, bytes: data.length })),
     rejected: result.rejected,
     stop: result.stop,
+    stopAt: result.stopAt,
   };
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 1)}\n`);
   console.log(
     `copy-out: ${report.accepted.length} files accepted, ${report.rejected.length} rejected` +
-      (report.stop ? `; stopped at ${report.stop}` : ""),
+      (report.stop ? `; stopped at ${report.stop}` : "") +
+      (report.stopAt === null ? "" : ` at ${quoteName(report.stopAt)}`),
   );
   return report.rejected.length || report.stop ? 1 : 0;
 }
@@ -360,8 +377,9 @@ function judge(reportDir, appDir, builds, mode, fault) {
   const copy = readJson(path.join(reportDir, "copy-out.json"));
   if (!copy) infra.push("the results were not copied out");
   else {
-    for (const r of copy.rejected) infra.push(`copy-out rejected ${r.name}: ${r.reason}`);
-    if (copy.stop) infra.push(`copy-out stopped at ${copy.stop}`);
+    // Member names are the app's, so they are kept apart for the summary's <code>.
+    for (const r of copy.rejected) infra.push({ text: `copy-out rejected (${r.reason})`, name: r.name });
+    if (copy.stop) infra.push({ text: `copy-out stopped at ${copy.stop}`, name: copy.stopAt ?? null });
   }
   const verdict = { app: app.name, mode, fault, infra, builds: [], differences: [] };
   if (mode === "record") {
@@ -444,7 +462,13 @@ export function renderSummary(verdict, cacheEntries) {
       : `FAIL: the app job's cache save left ${escapeText(cacheEntries)} entry or entries.`,
     "",
   );
-  for (const problem of verdict.infra ?? []) lines.push(`- infra: ${escapeText(problem)}`);
+  for (const problem of verdict.infra ?? [])
+    lines.push(
+      typeof problem === "string"
+        ? `- infra: ${escapeText(problem)}`
+        : `- infra: ${escapeText(problem?.text)}` +
+            (problem?.name == null ? "" : ` ${code(problem.name)}`),
+    );
   if (verdict.infra?.length) lines.push("");
   for (const build of verdict.builds ?? []) {
     lines.push(`### ${code(build.name)}: ${escapeText(build.class)}`, "");

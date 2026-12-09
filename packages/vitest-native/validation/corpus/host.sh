@@ -82,7 +82,9 @@ run_in() {
   token="corpus-$(od -An -N8 -tx8 /dev/urandom | tr -d ' ')"
   echo "::stop-commands::$token"
   timeout -k 30 "$left" "${args[@]}" "$IMAGE" bash /pkg/validation/corpus/container.sh "$@" 2>&1 || rc=$?
-  echo "::$token::"
+  # On a line of its own, even when the container's last output has no newline.
+  printf '\n::%s::\n' "$token"
+  if [ "$rc" = 124 ]; then infra "container.sh $1 timed out after ${left}s, 2 minutes before its step's timeout"; fi
   return "$rc"
 }
 

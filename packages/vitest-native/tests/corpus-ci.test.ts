@@ -194,6 +194,9 @@ describe("host.sh", () => {
     expect(hostScript).toMatch(
       /^ {2}timeout -k 30 "\$left" "\$\{args\[@\]\}" .* "\$@" 2>&1 \|\| rc=\$\?$/m,
     );
+    // The closing marker starts its own line, and a deadline stop is named as one.
+    expect(hostScript).toMatch(/^ {2}printf '\\n::%s::\\n' "\$token"$/m);
+    expect(hostScript).toMatch(/^ {2}if \[ "\$rc" = 124 \]; then infra ".* timed out /m);
     expect(hostScript).toMatch(/^DEADLINE=.*\$\{STEP_MINUTES:-0\} \* 60 - 120 \)\)$/m);
     expect(hostScript).toMatch(/run_in net -- probe 2>&1 \| tee/);
     // Every step whose command starts a container says its own timeout to host.sh.
@@ -465,7 +468,7 @@ describe("copy-out", () => {
         { input, encoding: "utf8" },
       );
       const report = JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8"));
-      return { status: result.status, dest, report };
+      return { status: result.status, dest, report, output: result.stdout + result.stderr };
     };
 
     it("writes the accepted files only, and fails on a planted symlink", () => {
@@ -488,6 +491,28 @@ describe("copy-out", () => {
       expect(report.accepted).toEqual([]);
     });
 
+    it("prints no member name that could start a workflow command on the runner", () => {
+      // The runner reads a workflow command at the start of any line it splits off.
+      const lineSeparator = String.fromCharCode(0x2028);
+      const forged = `\n::error title=vitest-native::forged\r::add-mask::FAIL${lineSeparator}::warning::x`;
+      const { status, report, output } = run(
+        tar([
+          { name: `out/link${forged}`, type: "2", linkname: "/etc/passwd" },
+          { name: `out/x${forged}`, data: Buffer.alloc(5000) },
+        ]),
+      );
+      expect(status).toBe(1);
+      expect(report.rejected.map((r: { name: string }) => r.name)).toEqual([`out/link${forged}`]);
+      expect(report.stopAt).toBe(`out/x${forged}`);
+      expect(output).toContain(
+        String.raw`1 rejected; stopped at more than 1000 bytes of files (a member of 5000 bytes) at "out/x\n::error`,
+      );
+      const lines = output.split(new RegExp(`\r\n|[\n\r${lineSeparator}]`));
+      expect(lines.length).toBeGreaterThan(1);
+      for (const line of lines) expect(line).not.toMatch(/^\s*::/);
+      expect(output).not.toMatch(/[^\n\x20-\x7e]/);
+    });
+
     it("passes a clean output", () => {
       const { status, report } = run(tar([{ name: "out/candidate.json", data: "{}" }]));
       expect(status).toBe(0);
@@ -495,6 +520,7 @@ describe("copy-out", () => {
         accepted: [{ name: "candidate.json", bytes: 2 }],
         rejected: [],
         stop: null,
+        stopAt: null,
       });
     });
   });
@@ -690,7 +716,12 @@ describe("summary", () => {
         mode: "compare",
         fault: "none",
         class: "verdict-fail",
-        infra: ["copy-out rejected out/https://evil.example/www.evil.example: symlink"],
+        infra: [
+          {
+            text: "copy-out rejected (symlink)",
+            name: "out/https://evil.example/www.evil.example",
+          },
+        ],
         builds: [
           {
             name: "candidate",
@@ -713,8 +744,41 @@ describe("summary", () => {
     for (const raw of ["@everyone", "<script", "#42", "[link]", "(http", "://", "www."])
       expect(markdown).not.toContain(raw);
     expect(markdown).not.toMatch(/https?:|www\./i);
-    expect(markdown).toContain("- infra: copy-out rejected out&#47;https&#58;");
+    expect(markdown).toContain(
+      "- infra: copy-out rejected &#40;symlink&#41; <code>out&#47;https&#58;",
+    );
     expect(markdown).toContain("<code>&#64;everyone &#60;script&#62;");
+  });
+
+  it("shows the copy-out's rejected and stop names only inside code", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "corpus-judge-"));
+    try {
+      fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify({ name: "bluesky" }));
+      const names = ["out/@everyone #42", "out/x\n::error::y www.evil.example"];
+      fs.writeFileSync(
+        path.join(dir, "copy-out.json"),
+        JSON.stringify({
+          accepted: [],
+          rejected: [{ name: names[0], reason: "symlink" }],
+          stop: "a truncated stream",
+          stopAt: names[1],
+        }),
+      );
+      const judgeArgs = ["judge", dir, dir, "", "record", "none"];
+      execFileSync(process.execPath, [path.join(corpus, "corpus.mjs"), ...judgeArgs]);
+      const verdict = JSON.parse(fs.readFileSync(path.join(dir, "verdict.json"), "utf8"));
+      expect(verdict.class).toBe("infra");
+      const infraLines = renderSummary(verdict, 0)
+        .split("\n")
+        .filter((line) => line.startsWith("- infra: copy-out"));
+      expect(infraLines).toEqual([
+        "- infra: copy-out rejected &#40;symlink&#41; <code>out&#47;&#64;everyone &#35;42</code>",
+        "- infra: copy-out stopped at a truncated stream " +
+          "<code>out&#47;x&#10;&#58;&#58;error&#58;&#58;y www&#46;evil&#46;example</code>",
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("never shows a class it does not know as a result", () => {
