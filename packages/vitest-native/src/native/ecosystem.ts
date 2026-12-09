@@ -769,7 +769,7 @@ export function detectEcosystemPackages(
   // A library tested in its own repository often lists the React Native packages it
   // builds on only as peers, which pnpm installs; left undetected, Vite evaluated its
   // import of `expo` while Node compiled Expo's runtime, so expo had two owners and its
-  // runtime ran twice, replacing the `URL` and other globals installed at setup (#977). A
+  // runtime ran mid-test instead of at setup, replacing `URL` and other globals (#977). A
   // peer the source never imports is not a candidate: Expo's runtime is installed only
   // for a project that loads expo (#432). They seed the walk too (projectDeclared).
   for (const { manifest, dir } of found) {
