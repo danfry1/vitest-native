@@ -103,6 +103,7 @@ const RUNTIME_EXTENSIONS = [
   ".tsx",
 ];
 const MAX_RUNTIME_FILES = 5000;
+const LOGICAL_ASSIGNMENT = new Set(["??=", "||=", "&&="]);
 // A bare package specifier (not a path, a URL, a builtin or a template's `${…}`).
 const PACKAGE_SPECIFIER = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/|$)/;
 const runtimeMemo = new Map<string, Set<string>>();
@@ -372,15 +373,17 @@ function staticImports(
     const found: string[] = [];
     // The `require("…")` calls an expression always evaluates when it runs (#881): the
     // call itself, and those in a call's or `new`'s callee and arguments, a member access,
-    // an assignment, a sequence, an object's property values and spreads, an array's
-    // elements, a unary or binary operand, a template literal's expressions and a TS cast.
-    // So `module.exports = require("…")`, `module.exports = { a: require("…") }` and
-    // compiled CommonJS's helpers (`__importDefault(require("…"))` from tsc,
+    // an assignment's target and value, a sequence, an object's property values, computed
+    // keys and spreads, an array's elements, a unary or binary operand, a template
+    // literal's expressions, a tagged template's tag and a TS cast. So
+    // `module.exports = require("…")`, `module.exports = { a: require("…") }` and compiled
+    // CommonJS's helpers (`__importDefault(require("…"))` from tsc,
     // `_interopRequireDefault(require("…"))` from Babel) count. A function called on the
     // spot (an IIFE, `fn()`, `fn.call(…)` or `fn.apply(…)`) runs too: its body's
     // statements are read as the file's are. Not followed, because what they hold may
-    // never run: a condition (`if`, `?:`, `&&`, `||`, `??`), an optional call, any other
-    // function or method (getters included), and an async or generator IIFE.
+    // never run: a condition (`if`, `?:`, `&&`, `||`, `??`, and `&&=`, `||=`, `??=`'s
+    // value), an optional call, any other function or method (getters included), and an
+    // async or generator IIFE.
     const requiresIn = (node: Record<string, any> | null | undefined): void => {
       switch (node?.type) {
         case "CallExpression":
@@ -405,7 +408,8 @@ function staticImports(
           return;
         case "AssignmentExpression":
           requiresIn(node.left);
-          requiresIn(node.right);
+          // `??=`, `||=` and `&&=` evaluate their value only on a condition.
+          if (!LOGICAL_ASSIGNMENT.has(node.operator)) requiresIn(node.right);
           return;
         case "BinaryExpression":
           requiresIn(node.left);
@@ -425,9 +429,10 @@ function staticImports(
           for (const element of node.elements) requiresIn(element);
           return;
         case "ObjectExpression":
+          // A method's computed key runs; its body (no `value`) does not.
           for (const property of node.properties) {
             if (property.type === "SpreadElement") requiresIn(property.argument);
-            else if (property.type === "ObjectProperty") {
+            else {
               if (property.computed) requiresIn(property.key);
               requiresIn(property.value);
             }
