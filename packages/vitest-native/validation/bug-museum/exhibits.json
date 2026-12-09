@@ -2081,6 +2081,28 @@
       }
     },
     {
+      "id": "own-workspace-undeclared-cjs",
+      "class": "ownership",
+      "title": "A workspace library a React Native sibling's compiled CommonJS requires without declaring it is loaded twice",
+      "source": "#881: the sibling's runtime entry is tsc CommonJS output, `__importStar(require(\"@m/lib\"))`",
+      "fixedBy": "#881's pull request",
+      "fixRef": "16409487",
+      "buggyRef": "c0dac8af",
+      "links": {
+        "@m/feature": "packages/feature",
+        "@m/lib": "packages/lib"
+      },
+      "bugSignature": "^shared-store\\.test\\.ts: AssertionError: one store: expected null to be 'written by the test'",
+      "status": {
+        "main": "FAIL (bug)",
+        "fix": "PASS",
+        "buggy": "FAIL (bug)",
+        "measuredOn": "c0dac8af83eb27d914d0d38bb515d241accb4a82",
+        "mainSignature": "shared-store.test.ts: AssertionError: one store: expected null to be 'written by the test' // Object.is equality",
+        "proof": "fix proven"
+      }
+    },
+    {
       "id": "res-workspace-member-closure",
       "class": "transform/resolution",
       "title": "A workspace library's dependencies are not compiled for the package that depends on it",
