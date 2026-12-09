@@ -126,12 +126,16 @@ export function fileKey(file) {
 }
 
 /**
- * Whether `code` may bind a name the plain marker reads (`globalThis`, `Symbol`). A module
- * is strict, so a binding of either is written in its own text: the name followed by
- * anything but a member access, or spelled with a Unicode escape. It may over-match,
- * which only costs the module the imported marker; it never misses a binding.
+ * Whether `code` may bind a name the plain marker reads (`globalThis`, `Symbol`). A text
+ * test, not a parse: the hook gets a string, and parsing every module would cost more than
+ * the marker saves. A module is strict, so a binding of either name is written in its
+ * text, as the name or with a Unicode escape. The test passes over only the name followed
+ * on the same line, after spaces or tabs, by `.` or `[`, which is always a member access:
+ * a declaration cannot be followed there, and a line break ends one before a `[` on the
+ * next line. Anything else matches, including comments and strings; a false match only
+ * costs the module the imported marker.
  */
-const MAY_BIND_MARKER_NAMES = /\b(?:globalThis|Symbol)\b(?!\s*[.[])|\\u/;
+const MAY_BIND_MARKER_NAMES = /\b(?:globalThis|Symbol)\b(?![ \t]*[.[])|\\u/;
 
 /**
  * The marker for a module Vite runs, or null for a module it does not mark. Given the

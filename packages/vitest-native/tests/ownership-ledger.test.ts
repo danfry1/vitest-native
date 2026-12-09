@@ -358,6 +358,9 @@ describe("the Vite marker", () => {
       "import { s as Symbol } from 'x';",
       "let a, Symbol;",
       "var \\u0053ymbol = 1;",
+      // A declaration ended by a line break: the next line's `[` starts no member access.
+      "let Symbol\n[0].forEach(f);",
+      "var globalThis\r\n[0];",
     ]) {
       expect(viteMarkerFor(id, code), code).toMatch(
         /^import \{ vite as __vitestNativeOwnershipVite \}/,
