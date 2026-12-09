@@ -27,13 +27,20 @@ import { docsUrl } from "../docs-url.mjs";
 export const OWNERSHIP_CHANNEL = "ownership";
 /**
  * How code Vite runs reaches the ledger: through the dispatcher, whose one per-worker
- * global it shares, rather than a global of its own. It is appended as text to compiled
- * code, in the scope of the module, which may bind a global's name (react-native-svg's
- * `class Symbol`) and cannot be renamed here. So it takes `Symbol` from `globalThis` when
- * that is the global object, and its own `Symbol` when the module binds `globalThis`: a
- * module that binds either still loads.
+ * global it shares, rather than a global of its own.
  */
-export const OWNERSHIP_ACCESS = `globalThis[(typeof globalThis.Symbol === "function" ? globalThis.Symbol : Symbol).for("vitest-native.node-dispatch")]?.channel(${JSON.stringify(OWNERSHIP_CHANNEL)})`;
+export const OWNERSHIP_ACCESS = `globalThis[Symbol.for("vitest-native.node-dispatch")]?.channel(${JSON.stringify(OWNERSHIP_CHANNEL)})`;
+/**
+ * The module the marker imports its call from. The marker is appended to each module
+ * Vite runs, in that module's scope, where the module may bind any global's name
+ * (react-native-svg's `class Symbol`, a `var globalThis`): it reads no global by name,
+ * only its import, which the module cannot shadow, under a reserved local name. The
+ * marker module runs in its own scope, where the globals are real. An import is hoisted
+ * wherever it stands, so appending it moves no line.
+ */
+export const OWNERSHIP_MARKER_ID = "virtual:vitest-native/ownership-marker";
+export const OWNERSHIP_MARKER_SOURCE = `export const vite = (key, file) => ${OWNERSHIP_ACCESS}.vite?.(key, file);\n`;
+const OWNERSHIP_MARKER_LOCAL = "__vitestNativeOwnershipVite";
 export const OWNERSHIP_META_KEY = "vitestNativeOwnership";
 
 // The engine's own runtime (src/ or dist/): exempt, as the hot worker loads it through
@@ -122,7 +129,10 @@ export function viteMarkerFor(id) {
   const file = id.replace(/[?#].*$/, "");
   if (!path.isAbsolute(file) || !/\.(?:[cm]?[jt]sx?|json)$/.test(file)) return null;
   const key = fileKey(file);
-  return `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(key)}, ${JSON.stringify(file)});`;
+  return (
+    `import { vite as ${OWNERSHIP_MARKER_LOCAL} } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};` +
+    `${OWNERSHIP_MARKER_LOCAL}(${JSON.stringify(key)}, ${JSON.stringify(file)});`
+  );
 }
 
 // The project context's `ownershipGuard` (or its JSON). A malformed value falls back to

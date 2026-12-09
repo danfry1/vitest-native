@@ -75,6 +75,8 @@ import { memoryLoweredWorkers, type HotMemoryPlan } from "./native/memory.mjs";
 import type { NativePoolOptions } from "./native/pool.js";
 import { workerVitestMismatch } from "./native/worker-vitest.js";
 import {
+  OWNERSHIP_MARKER_ID,
+  OWNERSHIP_MARKER_SOURCE,
   OWNERSHIP_META_KEY,
   OWNERSHIP_ROUTES,
   OWNERSHIP_VIA,
@@ -2084,8 +2086,9 @@ export function withoutOwnershipGuard(
 }
 
 /**
- * The ownership guard's Vite half (native/ownership-ledger.mjs): a call appended at the
- * end of the module, run as it finishes evaluating. Appended on lines of its own after
+ * The ownership guard's Vite half (native/ownership-ledger.mjs): an import of the marker
+ * module and a call, appended at the end of the module; the call runs as the module
+ * finishes evaluating. Appended on lines of its own after
  * esbuild/oxc (`order: 'post'`), so no code moves and the map is the previous one
  * (`map: null`). A marker at the top had to be mapped, and it cost both a phantom
  * covered line 1 in coverage and a high-resolution map per module: +30-40% transform
@@ -3577,6 +3580,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       // preset modules (Reanimated, etc.) are redirected to virtual mocks as under
       // the mock engine — their native runtimes cannot load in Node.
       if (engine === "native") {
+        // The module the ownership guard's marker imports (withOwnershipMarker).
+        if (source === OWNERSHIP_MARKER_ID) return `\0${OWNERSHIP_MARKER_ID}`;
         if (source === "react-native" && rnFacadeExports !== null) {
           return "\0virtual:rn-facade";
         }
@@ -3643,6 +3648,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     },
 
     load(id) {
+      if (id === `\0${OWNERSHIP_MARKER_ID}`) return OWNERSHIP_MARKER_SOURCE;
       // Project source: with the project's Babel config where it needs a plugin Oxc does
       // not cover (project-babel.ts), else JSX in a .js file as Metro and babel-jest
       // compile it (project-jsx.ts). Only a dev environment (Vitest's) has a plugin

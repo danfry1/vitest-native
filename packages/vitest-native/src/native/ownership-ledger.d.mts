@@ -1,5 +1,7 @@
 export declare const OWNERSHIP_CHANNEL: "ownership";
 export declare const OWNERSHIP_ACCESS: string;
+export declare const OWNERSHIP_MARKER_ID: string;
+export declare const OWNERSHIP_MARKER_SOURCE: string;
 export declare const OWNERSHIP_META_KEY: "vitestNativeOwnership";
 export declare const ENGINE_RUNTIME_DIR: string;
 

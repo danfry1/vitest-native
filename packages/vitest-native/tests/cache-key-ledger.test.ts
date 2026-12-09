@@ -608,22 +608,24 @@ describe("transform output guard", () => {
 });
 
 /**
- * The ES-module interop plugin and its runtime helpers, fingerprinted per
- * ESM_INTEROP_RUNTIME. Babel appends the plugin to ESM-goal files on its own thread
- * (babel-toolchain.mjs), outside the options fingerprinted above, and its code is keyed
- * only by that token. Comment lines are left out so a comment edit needs no bump. When
- * this fails, rename ESM_INTEROP_RUNTIME in src/native/esm-interop.mjs and ADD a row.
+ * The ES-module interop plugin and its runtime, fingerprinted per ESM_INTEROP_RUNTIME.
+ * Babel appends the plugin to ESM-goal files on its own thread (babel-toolchain.mjs),
+ * outside the options fingerprinted above, and its code is keyed only by that token. The
+ * runtime is shared through globalThis under that token by every install in a process.
+ * Comment lines are left out so a comment edit needs no bump. When this fails, rename
+ * ESM_INTEROP_RUNTIME in src/native/esm-interop-runtime.mjs and ADD a row.
  */
 const INTEROP_FINGERPRINTS: Record<string, string> = {
   "vitest-native.esmInterop.2": "7dfaf9e53b94b8cc",
-  "vitest-native.esmInterop.3": "0c8c675ff9a51b1c",
+  "vitest-native.esmInterop.3": "9d0714f239c61567",
 };
 
 describe("ES-module interop guard", () => {
   it("records a fingerprint of the interop plugin's code for this ESM_INTEROP_RUNTIME", async () => {
     const { ESM_INTEROP_RUNTIME } = await import("../src/native/esm-interop.mjs");
-    const code = fs
-      .readFileSync(path.join(packageRoot, "src/native/esm-interop.mjs"), "utf8")
+    const code = ["src/native/esm-interop.mjs", "src/native/esm-interop-runtime.mjs"]
+      .map((file) => fs.readFileSync(path.join(packageRoot, file), "utf8"))
+      .join("\n")
       // Line endings as checked out (Windows may convert them) do not count.
       .split(/\r?\n/)
       .filter((line) => !/^\s*(?:\/\/|\/\*\*|\*)/.test(line))
@@ -635,7 +637,7 @@ describe("ES-module interop guard", () => {
     expect(reused, "this interop code was already recorded under another token").toBeUndefined();
     expect(
       fingerprint,
-      `the ES-module interop plugin changed under ${ESM_INTEROP_RUNTIME}, so warm caches would keep its old output. Rename ESM_INTEROP_RUNTIME in src/native/esm-interop.mjs and add a row for it with "${fingerprint}".`,
+      `the ES-module interop plugin changed under ${ESM_INTEROP_RUNTIME}, so warm caches would keep its old output. Rename ESM_INTEROP_RUNTIME in src/native/esm-interop-runtime.mjs and add a row for it with "${fingerprint}".`,
     ).toBe(INTEROP_FINGERPRINTS[ESM_INTEROP_RUNTIME]);
   });
 });

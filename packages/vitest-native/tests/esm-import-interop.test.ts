@@ -24,6 +24,8 @@ import {
   transformCacheDir,
   ESM_INTEROP_RUNTIME,
 } from "../src/native/transform.mjs";
+// @ts-expect-error — runtime .mjs, no types
+import { ESM_INTEROP_RUNTIME_FILE } from "../src/native/esm-interop.mjs";
 import { COLD_TRANSFORM_BUDGET_MS, warmTransform } from "./support/warm-transform.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -190,51 +192,70 @@ afterAll(() => {
 });
 
 describe("ESM-goal default imports", () => {
-  // The mark and the interop runtime run in the compiled module's own scope, which may
-  // bind a global's name, as react-native-svg's `class Symbol` does, or `globalThis`.
-  // Without imports only the mark is added: that shape loaded before the mark read
-  // globals by name, and must still load.
+  // The code the interop adds runs in the compiled module's own scope, which may bind a
+  // global's name, as react-native-svg's `class Symbol` does, or `globalThis`. The module
+  // keeps its own bindings exactly: their names, their source text, and what a direct
+  // `eval` sees. `Object` is not among the names: Babel's own CommonJS header
+  // (`Object.defineProperty(exports, "__esModule", …)`) reads it, so a module that binds it
+  // fails before any code of ours runs, under any Babel CommonJS pipeline.
   const IMPORTS = [
     "import tslib from '../cjs/tslib.js';",
     "import * as ns from '../cjs/plain.js';",
     "export const extendsResult = tslib.__extends();",
     "export const plain = ns.plain;",
   ];
-  it.each([
-    [
-      "Symbol, Object and WeakMap",
-      "export default class Symbol {}\nexport class Object {}\nexport class WeakMap {}",
-      true,
-    ],
-    [
-      "globalThis",
-      "var globalThis = { kind: 'local' };\nexport const own = globalThis.kind;",
-      true,
-    ],
-    [
-      "globalThis, with no imports",
-      "var globalThis = { kind: 'local' };\nexport const own = globalThis.kind;",
-      false,
-    ],
-  ])("runs a module that binds %s", (_, declarations, imports) => {
+  const compile = (lines: string[]) => {
     const file = `esm/binds-${crypto.randomUUID()}.js`;
-    write({ [file]: [declarations, ...(imports ? IMPORTS : []), ""].join("\n") });
-    // The runtime is installed by the first compiled file that needs it: uninstalled, so
-    // this one installs it.
-    const key = Symbol.for(ESM_INTEROP_RUNTIME);
-    const installed = Object.getOwnPropertyDescriptor(globalThis, key);
-    delete (globalThis as Record<symbol, unknown>)[key];
-    try {
-      const out = run(file);
-      if (imports) expect(out).toMatchObject({ extendsResult: "extends-ok", plain: "plain" });
-      if ("WeakMap" in out) {
-        expect(out.WeakMap).not.toBe(globalThis.WeakMap);
-        expect(out.Object).not.toBe(globalThis.Object);
-        expect(typeof out.default).toBe("function");
-      } else expect(out.own).toBe("local");
-    } finally {
-      if (installed) Object.defineProperty(globalThis, key, installed);
-    }
+    write({ [file]: [...lines, ""].join("\n") });
+    return run(file);
+  };
+  const NAMES = ["Symbol", "WeakMap", "globalThis"];
+
+  it.each(NAMES)("keeps a default-exported function named %s as written", (name) => {
+    const out = compile([`export default function ${name}() {}`, ...IMPORTS]);
+    expect(out).toMatchObject({ extendsResult: "extends-ok", plain: "plain" });
+    expect((out.default as () => void).name).toBe(name);
+    expect(String(out.default)).toMatch(new RegExp(`^function ${name}\\s*\\(\\)\\s*\\{\\s*\\}$`));
+  });
+
+  it.each(NAMES)("keeps a default-exported class named %s as written", (name) => {
+    const out = compile([`export default class ${name} {}`, ...IMPORTS]);
+    expect(out).toMatchObject({ extendsResult: "extends-ok", plain: "plain" });
+    expect((out.default as () => void).name).toBe(name);
+    expect(String(out.default)).toMatch(new RegExp(`^class ${name}\\s*\\{\\s*\\}$`));
+  });
+
+  it.each([
+    ["globalThis", "var globalThis = { kind: 'local' };"],
+    ["Symbol", "class Symbol { static kind = 'local'; }"],
+    ["WeakMap", "var WeakMap = { kind: 'local' };"],
+  ])("lets a direct eval see the module's own %s", (name, declaration) => {
+    const out = compile([declaration, `export const own = eval("${name}.kind");`, ...IMPORTS]);
+    expect(out).toMatchObject({ own: "local", extendsResult: "extends-ok", plain: "plain" });
+  });
+
+  // Without imports only the mark is added. This shape loaded before the mark read
+  // globals by name, and must still load.
+  it("runs a module that binds globalThis and imports nothing", () => {
+    const out = compile([
+      "var globalThis = { kind: 'local' };",
+      "export const own = globalThis.kind;",
+    ]);
+    expect(out.own).toBe("local");
+  });
+
+  // The runtime the output requires is this install's, by absolute path.
+  it("requires the runtime by its absolute path", () => {
+    const file = "esm/requires-runtime.js";
+    write({ [file]: "export const x = 1;\n" });
+    const out = transformRN(
+      path.join(dir, file),
+      fs.readFileSync(path.join(dir, file), "utf8"),
+      projectRoot,
+    );
+    expect(out).toContain(`require(${JSON.stringify(ESM_INTEROP_RUNTIME_FILE)})`);
+    expect(path.isAbsolute(ESM_INTEROP_RUNTIME_FILE)).toBe(true);
+    expect(fs.existsSync(ESM_INTEROP_RUNTIME_FILE)).toBe(true);
   });
 
   it("gives tslib's Node ESM wrapper module.exports from __esModule CommonJS with no default", () => {
@@ -331,12 +352,19 @@ describe("ESM-goal default imports", () => {
         .digest("hex");
     const cacheDir = transformCacheDir(projectRoot);
     fs.mkdirSync(cacheDir, { recursive: true });
-    const stale = [key(""), key("\0esm-goal-interop-2")].map((k) => path.join(cacheDir, `${k}.js`));
+    // Keyed as before this interop, as its first revisions, and as this revision before
+    // the runtime's path keyed it.
+    const stale = [
+      key(""),
+      key("\0esm-goal-interop-2"),
+      key("\0esm-goal\0vitest-native.esmInterop.2"),
+      key(`\0esm-goal\0${ESM_INTEROP_RUNTIME}`),
+    ].map((k) => path.join(cacheDir, `${k}.js`));
     for (const entry of stale) fs.writeFileSync(entry, "exports.stale = true;\n");
     try {
       const out = transformRN(file, src, projectRoot);
       expect(out).not.toContain("exports.stale");
-      expect(out).toContain(ESM_INTEROP_RUNTIME);
+      expect(out).toContain(JSON.stringify(ESM_INTEROP_RUNTIME_FILE));
     } finally {
       for (const entry of stale) fs.rmSync(entry, { force: true });
     }

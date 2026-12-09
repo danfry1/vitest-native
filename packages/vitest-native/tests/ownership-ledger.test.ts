@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ENGINE_RUNTIME_DIR,
   OWNERSHIP_ACCESS,
+  OWNERSHIP_MARKER_ID,
+  OWNERSHIP_MARKER_SOURCE,
   createOwnershipLedger,
   ledgerKey,
   nodeKey,
@@ -311,9 +313,13 @@ describe("the Vite marker", () => {
     // Vite's ids are already real paths; the marker keys them as Node keys its files.
     const id = "/Repo/src/A.ts";
     const marker = viteMarkerFor(id);
+    // An import of the marker module and a call: no global read by name in the module's
+    // scope, which may bind one.
     expect(marker).toBe(
-      `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`,
+      `import { vite as __vitestNativeOwnershipVite } from ${JSON.stringify(OWNERSHIP_MARKER_ID)};` +
+        `__vitestNativeOwnershipVite(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`,
     );
+    expect(OWNERSHIP_MARKER_SOURCE).toContain(`${OWNERSHIP_ACCESS}.vite?.(key, file)`);
     // The same file's code under a query is recorded under the file.
     expect(viteMarkerFor(`${id}?x=1`)).toBe(marker);
     expect(viteMarkerFor("/repo/src/data.json")).not.toBeNull();
@@ -640,7 +646,9 @@ describe("the plugin's side of the guard", () => {
       const result = withOwnershipMarker(code, file)!;
       // Every original byte where it was; the marker after a newline, so a trailing
       // line comment cannot swallow it.
-      expect(result.code.startsWith(`${code}\n;${OWNERSHIP_ACCESS}.vite?.(`)).toBe(true);
+      expect(
+        result.code.startsWith(`${code}\n;import { vite as __vitestNativeOwnershipVite }`),
+      ).toBe(true);
       expect(result.map).toBeNull();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

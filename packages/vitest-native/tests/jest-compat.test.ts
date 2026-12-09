@@ -6,7 +6,11 @@
 import fs from "node:fs";
 import { describe, it, expect, vi } from "vitest";
 import { jestCompatAliases, jestCompatSetup, jestMockTransform } from "../src/jest-compat/index.js";
-import { SETUP_ACCESSOR } from "../src/jest-compat/transform.js";
+import {
+  SETUP_ACCESSOR,
+  SETUP_ACCESS_ID,
+  SETUP_ACCESS_SOURCE,
+} from "../src/jest-compat/transform.js";
 import { isVitestNativeError } from "../src/errors.mjs";
 
 describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
@@ -329,7 +333,7 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     it("leaves a require of the module the factory mocks, which cannot await itself", async () => {
       const out = await run("jest.mock('./a', () => ({ ...require('./a'), x: 1 }));");
       expect(out.code).not.toContain("__vnFactoryRequire");
-      expect(out.code).not.toContain("async");
+      expect(body(out.code)).not.toContain("async");
     });
 
     it("leaves packages, nested functions, and a file that binds `require` itself", async () => {
@@ -412,7 +416,7 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
         "f: function () { return jest.requireActual('./a'); } })";
       const out = await run(`jest.mock('./a', ${factory});`);
       expect(out.code).not.toContain("importActual");
-      expect(out.code).not.toContain("async");
+      expect(body(out.code)).not.toContain("async");
     });
 
     it("leaves a generator factory, which cannot be made async", async () => {
@@ -504,28 +508,31 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     expect(hoistRe.test(out!.code)).toBe(true);
   });
 
-  // The accessor runs in the test file's scope, where a global's name may be declared.
-  it("names jestCompatSetup in a file that declares Object and Error", () => {
-    const accessor = new Function(
-      "vi",
-      `class Object {}\nclass Error {}\n${SETUP_ACCESSOR}; return __vn_jest_compat__;`,
-    )({ hoisted: (fn: () => unknown) => fn() });
-    let error: any;
-    try {
-      accessor("__vnJestMocked");
-    } catch (e) {
-      error = e;
-    }
-    expect(isVitestNativeError(error)).toBe(true);
-    expect(error.code).toBe("JEST_COMPAT_SETUP_MISSING");
-  });
+  // The accessor reads nothing by name in the test file's scope, where a global's name
+  // may be bound: it takes its function from the module the plugin serves. A file that
+  // binds Error or Object runs it through Vite in jest-mock-transform-globals.e2e.test.ts.
+  const served = async () => {
+    const t = plugin.resolveId as (this: any, id: string) => string | null;
+    const id = t.call({}, SETUP_ACCESS_ID);
+    expect(id).toBe(`\0${SETUP_ACCESS_ID}`);
+    const source = (plugin.load as (id: string) => unknown)(id!) as string;
+    expect(source).toBe(SETUP_ACCESS_SOURCE);
+    const url = `data:text/javascript,${encodeURIComponent(source)}`;
+    return ((await import(/* @vite-ignore */ url)) as { setupFunction: (n: string) => unknown })
+      .setupFunction;
+  };
 
   // Without the setup the factory used to fail with "__vnJestMocked is not a function".
-  it("names jestCompatSetup when a factory runs without the setup", () => {
+  it("names jestCompatSetup when a factory runs without the setup", async () => {
     const out = run("jest.mock('m', () => ({ a: 1 }));")!.code;
-    const accessor = new Function("vi", `${SETUP_ACCESSOR}; return __vn_jest_compat__;`)({
-      hoisted: (fn: () => unknown) => fn(),
-    });
+    // Vitest hoists the accessor with the mocks, so a factory can reach it; it imports
+    // the served module, and nothing else.
+    expect(out.split("\n")[0]).toBe(
+      `const __vn_jest_compat__ = await vi.hoisted(async () => ` +
+        `(await import(${JSON.stringify(SETUP_ACCESS_ID)})).setupFunction);`,
+    );
+    expect(hoistRe.test(out.split("\n")[0])).toBe(true);
+    const accessor = await served();
     let error: any;
     try {
       accessor("__vnJestMocked");
@@ -535,8 +542,6 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     expect(isVitestNativeError(error)).toBe(true);
     expect(error.code).toBe("JEST_COMPAT_SETUP_MISSING");
     expect(error.message).toMatch(/^\[vitest-native\] .*jestCompatSetup/);
-    // Vitest hoists the accessor with the mocks, so a factory can reach it.
-    expect(hoistRe.test(out.split("\n")[0])).toBe(true);
     // With the setup, the setup's global is what the factory calls.
     const installed = () => "installed";
     (globalThis as any).__vnJestMockedProbe = installed;

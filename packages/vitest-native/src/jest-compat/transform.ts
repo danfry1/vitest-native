@@ -35,20 +35,29 @@ const JEST_SOURCES = new Set(["@jest/globals", "vitest-native/jest-compat/jest-g
 // The globals the setup installs, reached through one hoisted accessor per file. A run
 // without the setup otherwise failed inside a mock factory with "__vnJestMocked is not
 // a function". The error is VitestNativeError by shape (name and code), which is how
-// errors.mjs identifies one: generated code cannot import that module.
+// errors.mjs identifies one: the served module below does not import that module.
 const SETUP = "__vn_jest_compat__";
 /**
- * Prepended to a file whose mock factories use the setup, through `vi` named `vi`. The
- * file may declare a global's name, so the accessor reads globals through `globalThis`.
+ * The module the accessor takes its function from. The accessor is prepended to the test
+ * file, in its scope, where the file may bind any global's name (`class Error`, a `var
+ * globalThis`): it reads no global by name, only what its import gives it. It is hoisted
+ * above the file's static imports with the mocks, so it imports dynamically, as Vitest's
+ * documentation shows for `vi.hoisted`. The module runs in its own scope, where the
+ * globals are real.
  */
+export const SETUP_ACCESS_ID = "virtual:vitest-native/jest-compat-setup-access";
+export const SETUP_ACCESS_SOURCE =
+  `export const setupFunction = (name) => {\n` +
+  `  if (typeof globalThis[name] === "function") return globalThis[name];\n` +
+  `  throw Object.assign(new Error("[vitest-native] jest.mock() factories need the jest-compat setup, which this test run does not load. " +\n` +
+  `    "Add jestCompatSetup from 'vitest-native/jest-compat' to test.setupFiles, ahead of any setup file that calls jest.mock()."),\n` +
+  `    { name: "VitestNativeError", code: "JEST_COMPAT_SETUP_MISSING" });\n` +
+  `};\n`;
+/** Prepended to a file whose mock factories use the setup, through `vi` named `vi`. */
 function setupAccessor(vi: VitestName): string {
   return (
-    `const ${SETUP} = ${vi}.hoisted(() => (name) => {\n` +
-    `  if (typeof globalThis[name] === "function") return globalThis[name];\n` +
-    `  throw globalThis.Object.assign(new globalThis.Error("[vitest-native] jest.mock() factories need the jest-compat setup, which this test run does not load. " +\n` +
-    `    "Add jestCompatSetup from 'vitest-native/jest-compat' to test.setupFiles, ahead of any setup file that calls jest.mock()."),\n` +
-    `    { name: "VitestNativeError", code: "JEST_COMPAT_SETUP_MISSING" });\n` +
-    `});\n`
+    `const ${SETUP} = await ${vi}.hoisted(async () => ` +
+    `(await import(${JSON.stringify(SETUP_ACCESS_ID)})).setupFunction);\n`
   );
 }
 /** The accessor of a file that reaches Vitest as `vi`. Exported for tests. */
@@ -700,6 +709,7 @@ export function jestMockTransform(options: JestMockTransformOptions = {}): Plugi
       if (config.root) projectsByRoot.set(path.resolve(config.root), project);
     },
     resolveId(this: { environment?: { config?: { root?: string } } }, id: string) {
+      if (id === SETUP_ACCESS_ID) return `\0${SETUP_ACCESS_ID}`;
       if (path.isAbsolute(id) && rootMockModules.has(viteId(id))) return viteId(id);
       // Vitest hands a setup file under the root to its runner root-relative.
       if (id !== `/${ROOT_MOCKS_FILE}`) return null;
@@ -708,6 +718,7 @@ export function jestMockTransform(options: JestMockTransformOptions = {}): Plugi
       return file && rootMockModules.has(file) ? file : null;
     },
     load(id: string) {
+      if (id === `\0${SETUP_ACCESS_ID}`) return SETUP_ACCESS_SOURCE;
       const module = rootMockModules.get(id);
       if (!module) return null;
       // Read here, not in config(): reactNative() decides its presets in configResolved.
