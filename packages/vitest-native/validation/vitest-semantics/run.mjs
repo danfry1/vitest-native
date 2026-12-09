@@ -869,6 +869,9 @@ test("the test-only peer is Node's", () => expect(owner).toBe("node"));
         },
         after: () => {
           fs.renameSync(path.join(root, "package.json.peerless"), path.join(root, "package.json"));
+          for (const dir of ["node_modules/vn-test-peer", "peer"]) {
+            fs.rmSync(path.join(root, dir), { recursive: true, force: true });
+          }
         },
       },
       "isolated",
