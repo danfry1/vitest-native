@@ -322,7 +322,8 @@ export type StaticImports = { names: Set<string>; truncated: boolean };
  * The packages a package's modules import unconditionally, by name: from the files its
  * runtime entries reach (its `react-native` field, `main`, and every `exports` subpath)
  * through relative imports, the source of each top-level `import` and `export … from`
- * that is not type-only, and each top-level `require("…")` statement or declaration. Parsed with the
+ * that is not type-only, each `require("…")` a top-level statement or declaration always
+ * runs (requiresIn), and each TypeScript `import x = require("…")`. Parsed with the
  * project's Babel parser, so a `require` inside a condition (`if (__DEV__)`) or a function
  * and a specifier inside a string are not imports. `truncated` when the file limit cut
  * the scan short. For the undeclared workspace edge of the closure walk (#692), which
@@ -369,14 +370,44 @@ function staticImports(
       return [];
     }
     const found: string[] = [];
-    const requireOf = (node: Record<string, any> | null | undefined): string | null =>
-      node?.type === "CallExpression" &&
-      node.callee?.type === "Identifier" &&
-      node.callee.name === "require" &&
-      node.arguments?.length === 1 &&
-      node.arguments[0].type === "StringLiteral"
-        ? node.arguments[0].value
-        : null;
+    // The `require("…")` calls an expression always evaluates when it runs: the call
+    // itself, and those inside a call's callee and arguments, a member access, an
+    // assignment's value or a sequence. So `module.exports = require("…")`,
+    // `exports.x = require("…").x` and compiled CommonJS's helpers
+    // (`__importDefault(require("…"))` from tsc, `_interopRequireDefault(require("…"))`
+    // from Babel) count (#881). A function, a condition (`?:`, `&&`, `||`, `??`) and an
+    // optional call are not followed: what they hold may never run.
+    const requiresIn = (node: Record<string, any> | null | undefined): void => {
+      switch (node?.type) {
+        case "CallExpression":
+          if (
+            node.callee.type === "Identifier" &&
+            node.callee.name === "require" &&
+            node.arguments.length === 1 &&
+            node.arguments[0].type === "StringLiteral"
+          ) {
+            found.push(node.arguments[0].value);
+            return;
+          }
+          requiresIn(node.callee);
+          for (const argument of node.arguments) requiresIn(argument);
+          return;
+        case "MemberExpression":
+          requiresIn(node.object);
+          if (node.computed) requiresIn(node.property);
+          return;
+        case "AssignmentExpression":
+          requiresIn(node.right);
+          return;
+        case "SequenceExpression":
+          for (const expression of node.expressions) requiresIn(expression);
+          return;
+        case "TSAsExpression":
+        case "TSSatisfiesExpression":
+        case "TSNonNullExpression":
+          requiresIn(node.expression);
+      }
+    };
     for (const node of program.body) {
       if (node.type === "ImportDeclaration") {
         const typeOnly =
@@ -391,16 +422,17 @@ function staticImports(
       ) {
         found.push(node.source.value);
       } else if (node.type === "ExpressionStatement") {
-        const spec = requireOf(node.expression);
-        if (spec) found.push(spec);
+        requiresIn(node.expression);
       } else if (node.type === "VariableDeclaration") {
-        for (const declaration of node.declarations) {
-          // `const x = require("…")` and `const { y } = require("…").z`.
-          let init = declaration.init;
-          while (init?.type === "MemberExpression") init = init.object;
-          const spec = requireOf(init);
-          if (spec) found.push(spec);
-        }
+        // `const x = require("…")` and `const { y } = require("…").z`.
+        for (const declaration of node.declarations) requiresIn(declaration.init);
+      } else if (
+        // TypeScript's `import x = require("…")`, unless `import type`.
+        node.type === "TSImportEqualsDeclaration" &&
+        node.importKind !== "type" &&
+        node.moduleReference.type === "TSExternalModuleReference"
+      ) {
+        found.push(node.moduleReference.expression.value);
       }
     }
     return found;
