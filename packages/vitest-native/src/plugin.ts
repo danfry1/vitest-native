@@ -44,7 +44,7 @@ import {
 } from "./native/shared-resolver.mjs";
 import { fsModuleCacheKey, shouldDefaultFsModuleCache } from "./fs-module-cache.js";
 import { knownNativeModulesFor, nativeModuleSpecsFor } from "./native/native-modules.mjs";
-import { JSX_TRANSFORM, nativeEngineConfig } from "./native/apply.js";
+import { JSX_TRANSFORM, nativeEngineConfig, ownershipFields } from "./native/apply.js";
 import { REACT_DEDUPE } from "./native/react-dedupe.mjs";
 import {
   isPackageJsFile,
@@ -62,7 +62,8 @@ import { installedManifest } from "./installed-manifest.js";
 import type { ProjectBabel } from "./project-babel.js";
 import type { LoadChain } from "./project-jsx.js";
 import { detectEngine } from "./native/detect.js";
-import { aliasReachedPaths, detectEcosystemPackages } from "./native/ecosystem.js";
+import { aliasReachedPaths, detectEcosystemPackages, testFileImports } from "./native/ecosystem.js";
+import { babelParser } from "./native/plain-javascript.js";
 import {
   containsPath,
   dependencyDirOf,
@@ -823,6 +824,15 @@ function registryNeutralContext(ref: string): ProjectContextFields | undefined {
   } = fields;
   return rest as ProjectContextFields;
 }
+
+/** What config() derives from detection: the packages, Vite's directories and the policy. */
+type DerivedOwnership = {
+  ecosystem: string[];
+  projectDirs: string[];
+  scanFoundDependencies: [string, string, string][];
+  policy: NativeOwnershipPolicy;
+  unloadedPeers: string[];
+};
 
 /** The same context with `changes` applied, written as its own file. */
 function amendProjectContext(
@@ -2158,6 +2168,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // This plugin's part of Vitest's persistent transform cache key, per root (see
   // fs-module-cache.ts).
   const cacheKeys = new Map<string, string>();
+  // How each root's key is made, for a context the run's test files amend (#998).
+  const cacheKeyFor = new Map<string, (ref?: string) => string>();
   // The ownership guard's exemptions per root, for the end-of-run reporter.
   const ownershipAllow = new Map<string, { path: string; reason: string }[]>();
   let warnedMissingJestMockTransform = false;
@@ -2268,6 +2280,13 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // experimental.ownershipModel: the registry options config() knows, built in
   // configureVitest once the resolver inputs are final (by directoryKey).
   const pendingRegistries = new Map<string, RegistryOptions>();
+  // The project's installed React Native peers that only its test and setup files could
+  // load, and how config() derives ownership again with the ones they do (#998), by
+  // directoryKey. Only for a project that has such a peer: no other reads a test file.
+  const pendingTestPeers = new Map<
+    string,
+    { peers: string[]; derive: (testImports: ReadonlySet<string>) => DerivedOwnership }
+  >();
   // Projects whose registry config() left compiling in the background: only their
   // Vitest settles background builds when it closes.
   const backgroundRegistryRoots = new Set<string>();
@@ -2916,102 +2935,133 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         // has its dependencies walked like a declared one's.
         // Dependencies of installed packages the run does not declare, which are not
         // compiled: Node names them when a file of one cannot run (#883).
-        const scanFoundDependencies: [string, string, string][] = [];
-        const ecosystem = detectEcosystemPackages(
-          [resolvedRoot, ...includeRoots],
-          transformPkgs,
-          includeRoots,
-          neverTransform,
-          nativePresetNames,
-          memoizePackageDirOf(dependencyDirOf),
-          {
-            compileReactNativeFieldSource:
-              ownershipModel && engine === "native"
-                ? { platform, sourceExts, resolvedToMain: ownJestSupport }
-                : undefined,
-            reachedPaths: aliasTargets,
-            onReachedUndeclared: (name, dir) => {
-              if (diagnostics) {
-                console.log(
-                  `[vitest-native] ${name} (${dir}) is reached through an alias ` +
-                    `(resolve.alias or tsconfig paths) but is not a dependency of this ` +
-                    `package. Its installed React Native dependencies are compiled as if it ` +
-                    `were declared; declaring it makes the dependency explicit.`,
-                );
-              }
-            },
-            onImportedUndeclared: (importer, name, dir, listed) => {
-              if (diagnostics) {
-                const how =
-                  listed === "devDependency"
-                    ? `lists it only in devDependencies`
-                    : `does not list it in its dependencies`;
-                console.log(
-                  `[vitest-native] ${importer} imports ${name} (${dir}) and ${how}. Node ` +
-                    `loads ${name} with ${importer}, so it is compiled for Node and the tests' ` +
-                    `imports share that copy; listing it in dependencies makes that explicit.`,
-                );
-              }
-            },
-            onScanFoundDependency: (dir, name, parent) => {
-              scanFoundDependencies.push([dir, name, parent]);
-            },
-            onImportScanTruncated: (pkg, limit) => {
-              if (diagnostics) {
-                console.log(
-                  `[vitest-native] ${pkg}: its imports were read from its first ${limit} ` +
-                    `files only. Workspace packages it imports from files past that, without ` +
-                    `listing them, are not compiled for Node.`,
-                );
-              }
-            },
-          },
+        // A diagnostic line is said once, though the run's test files can derive ownership
+        // a second time (#998).
+        const said = new Set<string>();
+        const say = (line: string) => {
+          if (diagnostics && !said.has(line)) {
+            said.add(line);
+            console.log(line);
+          }
+        };
+        // The project's own setup files, read now: config() places its own setup file in
+        // the same list below, and a second derivation must see what the first did.
+        const entryFiles = setupEntryFiles(
+          (userConfig as { test?: { setupFiles?: unknown } }).test?.setupFiles,
+          resolvedRoot,
         );
-        // The directories Vite owns outright. Handed to the worker so the require
-        // hook can say so if Node loads one of their files anyway — which happens
-        // when an installed React Native package depends on the very package whose
-        // tests are running, and whose only symptom otherwise is state that reads
-        // back unset. See checkProjectSourceResolvedByNode in native/hooks.mjs.
-        //
-        // A directory containing a LINKED detected package is dropped. Running from a
-        // repository root, the nearest manifest is the root's own, and every workspace
-        // library sits beneath it — including the ones Node owns correctly, whose
-        // every load would then be reported as a mistake. Rather than warn wrongly in
-        // a layout the engine handles properly, it says nothing there. Installed
-        // packages under the directory's own node_modules do not count: they are
-        // excluded by the hook itself, and treating them as disqualifying would
-        // silence the warning in the case it exists for.
-        const linkedDetectedDirs = ecosystem
-          .map((name) => dirOf(name, resolvedRoot))
-          .filter((dir): dir is string => dir !== null && !/[\\/]node_modules[\\/]/.test(dir));
-        const projectDirs = [
-          ...new Set(
-            [resolvedRoot, ...includeRoots]
-              .map((dir) => nearestPackageDir(dir))
-              .filter((dir): dir is string => dir !== null),
-          ),
-        ].filter((dir) => !linkedDetectedDirs.some((detected) => containsPath(dir, detected)));
+        const deriveOwnership = (testImports?: ReadonlySet<string>): DerivedOwnership => {
+          const scanFoundDependencies: [string, string, string][] = [];
+          let unloadedPeers: string[] = [];
+          const ecosystem = detectEcosystemPackages(
+            [resolvedRoot, ...includeRoots],
+            transformPkgs,
+            includeRoots,
+            neverTransform,
+            nativePresetNames,
+            memoizePackageDirOf(dependencyDirOf),
+            {
+              compileReactNativeFieldSource:
+                ownershipModel && engine === "native"
+                  ? { platform, sourceExts, resolvedToMain: ownJestSupport }
+                  : undefined,
+              reachedPaths: aliasTargets,
+              onReachedUndeclared: (name, dir) => {
+                {
+                  say(
+                    `[vitest-native] ${name} (${dir}) is reached through an alias ` +
+                      `(resolve.alias or tsconfig paths) but is not a dependency of this ` +
+                      `package. Its installed React Native dependencies are compiled as if it ` +
+                      `were declared; declaring it makes the dependency explicit.`,
+                  );
+                }
+              },
+              onImportedUndeclared: (importer, name, dir, listed) => {
+                {
+                  const how =
+                    listed === "devDependency"
+                      ? `lists it only in devDependencies`
+                      : `does not list it in its dependencies`;
+                  say(
+                    `[vitest-native] ${importer} imports ${name} (${dir}) and ${how}. Node ` +
+                      `loads ${name} with ${importer}, so it is compiled for Node and the tests' ` +
+                      `imports share that copy; listing it in dependencies makes that explicit.`,
+                  );
+                }
+              },
+              testImports,
+              onUnloadedPeers: (names) => {
+                unloadedPeers = names;
+              },
+              onScanFoundDependency: (dir, name, parent) => {
+                scanFoundDependencies.push([dir, name, parent]);
+              },
+              onImportScanTruncated: (pkg, limit) => {
+                {
+                  say(
+                    `[vitest-native] ${pkg}: its imports were read from its first ${limit} ` +
+                      `files only. Workspace packages it imports from files past that, without ` +
+                      `listing them, are not compiled for Node.`,
+                  );
+                }
+              },
+            },
+          );
+          // The directories Vite owns outright. Handed to the worker so the require
+          // hook can say so if Node loads one of their files anyway — which happens
+          // when an installed React Native package depends on the very package whose
+          // tests are running, and whose only symptom otherwise is state that reads
+          // back unset. See checkProjectSourceResolvedByNode in native/hooks.mjs.
+          //
+          // A directory containing a LINKED detected package is dropped. Running from a
+          // repository root, the nearest manifest is the root's own, and every workspace
+          // library sits beneath it — including the ones Node owns correctly, whose
+          // every load would then be reported as a mistake. Rather than warn wrongly in
+          // a layout the engine handles properly, it says nothing there. Installed
+          // packages under the directory's own node_modules do not count: they are
+          // excluded by the hook itself, and treating them as disqualifying would
+          // silence the warning in the case it exists for.
+          const linkedDetectedDirs = ecosystem
+            .map((name) => dirOf(name, resolvedRoot))
+            .filter((dir): dir is string => dir !== null && !/[\\/]node_modules[\\/]/.test(dir));
+          const projectDirs = [
+            ...new Set(
+              [resolvedRoot, ...includeRoots]
+                .map((dir) => nearestPackageDir(dir))
+                .filter((dir): dir is string => dir !== null),
+            ),
+          ].filter((dir) => !linkedDetectedDirs.some((detected) => containsPath(dir, detected)));
+          const policy = createNativeOwnershipPolicy({
+            projectRoot: resolvedRoot,
+            explicitTransforms: transformPkgs,
+            ecosystemPackages: ecosystem,
+            runtimeTransformAugmentations:
+              nativePresetNames.length > 0 ? ["preset-pass-through-modules"] : [],
+            projectDirs,
+            entryFiles,
+            serverDepsInlineAll: userInlinesEverything,
+            installedTypeScriptToNode: fields.nodeMocks === true,
+            packageDirOf: dirOf,
+          });
+          return { ecosystem, projectDirs, scanFoundDependencies, policy, unloadedPeers };
+        };
+        const derived = deriveOwnership();
+        const { ecosystem, projectDirs } = derived;
         if (projectDirs.length > 0) {
           fields.projectDirs = projectDirs;
         }
-        if (scanFoundDependencies.length > 0) {
-          fields.scanFoundDependencies = scanFoundDependencies;
+        if (derived.scanFoundDependencies.length > 0) {
+          fields.scanFoundDependencies = derived.scanFoundDependencies;
         }
-        nativeOwnership = createNativeOwnershipPolicy({
-          projectRoot: resolvedRoot,
-          explicitTransforms: transformPkgs,
-          ecosystemPackages: ecosystem,
-          runtimeTransformAugmentations:
-            nativePresetNames.length > 0 ? ["preset-pass-through-modules"] : [],
-          projectDirs,
-          entryFiles: setupEntryFiles(
-            (userConfig as { test?: { setupFiles?: unknown } }).test?.setupFiles,
-            resolvedRoot,
-          ),
-          serverDepsInlineAll: userInlinesEverything,
-          installedTypeScriptToNode: fields.nodeMocks === true,
-          packageDirOf: dirOf,
-        });
+        nativeOwnership = derived.policy;
+        if (derived.unloadedPeers.length > 0) {
+          pendingTestPeers.set(directoryKey(resolvedRoot), {
+            peers: derived.unloadedPeers,
+            derive: deriveOwnership,
+          });
+        } else {
+          pendingTestPeers.delete(directoryKey(resolvedRoot));
+        }
         assertInlineOwnership(userInline);
 
         const userTest = (
@@ -3883,6 +3933,73 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
 
   // Vitest calls this once projects are resolved with CLI options applied and before
   // any worker starts: the last point at which the runtime can still change.
+  /**
+   * The ownership the run's test and setup files add (#998): a peer of the project's that
+   * only they load is detected as a devDependency of it is. Vitest has resolved those files
+   * by now (globTestFiles, whose list it keeps and runs). The test and setup files count
+   * every import in them; project files they import count what they always load
+   * (testFileImports). On a hit, config()'s own derivation runs again with those imports
+   * and its policy replaces the one config() built. Nothing read that policy in between
+   * but configResolved's inline check, run again here: the transform hook, the
+   * jest-compat transform and the coverage provider read it per module, after this hook.
+   * Vite's `server.deps.external` takes the new policy's patterns in place, as Vitest
+   * resolved it: Vitest has no API for it, and the vitest-semantics gate fails by name if
+   * Vitest stops reading that array.
+   */
+  async function ownershipFromTestFiles(
+    pending: { peers: string[]; derive: (testImports: ReadonlySet<string>) => DerivedOwnership },
+    project: {
+      config: {
+        setupFiles?: unknown;
+        server?: { deps?: { external?: unknown; inline?: unknown } };
+      };
+      globTestFiles?: () => Promise<{ testFiles: string[] }>;
+    },
+    root: string,
+    contextRef: string,
+  ): Promise<Partial<ProjectContextFields>> {
+    const deps = project.config.server?.deps;
+    if (typeof project.globTestFiles !== "function" || !Array.isArray(deps?.external)) {
+      throw new VitestNativeError(
+        "UNSUPPORTED_PEER",
+        `The Vitest project at ${root} has no ${
+          typeof project.globTestFiles !== "function"
+            ? "globTestFiles()"
+            : "server.deps.external array"
+        }, which this version of vitest-native needs to detect the React Native peers ` +
+          `only its tests import (${pending.peers.join(", ")}). Declare them in ` +
+          `devDependencies, or run a Vitest this version of vitest-native supports.`,
+      );
+    }
+    const { testFiles } = await project.globTestFiles();
+    const setupFiles = (
+      Array.isArray(project.config.setupFiles) ? project.config.setupFiles : []
+    ).filter(
+      (file): file is string => typeof file === "string" && !containsPath(ownPackageDir, file),
+    );
+    const imports = testFileImports([...testFiles, ...setupFiles], babelParser(root));
+    if (!pending.peers.some((peer) => imports.has(peer))) return {};
+    const previous = nativeOwnership;
+    const derived = pending.derive(imports);
+    nativeOwnership = derived.policy;
+    const replaced = new Set((previous?.externalPatterns ?? []).map(String));
+    const external = deps!.external as unknown[];
+    const kept = external.filter((pattern) => !replaced.has(String(pattern)));
+    external.splice(0, external.length, ...kept, ...derived.policy.externalPatterns);
+    assertInlineOwnership(deps!.inline);
+    const changes: Partial<ProjectContextFields> = {
+      ...ownershipFields(derived.policy, diagnostics),
+      projectDirs: derived.projectDirs.length > 0 ? derived.projectDirs : undefined,
+      scanFoundDependencies:
+        derived.scanFoundDependencies.length > 0 ? derived.scanFoundDependencies : undefined,
+    };
+    // The transform cache key covers the packages Node compiles (#692): the key config()
+    // would have made had it known these imports.
+    const rekey = cacheKeyFor.get(root);
+    if (rekey) cacheKeys.set(root, rekey(amendProjectContext(contextRef, changes, root)));
+    return changes;
+  }
+
   function configureProject({
     vitest,
     project,
@@ -4003,14 +4120,14 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         ).settleRegistryBuilds(budgetMs, { cancelled: lastRunReason === "interrupted" });
       });
     }
-    const cacheKey = cacheKeys.get(root);
     // A project file compiled with the project's Babel config also depends on what that
     // config loads for it: its plugins' versions and options, and the environment
-    // they may inline (projectBabel's cacheKey).
-    if (cacheKey) {
+    // they may inline (projectBabel's cacheKey). Read when Vitest asks, after this hook:
+    // the run's test files can still change the key's ownership below (#998).
+    if (cacheKeys.has(root)) {
       defineCacheKeyGenerator?.(
         (context?: { id?: string; sourceCode?: string }) =>
-          cacheKey +
+          cacheKeys.get(root)! +
           (context?.id
             ? (projectBabelFor(root)?.cacheKey(context.id, context.sourceCode) ?? "")
             : ""),
@@ -4115,10 +4232,20 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       const registryOptions = resolverInputs
         ? pendingRegistries.get(directoryKey(root))
         : undefined;
+      // A peer only the run's test and setup files load (#998), read while the registry
+      // builds; published with the rest of the changes, before any worker starts.
+      const testPeers = pendingTestPeers.get(directoryKey(root));
+      const fromTests = testPeers
+        ? ownershipFromTestFiles(testPeers, project, root, contextRef)
+        : undefined;
+      const settle = (amended: Partial<ProjectContextFields>): Promise<void> | undefined =>
+        fromTests
+          ? fromTests.then((extra) => publish({ ...amended, ...extra }))
+          : void publish(amended);
       if (registryOptions) {
         ownershipReady = buildRegistryFor({ ...registryOptions, resolverInputs }).then(
           (registries) =>
-            publish(
+            settle(
               registries
                 ? {
                     ...changes,
@@ -4131,7 +4258,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
             ),
         );
       } else {
-        publish(changes);
+        ownershipReady = settle(changes);
       }
       // experimental.ownershipModel 'resolution': the require bridge's server, started
       // before any worker, and named to the workers through Vitest's provide.
@@ -4370,8 +4497,8 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           if (shouldDefaultFsModuleCache(userTest)) {
             (test as { fsModuleCache?: boolean }).fsModuleCache = true;
           }
-          cacheKeys.set(
-            vitestRootOf(userConfig),
+          const testEnv = (test as { env?: Record<string, string> }).env;
+          const keyOf = (ref?: string) =>
             fsModuleCacheKey(
               path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
               viteRoot,
@@ -4384,11 +4511,12 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
               // workspace package importing a library it does not list, #692).
               withoutOwnershipGuard(
                 options,
-                (test as { env?: Record<string, string> }).env,
+                ref === undefined || !testEnv ? testEnv : { ...testEnv, [CONTEXT_ENV]: ref },
                 registryNeutralContext,
               ),
-            ),
-          );
+            );
+          cacheKeys.set(vitestRootOf(userConfig), keyOf());
+          cacheKeyFor.set(vitestRootOf(userConfig), keyOf);
         }
         if (test) {
           const viteRoot = userConfig.root ? path.resolve(userConfig.root) : process.cwd();

@@ -107,8 +107,10 @@ async function run({
       policy: plugin.api.nativeOwnership()?.manifest(),
       inline: deps.inline,
       external: [...deps.external],
-      cacheKey: keys[0]?.(),
     },
+    // Not in `state`: the key also covers the project's manifest (its dependency
+    // fingerprint), which a devDependency changes.
+    cacheKey: keys[0]?.(),
   };
 }
 
@@ -128,6 +130,21 @@ describe("a peer that only a library's tests import (#998)", () => {
     // Applied to the array Vitest's resolved config holds, not a copy of it.
     expect(peerOnly.configured.external).not.toEqual(peerOnly.state.external);
     expect(peerOnly.deps.external).toEqual(devDependency.state.external);
+  });
+
+  it("keys the transform cache by the ownership the test files add", async () => {
+    // The same fixture apart from the test file, which the key does not cover: the
+    // key differs only through the ownership the test's import adds.
+    const imports = await run();
+    const mocksOnly = await run({
+      files: {
+        "test-only.test.ts":
+          'import { vi, test } from "vitest";\nvi.mock("expo");\ntest("runs", () => {});\n',
+      },
+    });
+    expect(imports.cacheKey).toMatch(/^[0-9a-f]{40}$/);
+    expect(mocksOnly.cacheKey).toMatch(/^[0-9a-f]{40}$/);
+    expect(imports.cacheKey).not.toBe(mocksOnly.cacheKey);
   });
 
   it("counts a peer a setup file imports", async () => {
@@ -161,6 +178,24 @@ describe("a peer that only a library's tests import (#998)", () => {
   });
 
   it.each([
+    [
+      "a top-level import",
+      'import "expo";\nimport { test } from "vitest";\ntest("runs", () => {});\n',
+    ],
+    [
+      "a require in a test",
+      'import { test } from "vitest";\ntest("runs", () => require("expo"));\n',
+    ],
+    [
+      "vi.importActual in a test",
+      'import { test, vi } from "vitest";\ntest("runs", () => vi.importActual("expo"));\n',
+    ],
+  ])("counts %s in a test file", async (_what, text) => {
+    const { state } = await run({ files: { "test-only.test.ts": text } });
+    expect(nodeOwned(state)).toContain("expo");
+  });
+
+  it.each([
     ["a config plugin", "app.plugin.js", 'module.exports = require("expo/config-plugins");\n'],
     ["metro.config.js", "metro.config.js", 'module.exports = require("expo/metro-config");\n'],
     [
@@ -189,7 +224,7 @@ describe("a peer that only a library's tests import (#998)", () => {
       const { globTestFiles, root } = await run({ edits: DEV_DEPENDENCY });
       expect(globTestFiles).not.toHaveBeenCalled();
       const testReads = read.mock.calls.filter(
-        ([file]) => typeof file === "string" && file.startsWith(root) && /\.test\.ts$/.test(file),
+        ([file]) => typeof file === "string" && file.startsWith(root) && file.endsWith(".test.ts"),
       );
       expect(testReads).toEqual([]);
     } finally {

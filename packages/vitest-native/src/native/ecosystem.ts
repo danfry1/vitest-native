@@ -208,13 +208,20 @@ function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<str
  * name: the peers that load when its code runs. Whether they are installed is checked
  * where each name is resolved, as for any declared name.
  */
-function importedPeers(dir: string, manifest: Record<string, unknown>): string[] {
-  const peers = manifest.peerDependencies;
-  if (!peers || typeof peers !== "object") return [];
-  const names = Object.keys(peers as object);
+function importedPeers(
+  dir: string,
+  manifest: Record<string, unknown>,
+  testImports?: ReadonlySet<string>,
+): string[] {
+  const names = peerNames(manifest);
   if (names.length === 0) return [];
   const imported = runtimeImports(dir, manifest);
-  return names.filter((name) => imported.has(name));
+  return names.filter((name) => imported.has(name) || testImports?.has(name));
+}
+
+function peerNames(manifest: Record<string, unknown>): string[] {
+  const peers = manifest.peerDependencies;
+  return peers && typeof peers === "object" ? Object.keys(peers as object) : [];
 }
 
 /**
@@ -368,160 +375,6 @@ function staticImports(
     .map((entry) => runtimeFile(path.resolve(dir, entry)))
     .filter((file): file is string => file !== null && containsPath(dir, file));
   const seen = new Set<string>();
-  const specifiers = (file: string): string[] => {
-    const typescript = /\.[cm]?tsx?$/.test(file);
-    let program: { body: Array<Record<string, any>> };
-    try {
-      program = (
-        parse(fs.readFileSync(file, "utf8"), {
-          sourceType: "unambiguous",
-          allowReturnOutsideFunction: true,
-          errorRecovery: true,
-          plugins: typescript
-            ? ["typescript", ...(file.endsWith("x") ? ["jsx"] : [])]
-            : ["jsx", "flow"],
-        }) as { program: { body: Array<Record<string, any>> } }
-      ).program;
-    } catch {
-      return [];
-    }
-    const found: string[] = [];
-    // The `require("…")` calls an expression always evaluates when it runs (#881): the
-    // call itself, and those in a call's or `new`'s callee and arguments, a member access,
-    // an assignment's target and value, a sequence, an object's property values, computed
-    // keys and spreads, an array's elements, a unary or binary operand, a template
-    // literal's expressions, a tagged template's tag and a TS cast. So
-    // `module.exports = require("…")`, `module.exports = { a: require("…") }` and compiled
-    // CommonJS's helpers (`__importDefault(require("…"))` from tsc,
-    // `_interopRequireDefault(require("…"))` from Babel) count. A function called on the
-    // spot (an IIFE, `fn()`, `fn.call(…)` or `fn.apply(…)`) runs too: its body's
-    // statements are read as the file's are. Not followed, because what they hold may
-    // never run: a condition (`if`, `?:`, `&&`, `||`, `??`, and `&&=`, `||=`, `??=`'s
-    // value), an optional call, any other function or method (getters included), and an
-    // async or generator IIFE.
-    const requiresIn = (node: Record<string, any> | null | undefined): void => {
-      switch (node?.type) {
-        case "CallExpression":
-          if (
-            node.callee.type === "Identifier" &&
-            node.callee.name === "require" &&
-            node.arguments.length === 1 &&
-            node.arguments[0].type === "StringLiteral"
-          ) {
-            found.push(node.arguments[0].value);
-            return;
-          }
-          runsOnTheSpot(node.callee);
-        // falls through: the callee and the arguments are evaluated.
-        case "NewExpression":
-          requiresIn(node.callee);
-          for (const argument of node.arguments) requiresIn(argument);
-          return;
-        case "MemberExpression":
-          requiresIn(node.object);
-          if (node.computed) requiresIn(node.property);
-          return;
-        case "AssignmentExpression":
-          requiresIn(node.left);
-          // `??=`, `||=` and `&&=` evaluate their value only on a condition.
-          if (!LOGICAL_ASSIGNMENT.has(node.operator)) requiresIn(node.right);
-          return;
-        case "BinaryExpression":
-          requiresIn(node.left);
-          requiresIn(node.right);
-          return;
-        case "SequenceExpression":
-          for (const expression of node.expressions) requiresIn(expression);
-          return;
-        case "TemplateLiteral":
-          for (const expression of node.expressions) requiresIn(expression);
-          return;
-        case "TaggedTemplateExpression":
-          requiresIn(node.tag);
-          requiresIn(node.quasi);
-          return;
-        case "ArrayExpression":
-          for (const element of node.elements) requiresIn(element);
-          return;
-        case "ObjectExpression":
-          // A method's computed key runs; its body (no `value`) does not.
-          for (const property of node.properties) {
-            if (property.type === "SpreadElement") requiresIn(property.argument);
-            else {
-              if (property.computed) requiresIn(property.key);
-              requiresIn(property.value);
-            }
-          }
-          return;
-        case "SpreadElement":
-        case "UnaryExpression":
-          requiresIn(node.argument);
-          return;
-        case "TSAsExpression":
-        case "TSSatisfiesExpression":
-        case "TSNonNullExpression":
-          requiresIn(node.expression);
-      }
-    };
-    // The body of a function a call runs on the spot: `(function () {…})()`,
-    // `(() => {…})()`, `!function () {…}()` and `(function () {…}).call(this)`.
-    const runsOnTheSpot = (callee: Record<string, any>): void => {
-      const fn =
-        callee.type === "MemberExpression" &&
-        !callee.computed &&
-        (callee.property.name === "call" || callee.property.name === "apply")
-          ? callee.object
-          : callee;
-      if (
-        (fn.type !== "FunctionExpression" && fn.type !== "ArrowFunctionExpression") ||
-        fn.async ||
-        fn.generator
-      )
-        return;
-      if (fn.body.type === "BlockStatement") statementRequires(fn.body.body);
-      else requiresIn(fn.body);
-    };
-    // `require("…")` in statements that always run: an expression statement, a
-    // declaration's initialiser (`const x = require("…")`, `const { y } = require("…").z`)
-    // and a return value.
-    const statementRequires = (statements: Array<Record<string, any>>): void => {
-      for (const node of statements) {
-        if (node.type === "ExpressionStatement") requiresIn(node.expression);
-        else if (node.type === "ReturnStatement") requiresIn(node.argument);
-        else if (node.type === "VariableDeclaration")
-          for (const declaration of node.declarations) requiresIn(declaration.init);
-      }
-    };
-    for (const node of program.body) {
-      if (node.type === "ImportDeclaration") {
-        const typeOnly =
-          node.importKind === "type" ||
-          (node.specifiers.length > 0 &&
-            node.specifiers.every((spec: Record<string, any>) => spec.importKind === "type"));
-        if (!typeOnly) found.push(node.source.value);
-      } else if (
-        (node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") &&
-        node.source &&
-        node.exportKind !== "type"
-      ) {
-        found.push(node.source.value);
-      } else if (
-        node.type === "ExpressionStatement" ||
-        node.type === "VariableDeclaration" ||
-        node.type === "ReturnStatement"
-      ) {
-        statementRequires([node]);
-      } else if (
-        // TypeScript's `import x = require("…")`, unless `import type`.
-        node.type === "TSImportEqualsDeclaration" &&
-        node.importKind !== "type" &&
-        node.moduleReference.type === "TSExternalModuleReference"
-      ) {
-        found.push(node.moduleReference.expression.value);
-      }
-    }
-    return found;
-  };
   while (pending.length > 0) {
     if (seen.size >= limit) {
       result.truncated = true;
@@ -530,7 +383,7 @@ function staticImports(
     const file = pending.pop() as string;
     if (seen.has(file) || file.endsWith(".json")) continue;
     seen.add(file);
-    for (const specifier of specifiers(file)) {
+    for (const specifier of moduleImports(parse, file)) {
       if (specifier.startsWith(".")) {
         const target = runtimeFile(path.resolve(path.dirname(file), specifier));
         if (
@@ -547,6 +400,224 @@ function staticImports(
     }
   }
   return result;
+}
+
+/**
+ * The specifiers a module imports. By default only what it always loads when it runs
+ * (staticImports). With `anywhere`, also every `require("…")`, `import("…")`,
+ * `vi.importActual("…")` and `jest.requireActual("…")` in it, wherever it is: a test file's
+ * imports inside its tests load as surely as its top-level ones (testFileImports).
+ */
+function moduleImports(parse: Parse, file: string, anywhere = false): string[] {
+  const typescript = /\.[cm]?tsx?$/.test(file);
+  let program: { body: Array<Record<string, any>> };
+  try {
+    program = (
+      parse(fs.readFileSync(file, "utf8"), {
+        sourceType: "unambiguous",
+        allowReturnOutsideFunction: true,
+        errorRecovery: true,
+        plugins: typescript
+          ? ["typescript", ...(file.endsWith("x") ? ["jsx"] : [])]
+          : ["jsx", "flow"],
+      }) as { program: { body: Array<Record<string, any>> } }
+    ).program;
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  // The `require("…")` calls an expression always evaluates when it runs (#881): the
+  // call itself, and those in a call's or `new`'s callee and arguments, a member access,
+  // an assignment's target and value, a sequence, an object's property values, computed
+  // keys and spreads, an array's elements, a unary or binary operand, a template
+  // literal's expressions, a tagged template's tag and a TS cast. So
+  // `module.exports = require("…")`, `module.exports = { a: require("…") }` and compiled
+  // CommonJS's helpers (`__importDefault(require("…"))` from tsc,
+  // `_interopRequireDefault(require("…"))` from Babel) count. A function called on the
+  // spot (an IIFE, `fn()`, `fn.call(…)` or `fn.apply(…)`) runs too: its body's
+  // statements are read as the file's are. Not followed, because what they hold may
+  // never run: a condition (`if`, `?:`, `&&`, `||`, `??`, and `&&=`, `||=`, `??=`'s
+  // value), an optional call, any other function or method (getters included), and an
+  // async or generator IIFE.
+  const requiresIn = (node: Record<string, any> | null | undefined): void => {
+    switch (node?.type) {
+      case "CallExpression":
+        if (
+          node.callee.type === "Identifier" &&
+          node.callee.name === "require" &&
+          node.arguments.length === 1 &&
+          node.arguments[0].type === "StringLiteral"
+        ) {
+          found.push(node.arguments[0].value);
+          return;
+        }
+        runsOnTheSpot(node.callee);
+      // falls through: the callee and the arguments are evaluated.
+      case "NewExpression":
+        requiresIn(node.callee);
+        for (const argument of node.arguments) requiresIn(argument);
+        return;
+      case "MemberExpression":
+        requiresIn(node.object);
+        if (node.computed) requiresIn(node.property);
+        return;
+      case "AssignmentExpression":
+        requiresIn(node.left);
+        // `??=`, `||=` and `&&=` evaluate their value only on a condition.
+        if (!LOGICAL_ASSIGNMENT.has(node.operator)) requiresIn(node.right);
+        return;
+      case "BinaryExpression":
+        requiresIn(node.left);
+        requiresIn(node.right);
+        return;
+      case "SequenceExpression":
+        for (const expression of node.expressions) requiresIn(expression);
+        return;
+      case "TemplateLiteral":
+        for (const expression of node.expressions) requiresIn(expression);
+        return;
+      case "TaggedTemplateExpression":
+        requiresIn(node.tag);
+        requiresIn(node.quasi);
+        return;
+      case "ArrayExpression":
+        for (const element of node.elements) requiresIn(element);
+        return;
+      case "ObjectExpression":
+        // A method's computed key runs; its body (no `value`) does not.
+        for (const property of node.properties) {
+          if (property.type === "SpreadElement") requiresIn(property.argument);
+          else {
+            if (property.computed) requiresIn(property.key);
+            requiresIn(property.value);
+          }
+        }
+        return;
+      case "SpreadElement":
+      case "UnaryExpression":
+        requiresIn(node.argument);
+        return;
+      case "TSAsExpression":
+      case "TSSatisfiesExpression":
+      case "TSNonNullExpression":
+        requiresIn(node.expression);
+    }
+  };
+  // The body of a function a call runs on the spot: `(function () {…})()`,
+  // `(() => {…})()`, `!function () {…}()` and `(function () {…}).call(this)`.
+  const runsOnTheSpot = (callee: Record<string, any>): void => {
+    const fn =
+      callee.type === "MemberExpression" &&
+      !callee.computed &&
+      (callee.property.name === "call" || callee.property.name === "apply")
+        ? callee.object
+        : callee;
+    if (
+      (fn.type !== "FunctionExpression" && fn.type !== "ArrowFunctionExpression") ||
+      fn.async ||
+      fn.generator
+    )
+      return;
+    if (fn.body.type === "BlockStatement") statementRequires(fn.body.body);
+    else requiresIn(fn.body);
+  };
+  // `require("…")` in statements that always run: an expression statement, a
+  // declaration's initialiser (`const x = require("…")`, `const { y } = require("…").z`)
+  // and a return value.
+  const statementRequires = (statements: Array<Record<string, any>>): void => {
+    for (const node of statements) {
+      if (node.type === "ExpressionStatement") requiresIn(node.expression);
+      else if (node.type === "ReturnStatement") requiresIn(node.argument);
+      else if (node.type === "VariableDeclaration")
+        for (const declaration of node.declarations) requiresIn(declaration.init);
+    }
+  };
+  for (const node of program.body) {
+    if (node.type === "ImportDeclaration") {
+      const typeOnly =
+        node.importKind === "type" ||
+        (node.specifiers.length > 0 &&
+          node.specifiers.every((spec: Record<string, any>) => spec.importKind === "type"));
+      if (!typeOnly) found.push(node.source.value);
+    } else if (
+      (node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") &&
+      node.source &&
+      node.exportKind !== "type"
+    ) {
+      found.push(node.source.value);
+    } else if (
+      node.type === "ExpressionStatement" ||
+      node.type === "VariableDeclaration" ||
+      node.type === "ReturnStatement"
+    ) {
+      statementRequires([node]);
+    } else if (
+      // TypeScript's `import x = require("…")`, unless `import type`.
+      node.type === "TSImportEqualsDeclaration" &&
+      node.importKind !== "type" &&
+      node.moduleReference.type === "TSExternalModuleReference"
+    ) {
+      found.push(node.moduleReference.expression.value);
+    }
+  }
+  // A test or setup file: every load, wherever it is (testFileImports).
+  if (anywhere) loadsAnywhere(program, found);
+  return found;
+}
+
+/** Each literal `require`, `import()`, `importActual` and `requireActual` under `node`. */
+function loadsAnywhere(node: unknown, found: string[]): void {
+  if (Array.isArray(node)) {
+    for (const child of node) loadsAnywhere(child, found);
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  const n = node as Record<string, any>;
+  if (
+    (n.type === "CallExpression" || n.type === "ImportExpression") &&
+    (n.type === "ImportExpression"
+      ? n.source?.type === "StringLiteral"
+      : n.arguments[0]?.type === "StringLiteral" &&
+        (n.callee.type === "Import" ||
+          (n.callee.type === "Identifier" && n.callee.name === "require") ||
+          (n.callee.type === "MemberExpression" &&
+            !n.callee.computed &&
+            ["importActual", "requireActual"].includes(n.callee.property.name))))
+  ) {
+    found.push(n.type === "ImportExpression" ? n.source.value : n.arguments[0].value);
+  }
+  for (const [key, value] of Object.entries(n)) {
+    if (key !== "loc" && key !== "extra" && !key.endsWith("Comments")) loadsAnywhere(value, found);
+  }
+}
+
+/**
+ * The packages a run's test and setup files load, by name (#998): every import in the
+ * files themselves (moduleImports' `anywhere`), and what the project files they import
+ * through relative paths always load (staticImports' rule). Type-only imports and
+ * `vi.mock("…")` load nothing. A peer only these load is detected as a devDependency is,
+ * so it is the plugin's, read in configureVitest, where Vitest has resolved the files.
+ */
+export function testFileImports(files: readonly string[], parse: Parse | null): Set<string> {
+  const names = new Set<string>();
+  if (!parse) return names;
+  const pending: [string, boolean][] = files.map((file) => [file, true]);
+  const seen = new Set<string>();
+  while (pending.length > 0) {
+    const [file, entry] = pending.pop() as [string, boolean];
+    if (seen.has(file) || file.endsWith(".json")) continue;
+    seen.add(file);
+    for (const specifier of moduleImports(parse, file, entry)) {
+      if (specifier.startsWith(".")) {
+        const target = runtimeFile(path.resolve(path.dirname(file), specifier));
+        if (target && !NODE_MODULES_DIR.test(target)) pending.push([target, false]);
+      } else if (PACKAGE_SPECIFIER.test(specifier)) {
+        const parts = specifier.split("/");
+        names.add(specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]);
+      }
+    }
+  }
+  return names;
 }
 
 /** Manifest fields that make a package part of the React Native ecosystem. */
@@ -777,6 +848,17 @@ export interface ReachedPackages {
    * it so that reaching it needs a few files, not thousands.
    */
   importScanLimit?: number;
+  /**
+   * The packages the run's test and setup files load (testFileImports). The project's own
+   * peers among them count as the peers its source imports do (#998).
+   */
+  testImports?: ReadonlySet<string>;
+  /**
+   * Called with the project's own installed React Native peers that neither its source
+   * nor `testImports` loads, and that nothing declares: the peers only its test and
+   * setup files could load. Empty when there are none, so the plugin reads no test file.
+   */
+  onUnloadedPeers?: (names: string[]) => void;
 }
 
 /**
@@ -823,6 +905,8 @@ export function detectEcosystemPackages(
     onScanFoundDependency,
     importScanLimit = MAX_RUNTIME_FILES,
     compileReactNativeFieldSource,
+    testImports,
+    onUnloadedPeers,
   }: ReachedPackages = {},
 ): string[] {
   // Per detection, so a reinstall in a watch session is read afresh.
@@ -882,9 +966,8 @@ export function detectEcosystemPackages(
   // does. They seed the walk too (projectDeclared).
   for (const { manifest, dir } of found) {
     if (!ownerRoots.some((root) => containsPath(dir, root))) continue;
-    for (const name of importedPeers(dir, manifest)) candidates.add(name);
+    for (const name of importedPeers(dir, manifest, testImports)) candidates.add(name);
   }
-  if (candidates.size === 0) return [];
 
   /**
    * A package's manifest, and the real directory it is installed in, as Node finds it
@@ -969,6 +1052,24 @@ export function detectEcosystemPackages(
       .filter((name): name is string => typeof name === "string"),
   );
   const ownsTheRun = (name: string): boolean => runOwners.has(name);
+
+  // The peers only the run's test and setup files could load (#998): installed, React
+  // Native, the project's own, and neither loaded by its source nor declared anywhere.
+  // Whether the tests load them is known only once Vitest has resolved its test files,
+  // so the plugin reads those then, and only when there is one.
+  if (onUnloadedPeers) {
+    const unloaded = new Set<string>();
+    for (const { manifest, dir } of found) {
+      if (!ownerRoots.some((root) => containsPath(dir, root))) continue;
+      for (const name of peerNames(manifest)) {
+        if (candidates.has(name) || skip.has(name) || name.startsWith("@react-native/")) continue;
+        const pkg = manifestOf(name);
+        if (pkg && dependsOnReactNative(pkg) && !ownsTheRun(name)) unloaded.add(name);
+      }
+    }
+    onUnloadedPeers([...unloaded]);
+  }
+  if (candidates.size === 0) return [];
 
   const detected: string[] = [];
   for (const name of candidates) {
@@ -1120,7 +1221,7 @@ export function detectEcosystemPackages(
         for (const name of Object.keys(deps as object)) projectDeclared.add(name);
       }
     }
-    for (const name of importedPeers(dir, manifest)) projectDeclared.add(name);
+    for (const name of importedPeers(dir, manifest, testImports)) projectDeclared.add(name);
   }
 
   // Being in the set and having been walked are kept apart. A package detected on its
