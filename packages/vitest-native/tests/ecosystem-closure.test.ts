@@ -601,6 +601,73 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
     }
   });
 
+  // Compiled CommonJS, as tsc and Babel emit it, and TypeScript's own require form (#881):
+  // each require runs when the file loads, so Node loads the library through it.
+  const helpers =
+    '"use strict";\nvar __importDefault = (this && this.__importDefault) || function (mod) {\n' +
+    '    return (mod && mod.__esModule) ? mod : { "default": mod };\n};\n' +
+    'Object.defineProperty(exports, "__esModule", { value: true });\n';
+  it.each([
+    ["module.exports = require()", "lib/index.js", 'module.exports = require("@w/lib");\n'],
+    [
+      "exports.x = require()",
+      "lib/index.js",
+      '"use strict";\nexports.store = require("@w/lib").store;\n',
+    ],
+    [
+      "tsc __importDefault(require())",
+      "lib/index.js",
+      `${helpers}const lib_1 = __importDefault(require("@w/lib"));\nexports.store = lib_1.default.store;\n`,
+    ],
+    [
+      "tsc __importStar(require())",
+      "lib/index.js",
+      `${helpers}const lib = __importStar(require("@w/lib"));\nexports.store = lib.store;\n`,
+    ],
+    [
+      "tsc __exportStar(require(), exports)",
+      "lib/index.js",
+      `${helpers}__exportStar(require("@w/lib"), exports);\n`,
+    ],
+    [
+      "Babel _interopRequireDefault(require())",
+      "lib/index.js",
+      '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\n' +
+        'var _lib = _interopRequireDefault(require("@w/lib"));\n' +
+        "function _interopRequireDefault(e) { return e && e.__esModule ? e : { default: e }; }\n" +
+        "exports.store = _lib.default.store;\n",
+    ],
+    [
+      "TypeScript import x = require()",
+      "src/index.ts",
+      'import lib = require("@w/lib");\nexport = lib;\n',
+    ],
+  ])("counts %s", (_form, entry, code) => {
+    const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
+    expect(detected).toContain("@w/feature");
+    expect(detected).toContain("@w/lib");
+  });
+
+  it("does not count a compiled require that is conditional, deferred or type-only", () => {
+    for (const [entry, code] of [
+      ["lib/index.js", 'exports.store = __DEV__ ? require("@w/lib").store : null;\n'],
+      ["lib/index.js", '__DEV__ && require("@w/lib");\n'],
+      ["lib/index.js", 'exports.other = __DEV__ || require("@w/lib");\n'],
+      [
+        "lib/index.js",
+        'Object.defineProperty(exports, "store", { enumerable: true, get: function () {\n' +
+          '  return require("@w/lib").store;\n} });\n',
+      ],
+      ["lib/index.js", 'exports.load = () => _interopRequireDefault(require("@w/lib"));\n'],
+      ["lib/index.js", 'module.exports = function () { return require("@w/lib"); };\n'],
+      ["src/index.ts", 'import type lib = require("@w/lib");\nexport type Lib = typeof lib;\n'],
+    ]) {
+      const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
+      expect(detected, code).toContain("@w/feature");
+      expect(detected, code).not.toContain("@w/lib");
+    }
+  });
+
   it("does not count a conditional require, a string, a comment or a type-only import", () => {
     // Each would have joined the closure under a text scan; a parse sees none of them as
     // an unconditional import. The control above is the same workspace with a real one.
