@@ -159,7 +159,8 @@ function exportTargets(exportsField: unknown): string[] {
  * out. Its config plugin, scripts and type declarations are not reached, so a package
  * that names another only there (expo-constants' `expo`, from `expo/config`) does not
  * load it. Read once per directory per detection (runtimeMemo is cleared when each
- * detection starts). For the peer edge only (see the closure walk).
+ * detection starts). For peer edges only: the closure walk's, and the project's own
+ * peers (candidates).
  */
 function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<string> {
   let names = runtimeMemo.get(dir);
@@ -199,6 +200,20 @@ function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<str
   }
   runtimeMemo.set(dir, names);
   return names;
+}
+
+/**
+ * The peers a project manifest lists that its own source imports (runtimeImports), by
+ * name: the peers that load when its code runs. Whether they are installed is checked
+ * where each name is resolved, as for any declared name.
+ */
+function importedPeers(dir: string, manifest: Record<string, unknown>): string[] {
+  const peers = manifest.peerDependencies;
+  if (!peers || typeof peers !== "object") return [];
+  const names = Object.keys(peers as object);
+  if (names.length === 0) return [];
+  const imported = runtimeImports(dir, manifest);
+  return names.filter((name) => imported.has(name));
 }
 
 /**
@@ -737,6 +752,9 @@ export function detectEcosystemPackages(
   const skip = new Set<string>([...NEVER_INLINE, ...shadowed, ...explicit, ...neverTransform]);
   const candidates = new Set<string>();
   const found = roots.flatMap((root) => manifestsFrom(root));
+  // The manifests that own the run: the run roots, the directories `test.include` points
+  // into, and the manifests above them (see runOwners below).
+  const ownerRoots = [...roots, ...testRoots];
   // One resolver per directory that declared something. Under pnpm a workspace
   // package is linked only into the package that depends on it, so the run root
   // often cannot resolve what the app can — resolving only from the run root is
@@ -749,6 +767,20 @@ export function detectEcosystemPackages(
         for (const name of Object.keys(deps as object)) candidates.add(name);
       }
     }
+  }
+  // The project's own peers, by what loads: a peer its source imports (importedPeers).
+  // A library tested in its own repository often lists the React Native packages it
+  // builds on only as peers, which pnpm installs; left undetected, Vite evaluated its
+  // import of `expo` while Node compiled Expo's runtime, so expo had two owners and its
+  // runtime ran mid-test instead of at setup, replacing `URL` and other globals (#977). A
+  // peer the source never imports is not a candidate: Expo's runtime is installed only
+  // for a project that loads expo (#432). Only the run's own manifests count (ownerRoots,
+  // as for projectDeclared): a workspace sibling's peers are its own, and a run rooted at
+  // an app that never imports expo must not install Expo's runtime because a sibling
+  // does. They seed the walk too (projectDeclared).
+  for (const { manifest, dir } of found) {
+    if (!ownerRoots.some((root) => containsPath(dir, root))) continue;
+    for (const name of importedPeers(dir, manifest)) candidates.add(name);
   }
   if (candidates.size === 0) return [];
 
@@ -828,7 +860,6 @@ export function detectEcosystemPackages(
   // being collected still looked like an ordinary dependency and had its whole
   // directory externalized — leaving its own source Node-owned while its tests were
   // not. A `test.include` pointing into that package identifies it directly.
-  const ownerRoots = [...roots, ...testRoots];
   const runOwners = new Set(
     found
       .filter(({ dir }) => ownerRoots.some((root) => containsPath(dir, root)))
@@ -987,6 +1018,7 @@ export function detectEcosystemPackages(
         for (const name of Object.keys(deps as object)) projectDeclared.add(name);
       }
     }
+    for (const name of importedPeers(dir, manifest)) projectDeclared.add(name);
   }
 
   // Being in the set and having been walked are kept apart. A package detected on its
