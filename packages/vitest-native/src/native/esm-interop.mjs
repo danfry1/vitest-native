@@ -91,13 +91,16 @@
 /** Marks the exports of a file the engine compiled from an ES module (non-enumerable). */
 export const ESM_EXPORTS_MARK = "vitest-native.esm";
 /** Where the shared interop runtime lives on globalThis; the suffix is its revision. */
-export const ESM_INTEROP_RUNTIME = "vitest-native.esmInterop.2";
+export const ESM_INTEROP_RUNTIME = "vitest-native.esmInterop.3";
 
 // One runtime per realm, installed by the first compiled file that needs it, so every
 // file shares one namespace cache (a CommonJS module is one namespace object for every
 // importer, as in Node). It is source text because each compiled file carries the
 // installer: compiled package files cannot rely on resolving vitest-native itself.
-const ESM_INTEROP_RUNTIME_SOURCE = `function () {
+// The installer and the mark run in the compiled module's own scope, which may declare a
+// global's name (react-native-svg's `class Symbol`), so they read globals through
+// `globalThis`; the runtime takes the ones it uses as parameters.
+const ESM_INTEROP_RUNTIME_SOURCE = `function (Symbol, Object, WeakMap) {
   var key = Symbol.for(${JSON.stringify(ESM_INTEROP_RUNTIME)});
   var runtime = globalThis[key];
   if (runtime) return runtime;
@@ -165,7 +168,7 @@ function ${wild}(e, t) {
   return ${runtime}().interopWildcard(e, t);
 }
 function ${runtime}() {
-  return (${ESM_INTEROP_RUNTIME_SOURCE})();
+  return (${ESM_INTEROP_RUNTIME_SOURCE})(globalThis.Symbol, globalThis.Object, globalThis.WeakMap);
 }
 `;
 
@@ -179,7 +182,7 @@ export function esmImportInterop({ template, types: t }) {
       file.path.unshiftContainer(
         "body",
         template.statement.ast(
-          `Object.defineProperty(exports, Symbol.for(${JSON.stringify(ESM_EXPORTS_MARK)}), { value: true });`,
+          `globalThis.Object.defineProperty(exports, globalThis.Symbol.for(${JSON.stringify(ESM_EXPORTS_MARK)}), { value: true });`,
         ),
       );
     },
