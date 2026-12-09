@@ -470,6 +470,36 @@ export function installRequireHooks(
     return shadowed === NO_PRESET ? Module._load(file, null, false) : shadowed;
   };
 
+  // What Node's relativeResolveCache holds, for the resolution memo below. Node writes
+  // `parent.path + "\0" + request` there only when that load creates the module, and
+  // answers a later load with the same key from Module._cache without the disk. Kept
+  // per module object, so a module loaded again is a new entry: the key that created it.
+  const createdBy = new WeakMap();
+  // The load in progress, while it is resolved: by Node, or first by a step that keys
+  // its answer on the file (a per-file mock). Outermost, so every such step is beneath it.
+  let nodeLoad = null;
+  const isNodeLoad = (request, parent) =>
+    nodeLoad !== null && nodeLoad.request === request && nodeLoad.parent === parent;
+  nodeDispatch().load.add(
+    "resolutionMemo",
+    (next) =>
+      function (request, parent, ...rest) {
+        const outer = nodeLoad;
+        const load = (nodeLoad = { request, parent, created: undefined });
+        let exports;
+        try {
+          exports = next(request, parent, ...rest);
+        } finally {
+          nodeLoad = outer;
+        }
+        const created = load.created === undefined ? undefined : Module._cache[load.created];
+        if (created !== undefined && typeof parent?.path === "string") {
+          createdBy.set(created, `${parent.path}\0${request}`);
+        }
+        return exports;
+      },
+  );
+
   // A preset beats the registry and Node, and yields to a per-file mock (LOAD_STEPS).
   nodeDispatch().load.add(
     "preset",
@@ -663,11 +693,17 @@ export function installRequireHooks(
           const held = resolutions.get(key);
           // A bare request's hit costs one stat: a file removed since (a nested copy
           // uninstalled, a fixture a test deleted) is resolved again, as Node would, instead
-          // of failing to load. A relative one is answered as the platform resolution's own
-          // cache would answer it (resolve.mjs), which does not look at the disk again.
+          // of failing to load. None for a load Node answers from its relativeResolveCache:
+          // the directory and request that created the module still held in Module._cache.
+          // Another directory, and `require.resolve`, Node resolves again, so they keep the
+          // stat. A relative one is answered as the platform resolution's own cache would
+          // answer it (resolve.mjs), which does not look at the disk again.
           if (
             held !== undefined &&
-            (request.startsWith(".") || fs.statSync(held, { throwIfNoEntry: false })?.isFile())
+            (request.startsWith(".") ||
+              (isNodeLoad(request, parent) &&
+                createdBy.get(Module._cache[held]) === `${parent.path}\0${request}`) ||
+              fs.statSync(held, { throwIfNoEntry: false })?.isFile())
           ) {
             resolutionStats.hits++;
             resolved = held;
@@ -794,6 +830,10 @@ export function installRequireHooks(
         }
         // Every successful resolution (including platform hits) crosses this boundary.
         checkProjectSourceResolvedByNode(resolved, parent, projectDirs(), ownership);
+        // A load that is about to create its module (`resolutionMemo` records who did).
+        if (isNodeLoad(request, parent) && Module._cache[resolved] === undefined) {
+          nodeLoad.created = resolved;
+        }
         return resolved;
       },
   );

@@ -29,6 +29,10 @@ on:
 permissions:
   contents: read
 
+# The apps' install scripts and tests run on the runner, so no job here restores or
+# saves this repository's Actions cache.
+cache-mode: none
+
 concurrency:
   group: bakeoff-ratchet
   cancel-in-progress: true
@@ -41,8 +45,8 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      # github-script opens a tracking issue when the ratchet fails.
-      issues: write
+    outputs:
+      verdict: ${{ steps.ratchet.outputs.verdict }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,12 +95,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The only job with a write token. It reads the ratchet job's result and verdict, and
+  # runs no app code; the verdict only selects one of the fixed texts below.
+  # Without a status check function, `if` gets an implicit `success()` and would skip this
+  # job whenever ratchet fails. `!cancelled()` replaces it, as GitHub documents in
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions
+  track:
+    needs: ratchet
+    if: ${{ !cancelled() && (needs.ratchet.result == 'success' || needs.ratchet.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
       - name: Create or update issue on failure
-        if: failure()
+        if: needs.ratchet.result == 'failure'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v7
         env:
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          VERDICT: "${{ steps.ratchet.outputs.verdict }}"
+          VERDICT: "${{ needs.ratchet.outputs.verdict }}"
         with:
           script: |
             const { data: issues } = await github.rest.issues.listForRepo({
@@ -105,11 +123,14 @@ jobs:
               state: 'open',
               labels: 'bakeoff-ratchet',
             });
-            const title = {
+            const titles = {
               changed: 'External bake-off observation changed; investigation needed',
               mixed: 'External bake-off observations changed and had infrastructure failures',
               infra: 'External bake-off run did not produce comparable results',
-            }[process.env.VERDICT] ?? 'External bake-off workflow failed before classification';
+            };
+            const title = Object.hasOwn(titles, process.env.VERDICT)
+              ? titles[process.env.VERDICT]
+              : 'External bake-off workflow failed before classification';
             const body = [
               ['changed', 'mixed'].includes(process.env.VERDICT)
                 ? 'A pinned external-app pass count moved below its recorded observation baseline.'
@@ -156,7 +177,7 @@ jobs:
             }
 
       - name: Close resolved observation issues
-        if: success()
+        if: needs.ratchet.result == 'success'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v7
         env:
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
