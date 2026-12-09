@@ -648,6 +648,31 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
     expect(detected).toContain("@w/lib");
   });
 
+  // Hand-written CommonJS: a require inside a value the statement builds is evaluated
+  // when the file loads, as is the body of a function called on the spot (#881).
+  it.each([
+    ["an object property", 'module.exports = { store: require("@w/lib").store };\n'],
+    ["an object spread", 'module.exports = { ...require("@w/lib") };\n'],
+    ["an array element", 'exports.all = [require("@w/lib")];\n'],
+    ["an array spread", 'exports.all = [...require("@w/lib").list];\n'],
+    ["a new expression's argument", 'exports.ref = new WeakRef(require("@w/lib"));\n'],
+    ["a unary operand", 'void require("@w/lib");\n'],
+    ["a template literal", 'exports.label = `${require("@w/lib").name}`;\n'],
+    ["a binary operand", 'exports.label = "lib: " + require("@w/lib").name;\n'],
+    ["an IIFE", '(function () {\n  module.exports = require("@w/lib");\n})();\n'],
+    [
+      "an arrow IIFE",
+      '(() => {\n  const lib = require("@w/lib");\n  exports.store = lib.store;\n})();\n',
+    ],
+    ["a negated IIFE", '!function () {\n  require("@w/lib");\n}();\n'],
+    ["an IIFE called with .call", '(function () {\n  require("@w/lib");\n}).call(this);\n'],
+  ])("counts a require in %s", (_form, code) => {
+    const entry = "lib/index.js";
+    const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
+    expect(detected).toContain("@w/feature");
+    expect(detected).toContain("@w/lib");
+  });
+
   it("does not count a compiled require that is conditional, deferred or type-only", () => {
     for (const [entry, code] of [
       ["lib/index.js", 'exports.store = __DEV__ ? require("@w/lib").store : null;\n'],
@@ -661,6 +686,16 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
       ["lib/index.js", 'exports.load = () => _interopRequireDefault(require("@w/lib"));\n'],
       ["lib/index.js", 'module.exports = function () { return require("@w/lib"); };\n'],
       ["src/index.ts", 'import type lib = require("@w/lib");\nexport type Lib = typeof lib;\n'],
+      ["lib/index.js", 'module.exports = { load() { return require("@w/lib"); } };\n'],
+      ["lib/index.js", 'module.exports = { get lib() { return require("@w/lib"); } };\n'],
+      ["lib/index.js", 'exports.loaders = [function () { return require("@w/lib"); }];\n'],
+      ["lib/index.js", 'exports.lib = maybe?.(require("@w/lib"));\n'],
+      ["lib/index.js", 'exports.lib = `${__DEV__ ? require("@w/lib") : ""}`;\n'],
+      ["lib/index.js", '(function () {\n  if (__DEV__) require("@w/lib");\n})();\n'],
+      [
+        "lib/index.js",
+        '(function () {\n  function load() { return require("@w/lib"); }\n  exports.load = load;\n})();\n',
+      ],
     ]) {
       const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
       expect(detected, code).toContain("@w/feature");
