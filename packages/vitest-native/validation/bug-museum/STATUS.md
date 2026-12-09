@@ -41,7 +41,7 @@ Columns: **main** is origin/main. **With fix** is the exhibit against the build 
 | [own-workspace-unexported-manifest](exhibits/own-workspace-unexported-manifest/README.md) | ownership | #427 (merged) | PASS | before the fix: FAIL (bug) (74f1bf01^) | PASS | landed proven |
 | [own-undeclared-installed-package](exhibits/own-undeclared-installed-package/README.md) | ownership | #718 (merged) | PASS | before the fix: FAIL (bug) (5149f616^) | - | landed proven |
 | [own-workspace-undeclared-import](exhibits/own-workspace-undeclared-import/README.md) | ownership | #705 (merged) | PASS | before the fix: FAIL (bug) (5e7d47e4^) | - | landed proven |
-| [own-workspace-undeclared-cjs](exhibits/own-workspace-undeclared-cjs/README.md) | ownership | #996 | FAIL (bug) | PASS (16409487); bug build: FAIL (bug) on c0dac8af | - | fix proven |
+| [own-workspace-undeclared-cjs](exhibits/own-workspace-undeclared-cjs/README.md) | ownership | #996 | FAIL (bug) | PASS (16409487) | - | fix proven |
 | [own-jest-factory-require-source](exhibits/own-jest-factory-require-source/README.md) | ownership | #580 (merged) | PASS | before the fix: FAIL (bug) (b9a5b67d^) | - | landed proven |
 | [env-jest-renamed-jest-mock](exhibits/env-jest-renamed-jest-mock/README.md) | env-contract | #843 (merged) | PASS | before the fix: FAIL (bug) (628e964c^) | - | landed proven |
 | [env-permissive-expo-dev-launcher](exhibits/env-permissive-expo-dev-launcher/README.md) | env-contract | #439 (merged) | PASS | before the fix: FAIL (bug) (1ce2f5de^) | PASS | landed proven |
