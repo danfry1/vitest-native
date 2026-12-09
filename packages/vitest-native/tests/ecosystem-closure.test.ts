@@ -681,40 +681,42 @@ describe("ecosystem detection: a workspace member imported but not declared", ()
     expect(detected).toContain("@w/lib");
   });
 
-  it("does not count a compiled require that is conditional, deferred or type-only", () => {
-    for (const [entry, code] of [
-      ["lib/index.js", 'exports.store = __DEV__ ? require("@w/lib").store : null;\n'],
-      ["lib/index.js", '__DEV__ && require("@w/lib");\n'],
-      ["lib/index.js", 'exports.other = __DEV__ || require("@w/lib");\n'],
-      [
-        "lib/index.js",
-        'Object.defineProperty(exports, "store", { enumerable: true, get: function () {\n' +
-          '  return require("@w/lib").store;\n} });\n',
-      ],
-      ["lib/index.js", 'exports.load = () => _interopRequireDefault(require("@w/lib"));\n'],
-      ["lib/index.js", 'module.exports = function () { return require("@w/lib"); };\n'],
-      ["src/index.ts", 'import type lib = require("@w/lib");\nexport type Lib = typeof lib;\n'],
-      ["lib/index.js", 'module.exports = { load() { return require("@w/lib"); } };\n'],
-      ["lib/index.js", 'module.exports = { get lib() { return require("@w/lib"); } };\n'],
-      ["lib/index.js", 'exports.loaders = [function () { return require("@w/lib"); }];\n'],
-      ["lib/index.js", 'exports.lib = maybe?.(require("@w/lib"));\n'],
-      ["lib/index.js", 'exports.lib ??= require("@w/lib");\n'],
-      ["lib/index.js", 'exports.lib ||= require("@w/lib");\n'],
-      ["lib/index.js", 'exports.lib &&= require("@w/lib");\n'],
-      ["lib/index.js", '(async function () {\n  require("@w/lib");\n})();\n'],
-      ["lib/index.js", '(function* () {\n  require("@w/lib");\n})();\n'],
-      ["lib/index.js", 'exports.lib = `${__DEV__ ? require("@w/lib") : ""}`;\n'],
-      ["lib/index.js", '(function () {\n  if (__DEV__) require("@w/lib");\n})();\n'],
-      [
-        "lib/index.js",
-        '(function () {\n  function load() { return require("@w/lib"); }\n  exports.load = load;\n})();\n',
-      ],
-    ]) {
+  // One test per form: run as a loop in one test, the forms took over 5 s on Windows.
+  it.each([
+    ["lib/index.js", 'exports.store = __DEV__ ? require("@w/lib").store : null;\n'],
+    ["lib/index.js", '__DEV__ && require("@w/lib");\n'],
+    ["lib/index.js", 'exports.other = __DEV__ || require("@w/lib");\n'],
+    [
+      "lib/index.js",
+      'Object.defineProperty(exports, "store", { enumerable: true, get: function () {\n' +
+        '  return require("@w/lib").store;\n} });\n',
+    ],
+    ["lib/index.js", 'exports.load = () => _interopRequireDefault(require("@w/lib"));\n'],
+    ["lib/index.js", 'module.exports = function () { return require("@w/lib"); };\n'],
+    ["src/index.ts", 'import type lib = require("@w/lib");\nexport type Lib = typeof lib;\n'],
+    ["lib/index.js", 'module.exports = { load() { return require("@w/lib"); } };\n'],
+    ["lib/index.js", 'module.exports = { get lib() { return require("@w/lib"); } };\n'],
+    ["lib/index.js", 'exports.loaders = [function () { return require("@w/lib"); }];\n'],
+    ["lib/index.js", 'exports.lib = maybe?.(require("@w/lib"));\n'],
+    ["lib/index.js", 'exports.lib ??= require("@w/lib");\n'],
+    ["lib/index.js", 'exports.lib ||= require("@w/lib");\n'],
+    ["lib/index.js", 'exports.lib &&= require("@w/lib");\n'],
+    ["lib/index.js", '(async function () {\n  require("@w/lib");\n})();\n'],
+    ["lib/index.js", '(function* () {\n  require("@w/lib");\n})();\n'],
+    ["lib/index.js", 'exports.lib = `${__DEV__ ? require("@w/lib") : ""}`;\n'],
+    ["lib/index.js", '(function () {\n  if (__DEV__) require("@w/lib");\n})();\n'],
+    [
+      "lib/index.js",
+      '(function () {\n  function load() { return require("@w/lib"); }\n  exports.load = load;\n})();\n',
+    ],
+  ])(
+    "does not count a compiled require that is conditional, deferred or type-only: %s %j",
+    (entry, code) => {
       const detected = detect(workspace({ feature: { main: entry }, files: { [entry]: code } }));
       expect(detected, code).toContain("@w/feature");
       expect(detected, code).not.toContain("@w/lib");
-    }
-  });
+    },
+  );
 
   it("does not count a conditional require, a string, a comment or a type-only import", () => {
     // Each would have joined the closure under a text scan; a parse sees none of them as
