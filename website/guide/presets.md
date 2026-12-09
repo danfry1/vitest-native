@@ -39,7 +39,7 @@ export default defineConfig({
 })
 ```
 
-Presets apply under **both** engines, with exceptions under the native engine. `expo`, `gestureHandler` and `flashList` step aside: the Expo packages run as themselves against the engine's Expo runtime, and gesture-handler and flash-list run as themselves with their own Jest setup, as a Jest suite lists it. Setting the preset to `true` (for example `presets: { expo: true }`) turns it back on. Setting `gestureHandler` or `flashList` to `false` leaves their own Jest setup running: it is the library's, not a preset, and their native layer cannot load without it. Several other presets serve their library's own test mock under the native engine; each row says which.
+Presets apply under **both** engines, with exceptions under the native engine. `expo`, `gestureHandler` and `flashList` step aside: the Expo packages run as themselves against the engine's Expo runtime, and gesture-handler and flash-list run as themselves with their own Jest setup, as a Jest suite lists it. Setting the preset to `true` (for example `presets: { expo: true }`) turns it back on. Setting `gestureHandler` or `flashList` to `false` leaves their own Jest setup running: it is the library's, not a preset, and their native layer cannot load without it. Several other presets serve their library's own test mock under the native engine; each row says which. `svg` steps aside under **both** engines: react-native-svg runs as itself under each, and `presets: { svg: true }` turns the preset back on.
 
 ## Turning a preset off
 
@@ -77,7 +77,7 @@ Reanimated has two ways to run under Jest, and a suite is written against one of
 | `presets.deviceInfo()` | `react-native-device-info` | string/bool/number getters with sync + async variants |
 | `presets.mmkv()` | `react-native-mmkv` | in-memory `MMKV` + `useMMKV*` hooks, for mmkv 2 only: the library tests itself from v3 (its own in-memory backend under Vitest), so the preset steps aside |
 | `presets.netInfo()` | `@react-native-community/netinfo` | Native engine: netinfo's own test mock (`jest/netinfo-mock.js`), as a Jest suite installs it: a connected cellular network. Mock engine: connected-wifi state, `fetch`/`refresh`/`addEventListener`/`useNetInfo`, state-type enums |
-| `presets.svg()` | `react-native-svg` | `Svg`, `Path`, `Circle`, `Rect`, `G`, … as host components |
+| `presets.svg()` | `react-native-svg` | Not applied unless `presets: { svg: true }` turns it on. Without it, react-native-svg runs as itself under both engines, with its whole API, and renders the host components it renders under Jest (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …). With it: `Svg`, `Path`, `Circle`, `Rect`, `G`, … as host components named after each component, and no filters, `Shape`, `SvgFromXml`, `SvgAst` or XML utilities |
 | `presets.webview()` | `react-native-webview` | `WebView` (default + named) host component |
 | `presets.vectorIcons()` | `@react-native-vector-icons/common` | `createIconSet` and the dynamic font loader shared by the v10+ scoped icon sets (not the legacy unscoped `react-native-vector-icons`) |
 | `presets.flashList()` | `@shopify/flash-list` | Native engine: none needed, the real list runs with its own `jestSetup.js` measuring its layout, as a Jest suite lists it. Mock engine: `FlashList` rendering its data through `renderItem`, the ref surface, v2 recycler hooks |
