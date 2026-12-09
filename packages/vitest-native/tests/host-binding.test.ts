@@ -255,19 +255,20 @@ describe("the running Vitest", () => {
     quiet();
     const plugin = reactNative({ engine }) as any;
     const result = await configUnder(plugin, (await import("vite")).version, PACKAGE_ROOT);
-    return { plugin, setupFiles: result.test.setupFiles };
+    return { plugin, result, setupFiles: result.test.setupFiles };
   }
 
   it("is refused by configureVitest when the host resolves a twin, for either engine", async () => {
     const twin = twinCopy();
     for (const engine of ["mock", "native"] as const) {
-      const { plugin, setupFiles } = await configured(engine);
+      const { plugin, result, setupFiles } = await configured(engine);
       const error = await failure(() =>
         plugin.configureVitest({
           vitest: { ...running, config: { cliOptions: {} } },
           project: {
             config: { root: PACKAGE_ROOT, setupFiles },
             vite: {
+              config: result,
               pluginContainer: {
                 resolveId: async () => path.join(twin, "node_modules/vitest/dist/index.js"),
               },
@@ -282,13 +283,13 @@ describe("the running Vitest", () => {
   it("accepts a second physical copy the host does not resolve to", async () => {
     // Peer-variant installs keep two copies of the same version; Vitest's own resolver
     // maps vitest-native's setup import to the running one.
-    const { plugin, setupFiles } = await configured("native");
+    const { plugin, result, setupFiles } = await configured("native");
     await expect(
       plugin.configureVitest({
         vitest: { ...running, config: { cliOptions: {} } },
         project: {
           config: { root: PACKAGE_ROOT, setupFiles },
-          vite: { pluginContainer: { resolveId: async () => ownEntry } },
+          vite: { config: result, pluginContainer: { resolveId: async () => ownEntry } },
         },
       }),
     ).resolves.toBeUndefined();

@@ -1142,26 +1142,33 @@ describe("plugin engine routing", () => {
         SERVE_ENV,
       );
       const config = { root, ...cfg.test, pool: "vitest-native" };
-      return { plugin, config };
+      return { plugin, config, cfg };
     }
     const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
     // Vitest applies CLI flags to the resolved config and also keeps them on their own.
-    const run = (plugin: any, config: any, cli: Record<string, unknown>) => {
+    // `cfg` is what config() returned, which the project's resolved Vite config holds.
+    const run = (plugin: any, config: any, cli: Record<string, unknown>, cfg: unknown) => {
       Object.assign(config, cli);
-      plugin.configureVitest({ vitest: { config: { cliOptions: cli } }, project: { config } });
+      plugin.configureVitest({
+        vitest: { config: { cliOptions: cli } },
+        project: { config, vite: { config: cfg } },
+      });
     };
 
     it("keeps hot when nothing overrode it", async () => {
-      const { plugin, config } = await hotProject("auto");
-      plugin.configureVitest({ vitest: { config: { cliOptions: {} } }, project: { config } });
+      const { plugin, config, cfg } = await hotProject("auto");
+      plugin.configureVitest({
+        vitest: { config: { cliOptions: {} } },
+        project: { config, vite: { config: cfg } },
+      });
       expect(config.pool).toBe("vitest-native");
       expect(config.isolate).toBe(false);
     });
 
     it("reads the CLI flags from config.cliOptions", async () => {
       const err = quiet();
-      const { plugin, config } = await hotProject("auto");
-      run(plugin, config, { isolate: false });
+      const { plugin, config, cfg } = await hotProject("auto");
+      run(plugin, config, { isolate: false }, cfg);
       expect(config.pool).toBe("threads");
       expect(config.isolate).toBe(false);
       expect(config.runner).toMatch(/native[\\/]test-runner\.mjs$/);
@@ -1172,15 +1179,15 @@ describe("plugin engine routing", () => {
 
     it("gives back the worker count the memory plan may have capped", async () => {
       const err = quiet();
-      const { plugin, config } = await hotProject("auto");
+      const { plugin, config, cfg } = await hotProject("auto");
       config.maxWorkers = 2; // as the memory plan may have capped it
-      run(plugin, config, { pool: "forks" });
+      run(plugin, config, { pool: "forks" }, cfg);
       expect(config.isolate).toBe(true);
       expect(config.maxWorkers).toBe(3);
 
       // An explicit --maxWorkers is Vitest's to apply, and already has been.
       const flagged = await hotProject("auto");
-      run(flagged.plugin, flagged.config, { maxWorkers: 1 });
+      run(flagged.plugin, flagged.config, { maxWorkers: 1 }, flagged.cfg);
       expect(flagged.config.pool).toBe("threads");
       expect(flagged.config.maxWorkers).toBe(1);
       err.mockRestore();
@@ -1192,15 +1199,15 @@ describe("plugin engine routing", () => {
         [{ isolate: false }, /--no-isolate was passed/],
         [{ maxWorkers: 1 }, /maxWorkers is 1/],
       ] as const) {
-        const { plugin, config } = await hotProject(true);
-        expect(() => run(plugin, config, cli)).toThrow(reason);
+        const { plugin, config, cfg } = await hotProject(true);
+        expect(() => run(plugin, config, cli, cfg)).toThrow(reason);
       }
     });
 
     it("refuses a VM pool passed on the command line, hot or not", async () => {
       for (const hotRuntime of ["auto", false]) {
-        const { plugin, config } = await hotProject(hotRuntime);
-        expect(() => run(plugin, config, { pool: "vmThreads" }), String(hotRuntime)).toThrow(
+        const { plugin, config, cfg } = await hotProject(hotRuntime);
+        expect(() => run(plugin, config, { pool: "vmThreads" }, cfg), String(hotRuntime)).toThrow(
           /cannot run on the 'vmThreads' pool/,
         );
       }
@@ -1216,12 +1223,12 @@ describe("plugin engine routing", () => {
     });
 
     it("fails by name when a project shares a server without the plugin's setup", async () => {
-      const { plugin, config } = await hotProject("auto");
-      expect(() => run(plugin, { ...config, setupFiles: [] }, {})).toThrow(
+      const { plugin, config, cfg } = await hotProject("auto");
+      expect(() => run(plugin, { ...config, setupFiles: [] }, {}, cfg)).toThrow(
         /SHARED_VITE_SERVER|shares a Vite server/,
       );
       // The project that does carry it runs.
-      expect(() => run(plugin, config, {})).not.toThrow();
+      expect(() => run(plugin, config, {}, cfg)).not.toThrow();
     });
 
     it("keys projects by Vitest's root, which test.root overrides", async () => {
@@ -1234,7 +1241,7 @@ describe("plugin engine routing", () => {
         SERVE_ENV,
       );
       const config = { ...cfg.test, root: testRoot, pool: "vitest-native" };
-      run(plugin, config, { pool: "forks" });
+      run(plugin, config, { pool: "forks" }, cfg);
       expect(config.isolate).toBe(true);
       err.mockRestore();
     });
@@ -1257,7 +1264,7 @@ describe("plugin engine routing", () => {
             maxWorkers: 7,
           },
         },
-        project: { config },
+        project: { config, vite: { config: cfg } },
       });
       expect(config.maxWorkers).toBe(7);
       err.mockRestore();
@@ -1281,7 +1288,7 @@ describe("plugin engine routing", () => {
             maxWorkers: cfg.test.maxWorkers,
           },
         },
-        project: { config },
+        project: { config, vite: { config: cfg } },
       });
       expect(cfg.test.maxWorkers).toBeLessThan(7);
       expect(config.maxWorkers).toBe(7);
@@ -1315,17 +1322,17 @@ describe("plugin engine routing", () => {
           { root: hotRoot, test: { maxWorkers: 3 } },
           SERVE_ENV,
         );
-        return { plugin, pool: cfg.test.pool, config: { root: hotRoot, ...cfg.test } };
+        return { plugin, pool: cfg.test.pool, config: { root: hotRoot, ...cfg.test }, cfg };
       }
       const envPlan = (config: any) => JSON.parse(config.env.VITEST_NATIVE_MEMORY_PLAN);
       afterEach(() => vi.restoreAllMocks());
 
       it("rebuilds the memory plan for --maxWorkers, above the automatic count", async () => {
-        const { plugin, pool, config } = await hotWithPool("auto");
+        const { plugin, pool, config, cfg } = await hotWithPool("auto");
         expect(config.maxWorkers).toBe(3);
         const planned = poolWorker(pool).memoryLimit;
         host(4 * GIB);
-        run(plugin, config, { maxWorkers: 10, pool: "vitest-native" });
+        run(plugin, config, { maxWorkers: 10, pool: "vitest-native" }, cfg);
         expect(config.pool).toBe("vitest-native");
         expect(config.isolate).toBe(false);
         expect(config.maxWorkers).toBe(10);
@@ -1345,11 +1352,14 @@ describe("plugin engine routing", () => {
       it("caps it to what memory admits, with a warning, and keeps hot", async () => {
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         for (const hotRuntime of ["auto", true]) {
-          const { plugin, pool, config } = await hotWithPool(hotRuntime);
+          const { plugin, pool, config, cfg } = await hotWithPool(hotRuntime);
           host(2 * GIB);
           // VITEST_MAX_WORKERS reaches the resolved config with no CLI flag at all.
           config.maxWorkers = 8;
-          plugin.configureVitest({ vitest: { config: { cliOptions: {} } }, project: { config } });
+          plugin.configureVitest({
+            vitest: { config: { cliOptions: {} } },
+            project: { config, vite: { config: cfg } },
+          });
           expect(config.isolate, String(hotRuntime)).toBe(false);
           expect(config.maxWorkers).toBe(4);
           expect(envPlan(config)).toMatchObject({ requestedWorkers: 8, maxWorkers: 4 });
@@ -1382,7 +1392,7 @@ describe("plugin engine routing", () => {
         const config = { root: hotRoot, ...capped.cfg.test };
         capped.plugin.configureVitest({
           vitest: { config: { cliOptions: {} } },
-          project: { config },
+          project: { config, vite: { config: capped.cfg } },
         });
         expect(config.isolate).toBe(false);
         expect(warn).toHaveBeenCalledWith(
@@ -1402,7 +1412,7 @@ describe("plugin engine routing", () => {
         );
         const config = { root: hotRoot, ...cfg.test };
         expect(config.maxWorkers).toBe(4);
-        const self = { name: "native", config };
+        const self = { name: "native", config, vite: { config: cfg } };
         const other = { name: "plain", config: { maxWorkers: 8 } };
         plugin.configureVitest({
           vitest: { config: { cliOptions: {}, maxWorkers: 8 }, projects: [self, other] },
@@ -1428,7 +1438,7 @@ describe("plugin engine routing", () => {
         const config = { root: hotRoot, ...cfg.test };
         const before = config.env.VITEST_NATIVE_MEMORY_PLAN;
         expect(config.maxWorkers).toBe(4);
-        run(plugin, config, { maxWorkers: 8, pool: "vitest-native" });
+        run(plugin, config, { maxWorkers: 8, pool: "vitest-native" }, cfg);
         expect(config.maxWorkers).toBe(4);
         expect(config.env.VITEST_NATIVE_MEMORY_PLAN).toBe(before);
         expect(warn.mock.calls.filter(([m]) => /capped maxWorkers/.test(m))).toHaveLength(1);
@@ -1445,36 +1455,36 @@ describe("plugin engine routing", () => {
         const config = { root: hotRoot, ...cfg.test };
         log.mockClear();
         host(4 * GIB);
-        run(plugin, config, { maxWorkers: 6, pool: "vitest-native" });
+        run(plugin, config, { maxWorkers: 6, pool: "vitest-native" }, cfg);
         expect(log).toHaveBeenCalledWith(
           expect.stringContaining("workers requested/admitted/selected: 6 / 11 / 6"),
         );
       });
 
       it("leaves the plan alone when Vitest kept the planned count", async () => {
-        const { plugin, pool, config } = await hotWithPool("auto");
+        const { plugin, pool, config, cfg } = await hotWithPool("auto");
         const before = config.env.VITEST_NATIVE_MEMORY_PLAN;
         const limit = poolWorker(pool).memoryLimit;
         host(4 * GIB);
-        run(plugin, config, { maxWorkers: 3, pool: "vitest-native" });
+        run(plugin, config, { maxWorkers: 3, pool: "vitest-native" }, cfg);
         expect(config.env.VITEST_NATIVE_MEMORY_PLAN).toBe(before);
         expect(poolWorker(pool).memoryLimit).toBe(limit);
       });
 
       it("keeps a hotRuntime.memoryLimit the user set", async () => {
-        const { plugin, pool, config } = await hotWithPool({ memoryLimit: 123 * 1024 * 1024 });
+        const { plugin, pool, config, cfg } = await hotWithPool({ memoryLimit: 123 * 1024 * 1024 });
         host(4 * GIB);
-        run(plugin, config, { maxWorkers: 6, pool: "vitest-native" });
+        run(plugin, config, { maxWorkers: 6, pool: "vitest-native" }, cfg);
         expect(config.maxWorkers).toBe(6);
         expect(poolWorker(pool).memoryLimit).toBe(123 * 1024 * 1024);
         expect(poolWorker(pool).memoryPlan).toMatchObject({ maxWorkers: 6 });
       });
 
       it("leaves allowUnboundedMemory's worker count to Vitest", async () => {
-        const { plugin, config } = await hotWithPool({ allowUnboundedMemory: true });
+        const { plugin, config, cfg } = await hotWithPool({ allowUnboundedMemory: true });
         const before = config.env.VITEST_NATIVE_MEMORY_PLAN;
         host(2 * GIB);
-        run(plugin, config, { maxWorkers: 12, pool: "vitest-native" });
+        run(plugin, config, { maxWorkers: 12, pool: "vitest-native" }, cfg);
         expect(config.maxWorkers).toBe(12);
         expect(config.env.VITEST_NATIVE_MEMORY_PLAN).toBe(before);
       });
@@ -1482,9 +1492,9 @@ describe("plugin engine routing", () => {
       it("gives Vitest's count back when the capped count conflicts with its group", async () => {
         const err = quiet();
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        const { plugin, config } = await hotWithPool("auto");
+        const { plugin, config, cfg } = await hotWithPool("auto");
         // Vitest 5 copies --maxWorkers into every project, so the plain one runs eight.
-        const self = { name: "native", config };
+        const self = { name: "native", config, vite: { config: cfg } };
         const other = { name: "plain", config: { maxWorkers: 8 } };
         host(2 * GIB);
         Object.assign(config, { maxWorkers: 8, pool: "vitest-native" });
@@ -1505,8 +1515,8 @@ describe("plugin engine routing", () => {
 
     it("falls back when another project in its group runs a different worker count", async () => {
       const err = quiet();
-      const { plugin, config } = await hotProject("auto");
-      const self = { name: "native", config };
+      const { plugin, config, cfg } = await hotProject("auto");
+      const self = { name: "native", config, vite: { config: cfg } };
       // A plain project beside it: Vitest would resolve its worker count to 9 on 10 CPUs.
       const other = { name: "mock", config: { maxWorkers: config.maxWorkers + 5 } };
       plugin.configureVitest({
@@ -1520,7 +1530,11 @@ describe("plugin engine routing", () => {
       );
 
       const explicit = await hotProject(true);
-      const explicitSelf = { name: "native", config: explicit.config };
+      const explicitSelf = {
+        name: "native",
+        config: explicit.config,
+        vite: { config: explicit.cfg },
+      };
       expect(() =>
         explicit.plugin.configureVitest({
           vitest: { config: { cliOptions: {} }, projects: [explicitSelf, other] },
@@ -1531,7 +1545,11 @@ describe("plugin engine routing", () => {
       // Its own group keeps hot.
       const separate = await hotProject("auto");
       separate.config.sequence = { groupOrder: 1 };
-      const separateSelf = { name: "native", config: separate.config };
+      const separateSelf = {
+        name: "native",
+        config: separate.config,
+        vite: { config: separate.cfg },
+      };
       separate.plugin.configureVitest({
         vitest: { config: { cliOptions: {} }, projects: [separateSelf, other] },
         project: separateSelf,
@@ -1546,12 +1564,13 @@ describe("plugin engine routing", () => {
       const err = quiet();
       const plugin = reactNative({ engine: "native", hotRuntime: "auto" }) as any;
       const roots = [hotRoot, path.join(hotRoot, "tests")];
-      const configs = [];
+      const projects = [];
       for (const root of roots) {
         const cfg = await runPluginConfig(plugin, { root, test: { maxWorkers: 2 } }, SERVE_ENV);
-        configs.push({ root, ...cfg.test, pool: "vitest-native" });
+        projects.push({ config: { root, ...cfg.test, pool: "vitest-native" }, cfg });
       }
-      for (const config of configs) run(plugin, config, { pool: "forks" });
+      for (const { config, cfg } of projects) run(plugin, config, { pool: "forks" }, cfg);
+      const configs = projects.map((p) => p.config);
       // The flag lands in every project; only the revert restores per-file isolation.
       expect(configs.map((c) => c.isolate)).toEqual([true, true]);
       for (const config of configs) {
