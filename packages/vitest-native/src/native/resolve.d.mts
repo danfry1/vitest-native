@@ -50,3 +50,10 @@ export declare function existsExact(file: string): boolean;
  * answered from one listing of their shared directory; null when none does.
  */
 export declare function firstExact(prefix: string, suffixes: readonly string[]): string | null;
+
+/**
+ * A directory's entries, name to whether the entry is a symbolic link; an empty map for
+ * a missing directory, and null when it cannot be read this time. Kept while the
+ * directory is unchanged, so the same map means an unchanged directory.
+ */
+export declare function listDirectory(dir: string): Map<string, boolean> | null;

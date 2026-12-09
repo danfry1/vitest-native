@@ -33,6 +33,8 @@ type Library = {
   installed?: boolean;
   /** The peer's name: an Expo-like package, or `expo` itself. */
   name?: string;
+  /** More of the project's files, by path from its root; PEER is the peer's name. */
+  files?: Record<string, string>;
 };
 
 /**
@@ -45,6 +47,7 @@ function library({
   peer = "peer",
   installed = true,
   name = "expo-ish",
+  files = {},
 }: Library = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-project-peer-")));
   roots.push(root);
@@ -77,6 +80,9 @@ function library({
     devDependencies: { "react-native": "*" },
   });
   write(path.join(root, "src", "index.ts"), source.replace("PEER", name));
+  for (const [file, content] of Object.entries(files)) {
+    write(path.join(root, file), content.replace("PEER", name));
+  }
   link(store("react-native"), path.join(root, "node_modules", "react-native"));
   if (installed) link(store(name), path.join(root, "node_modules", name));
   return root;
@@ -150,6 +156,51 @@ describe("ecosystem detection: a project's own peer (#977)", () => {
     ]) {
       expect(detectEcosystemPackages(library({ source })), source).not.toContain("core-ish");
     }
+  });
+
+  it("detects a peer only the project's tests import, and walks it", () => {
+    const plain = "export const plain = 1;\n";
+    const detected = detectEcosystemPackages(
+      library({
+        source: plain,
+        files: { "test/thing.test.ts": 'import { thing } from "PEER";\nthing();\n' },
+      }),
+    );
+    expect(detected).toEqual(expect.arrayContaining(["expo-ish", "core-ish"]));
+    expect(
+      detectEcosystemPackages(
+        library({
+          name: "expo",
+          source: plain,
+          files: { "src/__tests__/index.test.tsx": 'import "PEER";\n' },
+        }),
+      ),
+    ).toContain("expo");
+  });
+
+  it("does not read a nested package, a declaration file or a dot-directory as the project's", () => {
+    const plain = "export const plain = 1;\n";
+    const detected = detectEcosystemPackages(
+      library({
+        source: plain,
+        files: {
+          "example/package.json": '{ "name": "example" }\n',
+          "example/App.tsx": 'import { thing } from "PEER";\n',
+          "types/peer.d.ts": 'import { thing } from "PEER";\n',
+          ".storybook/main.ts": 'import { thing } from "PEER";\n',
+        },
+      }),
+    );
+    expect(detected).not.toContain("core-ish");
+  });
+
+  it("does not follow a linked directory out of the project", () => {
+    const root = library({ source: "export const plain = 1;\n" });
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-project-peer-out-")));
+    roots.push(outside);
+    write(path.join(outside, "uses.ts"), 'import { thing } from "expo-ish";\n');
+    fs.symlinkSync(outside, path.join(root, "linked"), "junction");
+    expect(detectEcosystemPackages(root)).not.toContain("core-ish");
   });
 
   it("does not detect a peer that is not installed", () => {

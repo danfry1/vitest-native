@@ -122,12 +122,14 @@ installed package that depends on React Native, whether or not the project decla
 (ADR-0004 rule 5). Two rules decide which other packages join that set:
 
 - **Dependencies are walked from what the run declares.** The packages the project
-  declares, the peers its own source imports, packages named in `transform`, and the
-  workspace members it reaches seed a walk through runtime `dependencies`, and every
-  package the walk reaches is compiled. A project's peer counts as declared only when its
-  source imports it (#977: a library listing `expo` only as a peer, whose import Vite
-  loaded while Node loaded the files expo requires), so a peer-only `expo` the source never
-  imports does not install Expo's runtime (#432). Each
+  declares, the peers it imports, packages named in `transform`, and the workspace
+  members it reaches seed a walk through runtime `dependencies`, and every package the
+  walk reaches is compiled. A project's peer counts as declared only when the project's
+  own files import it: its runtime files, or else any file in its directory, tests
+  included, leaving out `node_modules`, dot-directories and nested packages (#977: a
+  library listing `expo` only as a peer, whose import Vite loaded while Node loaded the
+  files expo requires). Only the run's own manifests count, not a workspace sibling's, so
+  a peer-only `expo` the project never imports does not install Expo's runtime (#432). Each
   installed copy is walked: a package installed twice (hoisted, and nested where another
   version is needed) loads each copy's own dependencies.
 - **A detected package the run does not declare is not walked:** one found only because it

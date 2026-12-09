@@ -6,6 +6,7 @@ import { babelParser, isPlainJavaScript, type Parse } from "./plain-javascript.j
 import { AUTO_DETECT_PRESETS } from "../preset-map.js";
 import { containsPath, dependencyDirOf, type PackageDirOf } from "./match.mjs";
 import { relativeToRoot } from "./root-spelling.mjs";
+import { listDirectory } from "./resolve.mjs";
 import { mainFieldFile } from "./shared-resolver.mjs";
 import { REACT_DEDUPE } from "./react-dedupe.mjs";
 
@@ -106,6 +107,9 @@ const MAX_RUNTIME_FILES = 5000;
 // A bare package specifier (not a path, a URL, a builtin or a template's `${…}`).
 const PACKAGE_SPECIFIER = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:\/|$)/;
 const runtimeMemo = new Map<string, Set<string>>();
+const ownMemo = new Map<string, Set<string>>();
+/** Source a project's own files are written in (type declarations excluded). */
+const OWN_SOURCE = /\.[cm]?[jt]sx?$/;
 
 /**
  * A TypeScript source's extensions for a JavaScript one: a TypeScript library imports its
@@ -203,17 +207,68 @@ function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<str
 }
 
 /**
- * The peers a project manifest lists that its own source imports (runtimeImports), by
- * name: the peers that load when its code runs. Whether they are installed is checked
- * where each name is resolved, as for any declared name.
+ * The packages a project's own files import, by name: every source file in its
+ * directory, tests, setup files and helpers included, with comments and type-only imports
+ * left out. `node_modules`, dot-directories and nested packages (a directory with its own
+ * package.json, such as an example app) are not the project's. At most
+ * MAX_RUNTIME_FILES files are read. Read once per directory per detection (ownMemo is
+ * cleared with runtimeMemo).
+ */
+function ownImports(dir: string): Set<string> {
+  let names = ownMemo.get(dir);
+  if (names) return names;
+  names = new Set<string>();
+  ownMemo.set(dir, names);
+  const pending = [dir];
+  let read = 0;
+  while (pending.length > 0 && read < MAX_RUNTIME_FILES) {
+    const current = pending.pop() as string;
+    // listDirectory answers an unreadable directory with no entries (or null).
+    for (const [name, isLink] of listDirectory(current) ?? []) {
+      if (name === "node_modules" || name.startsWith(".")) continue;
+      const full = path.join(current, name);
+      const stat = fs.statSync(full, { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (stat.isDirectory()) {
+        // A linked directory can lead out of the project or back into it.
+        if (isLink || fs.existsSync(path.join(full, "package.json"))) continue;
+        pending.push(full);
+      } else if (
+        stat.isFile() &&
+        OWN_SOURCE.test(name) &&
+        !/\.d\.[cm]?ts$/.test(name) &&
+        read < MAX_RUNTIME_FILES
+      ) {
+        read++;
+        const code = fs.readFileSync(full, "utf8").replace(COMMENT, "$1").replace(TYPE_ONLY, "");
+        for (const match of code.matchAll(SPECIFIER)) {
+          const specifier = match[1];
+          if (specifier.startsWith(".") || !PACKAGE_SPECIFIER.test(specifier)) continue;
+          const parts = specifier.split("/");
+          names.add(specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]);
+        }
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * The peers a project manifest lists that the project loads, by name: those its runtime
+ * files import (runtimeImports), and otherwise those any of its own files import
+ * (ownImports), as a test that imports a peer the source does not. The second scan runs
+ * only for a peer the first did not find. Whether they are installed is checked where
+ * each name is resolved, as for any declared name.
  */
 function importedPeers(dir: string, manifest: Record<string, unknown>): string[] {
   const peers = manifest.peerDependencies;
   if (!peers || typeof peers !== "object") return [];
   const names = Object.keys(peers as object);
   if (names.length === 0) return [];
-  const imported = runtimeImports(dir, manifest);
-  return names.filter((name) => imported.has(name));
+  const runtime = runtimeImports(dir, manifest);
+  if (names.every((name) => runtime.has(name))) return names;
+  const own = ownImports(dir);
+  return names.filter((name) => runtime.has(name) || own.has(name));
 }
 
 /**
@@ -725,6 +780,7 @@ export function detectEcosystemPackages(
 ): string[] {
   // Per detection, so a reinstall in a watch session is read afresh.
   runtimeMemo.clear();
+  ownMemo.clear();
   // More than one root because `manifestsFrom` only walks UP. In a workspace the
   // run root is often above the package under test — Nx invokes tasks from the
   // workspace root, and Vitest's root defaults to the working directory — and the
