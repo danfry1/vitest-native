@@ -64,6 +64,7 @@ import type { LoadChain } from "./project-jsx.js";
 import { detectEngine } from "./native/detect.js";
 import {
   aliasReachedPaths,
+  closureReaches,
   detectEcosystemPackages,
   MAX_RUNTIME_FILES,
   testFileImports,
@@ -2255,9 +2256,16 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
   // One project-scoped owner/transform/reset policy. Config, the Vite fallback
   // transform, runtime serialization and diagnostics all consume this same object.
   let nativeOwnership: NativeOwnershipPolicy | null = null;
-  const assertInlineOwnership = (inline: unknown) => {
-    if (engine !== "native" || !nativeOwnership) return;
-    const conflicts = findNativeInlineConflicts(nativeOwnership, inline);
+  // Each project's policy, by directoryKey of its root: a reactNative() shared by several
+  // Vitest projects (`extends: true`) builds one per project, and the run's test files can
+  // replace one project's (#998) without touching another's.
+  const ownershipByRoot = new Map<string, NativeOwnershipPolicy>();
+  const ownershipFor = (root?: string): NativeOwnershipPolicy | null =>
+    (root === undefined ? undefined : ownershipByRoot.get(directoryKey(path.resolve(root)))) ??
+    (ownershipByRoot.size === 1 ? [...ownershipByRoot.values()][0] : nativeOwnership);
+  const assertInlineOwnership = (inline: unknown, policy = nativeOwnership) => {
+    if (engine !== "native" || !policy) return;
+    const conflicts = findNativeInlineConflicts(policy, inline);
     if (conflicts.length === 0) return;
     const selection = conflicts.includes("*")
       ? "server.deps.inline:true"
@@ -2573,13 +2581,17 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     // factory's `jest.requireActual` to Vite (jest-compat/transform.ts). Null until
     // config() has built the policy, and under the mock engine.
     api: {
-      nativeOwnership: (): NativeOwnershipPolicy | null => nativeOwnership,
+      nativeOwnership: (root?: string): NativeOwnershipPolicy | null => ownershipFor(root),
       // For the coverage provider (native/coverage-v8.mjs): how to reproduce what Node
       // ran for a file this project's tests load through Node, or null for a file Vite
       // loads (and under the mock engine).
-      nodeCoverageTarget: (file: string): { root: string; platform: string } | null => {
-        if (engine !== "native" || nativeOwnership === null) return null;
-        if (nativeOwnership.decideFile(file).owner !== "node") return null;
+      nodeCoverageTarget: (
+        file: string,
+        root?: string,
+      ): { root: string; platform: string } | null => {
+        const policy = ownershipFor(root);
+        if (engine !== "native" || policy === null) return null;
+        if (policy.decideFile(file).owner !== "node") return null;
         return { root: alignRoot, platform };
       },
       // For jestMockTransform(): what this plugin already stands in for a package with,
@@ -3063,6 +3075,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           fields.scanFoundDependencies = derived.scanFoundDependencies;
         }
         nativeOwnership = derived.policy;
+        ownershipByRoot.set(directoryKey(resolvedRoot), derived.policy);
         if (derived.unloadedPeers.length > 0) {
           pendingTestPeers.set(directoryKey(resolvedRoot), {
             peers: derived.unloadedPeers,
@@ -3423,7 +3436,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       const finalInline = (
         config as unknown as { test?: { server?: { deps?: { inline?: unknown } } } }
       ).test?.server?.deps?.inline;
-      assertInlineOwnership(finalInline);
+      assertInlineOwnership(finalInline, ownershipFor(config.root));
 
       const duplicateReact = findDuplicateReact(
         (specifier, from) => {
@@ -3903,8 +3916,12 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       // matchers. This catches indirect noExternal settings and later plugin merges
       // that config-time pattern checks cannot predict.
       if (engine === "native") {
-        if (!nativeOwnership) return undefined;
-        const conflict = findNativeOwnershipConflict(nativeOwnership, id, "vite");
+        const policy = ownershipFor(
+          (this as { environment?: { config?: { root?: string } } } | undefined)?.environment
+            ?.config?.root,
+        );
+        if (!policy) return undefined;
+        const conflict = findNativeOwnershipConflict(policy, id, "vite");
         if (!conflict) return withOwnershipMarker(code, id);
         throw new VitestNativeError(
           "MODULE_OWNER_CONFLICT",
@@ -4002,18 +4019,21 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
     ).filter(
       (file): file is string => typeof file === "string" && !containsPath(ownPackageDir, file),
     );
-    const scan = testFileImports([...testFiles, ...setupFiles], babelParser(root));
+    const scan = testFileImports([...testFiles, ...setupFiles], babelParser(root), root);
     if (scan.truncated) pending.truncated(scan.names);
-    const imports = scan.names;
+    // A peer loads when the files import it, or import a package that depends on it: a
+    // test importing react-native-gesture-handler loads react-native (#1001's shape).
+    const unimported = pending.peers.filter((peer) => !scan.names.has(peer));
+    const imports = new Set([...scan.names, ...closureReaches(scan.names, unimported, root)]);
     if (!pending.peers.some((peer) => imports.has(peer))) return {};
-    const previous = nativeOwnership;
+    const previous = ownershipFor(root);
     const derived = pending.derive(imports);
-    nativeOwnership = derived.policy;
+    ownershipByRoot.set(directoryKey(root), derived.policy);
     const replaced = new Set((previous?.externalPatterns ?? []).map(String));
     const external = deps!.external as unknown[];
     const kept = external.filter((pattern) => !replaced.has(String(pattern)));
     external.splice(0, external.length, ...kept, ...derived.policy.externalPatterns);
-    assertInlineOwnership(deps!.inline);
+    assertInlineOwnership(deps!.inline, derived.policy);
     const changes: Partial<ProjectContextFields> = {
       ...ownershipFields(derived.policy, diagnostics),
       projectDirs: derived.projectDirs.length > 0 ? derived.projectDirs : undefined,

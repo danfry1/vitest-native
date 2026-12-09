@@ -408,12 +408,17 @@ function staticImports(
  * `vi.importActual("…")` and `jest.requireActual("…")` in it, wherever it is: a test file's
  * imports inside its tests load as surely as its top-level ones (testFileImports).
  */
-function moduleImports(parse: Parse, file: string, anywhere = false): string[] {
+function moduleImports(
+  parse: Parse,
+  file: string,
+  anywhere = false,
+  text = fs.readFileSync(file, "utf8"),
+): string[] {
   const typescript = /\.[cm]?tsx?$/.test(file);
   let program: { body: Array<Record<string, any>> };
   try {
     program = (
-      parse(fs.readFileSync(file, "utf8"), {
+      parse(text, {
         sourceType: "unambiguous",
         allowReturnOutsideFunction: true,
         errorRecovery: true,
@@ -602,6 +607,7 @@ function loadsAnywhere(node: unknown, found: string[]): void {
 export function testFileImports(
   files: readonly string[],
   parse: Parse | null,
+  root: string,
   limit = MAX_RUNTIME_FILES,
 ): StaticImports {
   const names = new Set<string>();
@@ -616,10 +622,23 @@ export function testFileImports(
     const [file, entry] = pending.pop() as [string, boolean];
     if (seen.has(file) || file.endsWith(".json")) continue;
     seen.add(file);
-    for (const specifier of moduleImports(parse, file, entry)) {
+    const text = fs.readFileSync(file, "utf8");
+    // Parsed only when its text names a package: a file that imports only by relative
+    // path has its specifiers read from the text, to follow them.
+    const specifiers = [...text.replace(COMMENT, "$1").matchAll(SPECIFIER)].map((m) => m[1]);
+    for (const specifier of specifiers.some((s) => !s.startsWith("."))
+      ? moduleImports(parse, file, entry, text)
+      : specifiers) {
       if (specifier.startsWith(".")) {
+        // The project's own files only: a relative import out of the project is not a
+        // test helper of its.
         const target = runtimeFile(path.resolve(path.dirname(file), specifier));
-        if (target && !NODE_MODULES_DIR.test(target)) pending.push([target, false]);
+        if (
+          target &&
+          containsPath(root, target) &&
+          !NODE_MODULES_DIR.test(relativeToRoot(root, target))
+        )
+          pending.push([target, false]);
       } else if (PACKAGE_SPECIFIER.test(specifier)) {
         const parts = specifier.split("/");
         names.add(specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]);
@@ -627,6 +646,48 @@ export function testFileImports(
     }
   }
   return { names, truncated: false };
+}
+
+/**
+ * Which of `targets` the installed packages named in `names` reach through their
+ * `dependencies`, `peerDependencies` and `optionalDependencies`, each resolved from the
+ * package that lists it, as Node resolves it (#998). A test that imports
+ * react-native-gesture-handler loads react-native, a peer of it, as surely as one that
+ * imports react-native. At most `limit` packages are read; the walk stops once every
+ * target is reached.
+ */
+export function closureReaches(
+  names: Iterable<string>,
+  targets: readonly string[],
+  fromDir: string,
+  dirOf: PackageDirOf = dependencyDirOf,
+  limit = MAX_RUNTIME_FILES,
+): Set<string> {
+  const wanted = new Set(targets);
+  const reached = new Set<string>();
+  const pending: [string, string][] = [...names].map((name): [string, string] => [name, fromDir]);
+  const seen = new Set<string>();
+  while (pending.length > 0 && reached.size < wanted.size && seen.size < limit) {
+    const [name, from] = pending.pop() as [string, string];
+    const dir = dirOf(name, from);
+    if (!dir || seen.has(dir)) continue;
+    seen.add(dir);
+    let manifest: Record<string, unknown>;
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+      const deps = manifest[field];
+      if (!deps || typeof deps !== "object") continue;
+      for (const dep of Object.keys(deps as object)) {
+        if (wanted.has(dep)) reached.add(dep);
+        else pending.push([dep, dir]);
+      }
+    }
+  }
+  return reached;
 }
 
 /** Manifest fields that make a package part of the React Native ecosystem. */

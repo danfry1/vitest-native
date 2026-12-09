@@ -112,7 +112,7 @@ function nativeApi(project) {
  * when Vite loads the file (or the project does not use the native engine).
  */
 export function nodeSource(file, project, toolchain) {
-  const target = nativeApi(project)?.nodeCoverageTarget?.(file);
+  const target = nativeApi(project)?.nodeCoverageTarget?.(file, project?.config?.root);
   if (!target) return null;
   let src;
   try {

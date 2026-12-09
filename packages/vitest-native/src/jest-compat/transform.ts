@@ -676,7 +676,7 @@ export function jestMockTransform(options: JestMockTransformOptions = {}): Plugi
       const native = config.plugins.find((plugin) => plugin.name === "vitest-native") as
         | {
             api?: {
-              nativeOwnership?: () => Ownership | null;
+              nativeOwnership?: (root?: string) => Ownership | null;
               packageCoveredBy?: (spec: string) => string | null;
             };
           }
@@ -689,7 +689,8 @@ export function jestMockTransform(options: JestMockTransformOptions = {}): Plugi
       const list = (value: unknown) =>
         Array.isArray(value) ? value : value == null ? [] : [value];
       project = {
-        ownership: () => native?.api?.nativeOwnership?.() ?? null,
+        // This project's policy: a reactNative() shared by several projects keeps one each.
+        ownership: () => native?.api?.nativeOwnership?.(config.root) ?? null,
         coveredBy: (spec) => native?.api?.packageCoveredBy?.(spec) ?? null,
         inline: list(deps?.inline),
         external: list(deps?.external),
