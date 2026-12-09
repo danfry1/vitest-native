@@ -649,6 +649,26 @@ export function testFileImports(
 }
 
 /**
+ * A package's manifest, and the real directory it is installed in, as Node finds it
+ * from `fromDir` (dependencyDirOf). Not `require.resolve("<name>/package.json")`
+ * alone: an installed package whose `exports` map leaves out `./package.json` refuses
+ * that request, and was silently never detected or compiled (expo-symbols 57, whose
+ * ES module build Node then ran raw). A workspace member is still found only through
+ * that request; dependencyDirOf says why.
+ */
+type Installed = { manifest: Record<string, unknown>; dir: string };
+function installedAt(dirOf: PackageDirOf, fromDir: string, name: string): Installed | null {
+  const dir = dirOf(name, fromDir);
+  if (!dir) return null;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    return { manifest: manifest as Record<string, unknown>, dir };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Which of `targets` the installed packages named in `names` reach through their
  * `dependencies`, `peerDependencies` and `optionalDependencies`, each resolved from the
  * package that lists it, as Node resolves it (#998). A test that imports
@@ -669,15 +689,10 @@ export function closureReaches(
   const seen = new Set<string>();
   while (pending.length > 0 && reached.size < wanted.size && seen.size < limit) {
     const [name, from] = pending.pop() as [string, string];
-    const dir = dirOf(name, from);
-    if (!dir || seen.has(dir)) continue;
+    const installed = installedAt(dirOf, from, name);
+    if (!installed || seen.has(installed.dir)) continue;
+    const { manifest, dir } = installed;
     seen.add(dir);
-    let manifest: Record<string, unknown>;
-    try {
-      manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-    } catch {
-      continue;
-    }
     for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {
       const deps = manifest[field];
       if (!deps || typeof deps !== "object") continue;
@@ -1039,25 +1054,8 @@ export function detectEcosystemPackages(
     for (const name of importedPeers(dir, manifest, testImports)) candidates.add(name);
   }
 
-  /**
-   * A package's manifest, and the real directory it is installed in, as Node finds it
-   * from `fromDir` (dependencyDirOf). Not `require.resolve("<name>/package.json")`
-   * alone: an installed package whose `exports` map leaves out `./package.json` refuses
-   * that request, and was silently never detected or compiled (expo-symbols 57, whose
-   * ES module build Node then ran raw). A workspace member is still found only through
-   * that request; dependencyDirOf says why.
-   */
-  type Installed = { manifest: Record<string, unknown>; dir: string };
-  const installedFrom = (fromDir: string, name: string): Installed | null => {
-    const dir = dirOf(name, fromDir);
-    if (!dir) return null;
-    try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-      return { manifest: manifest as Record<string, unknown>, dir };
-    } catch {
-      return null;
-    }
-  };
+  const installedFrom = (fromDir: string, name: string): Installed | null =>
+    installedAt(dirOf, fromDir, name);
   /** Resolve a package's manifest from whichever root can see it. */
   const installedOf = (name: string): Installed | null => {
     for (const dir of declaringDirs) {
