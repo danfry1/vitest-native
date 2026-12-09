@@ -1071,7 +1071,15 @@ export function detectEcosystemPackages(
     for (const { manifest, dir } of found) {
       if (!ownerRoots.some((root) => containsPath(dir, root))) continue;
       for (const name of peerNames(manifest)) {
-        if (candidates.has(name) || skip.has(name) || name.startsWith("@react-native/")) continue;
+        if (candidates.has(name)) continue;
+        // React Native itself is never detected, but declared it seeds the run: a library
+        // with it only as a peer, which only its tests import, otherwise detected nothing
+        // at all, and the installed React Native packages its tests load had two owners.
+        if (name === "react-native") {
+          if (manifestOf(name)) unloaded.add(name);
+          continue;
+        }
+        if (skip.has(name) || name.startsWith("@react-native/")) continue;
         const pkg = manifestOf(name);
         if (pkg && dependsOnReactNative(pkg) && !ownsTheRun(name)) unloaded.add(name);
       }

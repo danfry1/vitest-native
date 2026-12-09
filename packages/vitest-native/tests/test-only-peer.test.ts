@@ -134,6 +134,89 @@ describe("a peer that only a library's tests import (#998)", () => {
     expect(peerOnly.deps.external).toEqual(devDependency.state.external);
   });
 
+  it("treats react-native itself as the test-only peer as a devDependency of it", async () => {
+    // A library with react-native only as a peer, which only its tests import.
+    const files = {
+      "test-only.test.ts":
+        'import { test } from "vitest";\nimport { Platform } from "react-native";\ntest("runs", () => Platform);\n',
+    };
+    const peerOnly = [
+      {
+        file: "package.json",
+        find: '"dependencies": {\n    "react-native": "*"\n  },\n  ',
+        replace: "",
+      },
+      { file: "package.json", find: '"expo": "*",\n    ', replace: "" },
+    ];
+    const devDependency = [
+      { file: "package.json", find: '"dependencies": {', replace: '"devDependencies": {' },
+      { file: "package.json", find: '"expo": "*",\n    ', replace: "" },
+    ];
+    const peer = await run({ files, edits: peerOnly });
+    const dev = await run({ files, edits: devDependency });
+    expect(peer.state).toEqual(dev.state);
+  });
+
+  it("treats react-native as a peer the tests reach through gesture-handler as a devDependency of it", async () => {
+    const files = {
+      "test-only.test.ts":
+        'import { test } from "vitest";\nimport { GestureHandlerRootView } from "react-native-gesture-handler";\ntest("runs", () => GestureHandlerRootView);\n',
+    };
+    const gestureHandler =
+      '"devDependencies": {\n    "react-native-gesture-handler": "*"\n  },\n  ';
+    const peerOnly = [
+      {
+        file: "package.json",
+        find: '"dependencies": {\n    "react-native": "*"\n  },\n  ',
+        replace: gestureHandler,
+      },
+      { file: "package.json", find: '"expo": "*",\n    ', replace: "" },
+    ];
+    const devDependency = [
+      {
+        file: "package.json",
+        find: '"dependencies": {\n    "react-native": "*"\n  },\n  ',
+        replace: gestureHandler.replace(
+          '"react-native-gesture-handler": "*"',
+          '"react-native": "*",\n    "react-native-gesture-handler": "*"',
+        ),
+      },
+      { file: "package.json", find: '"expo": "*",\n    ', replace: "" },
+    ];
+    const peer = await run({ files, edits: peerOnly });
+    const dev = await run({ files, edits: devDependency });
+    expect(nodeOwned(dev.state)).toContain("react-native-gesture-handler");
+    expect(peer.state).toEqual(dev.state);
+  });
+
+  it("treats peers the tests reach only through a peer gesture-handler as devDependencies", async () => {
+    const files = {
+      "test-only.test.ts":
+        'import { test } from "vitest";\nimport { GestureHandlerRootView } from "react-native-gesture-handler";\ntest("runs", () => GestureHandlerRootView);\n',
+    };
+    const peers = '"react-native-gesture-handler": "*",\n    "react-native": "*"';
+    const peerOnly = [
+      {
+        file: "package.json",
+        find: '"dependencies": {\n    "react-native": "*"\n  },\n  ',
+        replace: "",
+      },
+      { file: "package.json", find: '"expo": "*",\n    "react-native": "*"', replace: peers },
+    ];
+    const devDependency = [
+      {
+        file: "package.json",
+        find: '"dependencies": {\n    "react-native": "*"\n  }',
+        replace: `"devDependencies": {\n    ${peers}\n  }`,
+      },
+      { file: "package.json", find: '"expo": "*",\n    "react-native": "*"', replace: peers },
+    ];
+    const peer = await run({ files, edits: peerOnly });
+    const dev = await run({ files, edits: devDependency });
+    expect(nodeOwned(dev.state)).toContain("react-native-gesture-handler");
+    expect(peer.state).toEqual(dev.state);
+  });
+
   it("keys the transform cache by the ownership the test files add", async () => {
     // The same fixture apart from the test file, which the key does not cover: the
     // key differs only through the ownership the test's import adds.
