@@ -750,7 +750,7 @@
       "class": "ownership",
       "title": "A library's peer-only expo has two owners, and Expo's runtime installs mid-run",
       "source": "#977",
-      "fixedBy": "#977 fix",
+      "fixedBy": "#995",
       "fixRef": "02de234a",
       "bugSignature": "^peer-only\\.test\\.ts: (AssertionError: )?Expo's runtime was installed at setup: expected 'undefined' to be 'function'",
       "control": {
