@@ -338,6 +338,43 @@ export function autoDetectedPresetApplies(
   );
 }
 
+/**
+ * The auto-detected presets a run applies, in AUTO_DETECT_PRESETS order: each one whose
+ * package resolves from `req` and does not test itself (presetForInstalled), that the
+ * object form of the `presets` option does not switch off (`{ svg: false }`), and that
+ * `engine` applies (autoDetectedPresetApplies). This is the one decision behind every
+ * path a preset reaches a test by: the plugin's ESM redirects, the workers' CommonJS
+ * bridge and module mocks, and the banner. The plugin makes it once per project and hands
+ * the list to the workers (`presetNames`); a mock-engine setup file loaded without the
+ * plugin makes it itself. `log` receives one line per package checked.
+ */
+export function autoDetectedPresetNames(
+  req: NodeJS.Require,
+  engine: "mock" | "native",
+  presetsOption?: unknown,
+  log?: (line: string) => void,
+): PresetName[] {
+  const option =
+    presetsOption !== null && typeof presetsOption === "object" && !Array.isArray(presetsOption)
+      ? (presetsOption as Record<string, unknown>)
+      : {};
+  const names: PresetName[] = [];
+  for (const [pkgName, preset] of Object.entries(AUTO_DETECT_PRESETS)) {
+    if (names.includes(preset)) continue;
+    if (presetForInstalled(pkgName, req) === null) {
+      log?.(`Checked for ${pkgName}: not installed or tests itself, skipping preset`);
+    } else if (option[preset] === false) {
+      log?.(`${pkgName}: the ${preset} preset is switched off by \`presets\``);
+    } else if (!autoDetectedPresetApplies(preset, engine, presetsOption)) {
+      log?.(`${pkgName} runs as itself under the ${engine} engine: no ${preset} preset`);
+    } else {
+      names.push(preset);
+      log?.(`Auto-detected ${pkgName} → enabled ${preset} preset`);
+    }
+  }
+  return names;
+}
+
 /** Whether `pkgName` at `version` runs its own test mode (SELF_TESTING_FROM_MAJOR). */
 export function testsItself(pkgName: string, version: unknown): boolean {
   const floor = SELF_TESTING_FROM_MAJOR[pkgName as keyof typeof AUTO_DETECT_PRESETS];
