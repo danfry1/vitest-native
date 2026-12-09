@@ -2085,7 +2085,7 @@
       "class": "ownership",
       "title": "A workspace library a React Native sibling's compiled CommonJS requires without declaring it is loaded twice",
       "source": "#881: the sibling's runtime entry is tsc CommonJS output, `__importStar(require(\"@m/lib\"))`",
-      "fixedBy": "#881's pull request",
+      "fixedBy": "#996",
       "fixRef": "16409487",
       "buggyRef": "c0dac8af",
       "links": {

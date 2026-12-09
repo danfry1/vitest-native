@@ -2,7 +2,7 @@
 
 - **Class:** ownership
 - **Source:** #881, the compiled form of #692's shape
-- **Fixed by:** #881's pull request
+- **Fixed by:** #996
 - **Needs:** nothing beyond this repository's install
 
 ## The bug
