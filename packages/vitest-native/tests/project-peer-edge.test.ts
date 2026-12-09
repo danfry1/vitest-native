@@ -82,6 +82,51 @@ function library({
   return root;
 }
 
+/**
+ * A workspace: packages/app depends on react-native and never imports expo;
+ * packages/ui lists expo only as a peer, imports it, and has it installed in its own
+ * node_modules. The run is rooted at one member.
+ */
+function workspace({ appUsesUi = false } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-project-peer-ws-")));
+  roots.push(root);
+  const pkg = (dir: string, fields: Record<string, unknown>) => {
+    write(path.join(dir, "package.json"), { version: "1.0.0", main: "index.js", ...fields });
+    write(path.join(dir, "index.js"), "module.exports = {};\n");
+  };
+  write(path.join(root, "package.json"), {
+    name: "ws",
+    private: true,
+    workspaces: ["packages/*"],
+  });
+  const app = path.join(root, "packages", "app");
+  const ui = path.join(root, "packages", "ui");
+  pkg(path.join(root, "node_modules", "react-native"), { name: "react-native" });
+  pkg(path.join(ui, "node_modules", "expo"), {
+    name: "expo",
+    peerDependencies: { "react-native": "*" },
+  });
+  write(path.join(app, "package.json"), {
+    name: "app",
+    version: "1.0.0",
+    main: "src/index.ts",
+    dependencies: { "react-native": "*", ...(appUsesUi ? { ui: "*" } : {}) },
+  });
+  write(path.join(app, "src", "index.ts"), 'export { View } from "react-native";\n');
+  if (appUsesUi) {
+    fs.mkdirSync(path.join(app, "node_modules"), { recursive: true });
+    fs.symlinkSync(ui, path.join(app, "node_modules", "ui"), "junction");
+  }
+  write(path.join(ui, "package.json"), {
+    name: "ui",
+    version: "1.0.0",
+    main: "src/index.ts",
+    peerDependencies: { expo: "*", "react-native": "*" },
+  });
+  write(path.join(ui, "src", "index.ts"), 'export { isRunningInExpoGo } from "expo";\n');
+  return { app, ui };
+}
+
 describe("ecosystem detection: a project's own peer (#977)", () => {
   it("detects an installed peer the project's source imports, and walks it", () => {
     expect(detectEcosystemPackages(library())).toEqual(
@@ -122,5 +167,18 @@ describe("ecosystem detection: a project's own peer (#977)", () => {
     );
     expect(unused).not.toContain("expo");
     expect(unused).not.toContain("core-ish");
+  });
+
+  it("does not read a workspace sibling's peers as the project's own (#432)", () => {
+    // The run is rooted at app, which never imports expo; only its sibling ui does.
+    expect(detectEcosystemPackages(workspace().app)).not.toContain("expo");
+  });
+
+  it("detects the peer when the run is rooted at the member that imports it", () => {
+    expect(detectEcosystemPackages(workspace().ui)).toContain("expo");
+  });
+
+  it("still reaches the peer through a sibling the app depends on (#976)", () => {
+    expect(detectEcosystemPackages(workspace({ appUsesUi: true }).app)).toContain("expo");
   });
 });
