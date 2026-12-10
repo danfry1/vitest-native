@@ -3000,6 +3000,9 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         );
         // Detection with the packages the run's test and setup files load (#998); with
         // `probeTestLoads`, its probe mode (ReachedPackages).
+        // One resolver memo for this project's detections: the run's test files cause up to
+        // two more (#998), of the same installed tree, which also keep what the first read.
+        const detectDirOf = memoizePackageDirOf(dependencyDirOf);
         const detectOwnership = (
           testImports?: ReadonlySet<string>,
           probeTestLoads?: { imports: ReadonlySet<string>; onLoaded: (names: string[]) => void },
@@ -3012,7 +3015,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
             includeRoots,
             neverTransform,
             nativePresetNames,
-            memoizePackageDirOf(dependencyDirOf),
+            detectDirOf,
             {
               compileReactNativeFieldSource:
                 ownershipModel && engine === "native"
@@ -3044,6 +3047,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
               },
               testImports,
               probeTestLoads,
+              reuseReads: testImports !== undefined || probeTestLoads !== undefined,
               onUnloadedPeers: (names) => {
                 unloadedPeers = names;
               },

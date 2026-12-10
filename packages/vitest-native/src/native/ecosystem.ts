@@ -172,7 +172,11 @@ function exportTargets(exportsField: unknown): string[] {
  * detection starts). For peer edges only: the closure walk's, and the project's own
  * peers (candidates).
  */
-function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<string> {
+function runtimeImports(
+  dir: string,
+  manifest: Record<string, unknown>,
+  until?: string,
+): Set<string> {
   let names = runtimeMemo.get(dir);
   if (names) return names;
   names = new Set<string>();
@@ -207,6 +211,9 @@ function runtimeImports(dir: string, manifest: Record<string, unknown>): Set<str
         names.add(specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]);
       }
     }
+    // `until`: the caller asks about one name, so it stops once that is found. The set is
+    // then partial, so it is not remembered.
+    if (until !== undefined && names.has(until)) return names;
   }
   runtimeMemo.set(dir, names);
   return names;
@@ -945,13 +952,19 @@ export interface ReachedPackages {
   onUnloadedPeers?: (names: string[]) => void;
   /**
    * Probe mode (#998): `onLoaded` is called with the peers onUnloadedPeers names that the
-   * run's test and setup files load, by the walk's own edges (edgesOf) from the installed
+   * run's test and setup files load, by the walk's own edges (dependencyEdges, loadedPeers) from the installed
    * packages `imports` (testFileImports) names. A peer is loaded when the files import it,
    * or when a package they reach depends on it, or loads it as a peer (loadedPeers), or,
    * for react-native, imports it from its runtime files. Detection then returns [] without
    * walking: the plugin detects again with those peers among `testImports`.
    */
   probeTestLoads?: { imports: ReadonlySet<string>; onLoaded: (names: string[]) => void };
+  /**
+   * Keep the manifests and runtime imports earlier detections read, instead of reading
+   * them afresh. For the detections the run's test files cause (#998), moments after
+   * config()'s own, of the same installed tree.
+   */
+  reuseReads?: boolean;
 }
 
 /**
@@ -1001,11 +1014,14 @@ export function detectEcosystemPackages(
     testImports,
     onUnloadedPeers,
     probeTestLoads,
+    reuseReads = false,
   }: ReachedPackages = {},
 ): string[] {
   // Per detection, so a reinstall in a watch session is read afresh.
-  runtimeMemo.clear();
-  manifestMemo.clear();
+  if (!reuseReads) {
+    runtimeMemo.clear();
+    manifestMemo.clear();
+  }
   // More than one root because `manifestsFrom` only walks UP. In a workspace the
   // run root is often above the package under test — Nx invokes tasks from the
   // workspace root, and Vitest's root defaults to the working directory — and the
@@ -1427,7 +1443,10 @@ export function detectEcosystemPackages(
    * must not compile expo and get Expo's runtime). A package the project declares is
    * walked as a seed in its own right.
    */
-  const loadedPeers = (pkg: Installed): [string, Installed][] => {
+  const loadedPeers = (
+    pkg: Installed,
+    alreadyReached: (dir: string) => boolean = (dir) => walked.has(dir),
+  ): [string, Installed][] => {
     const peers = pkg.manifest.peerDependencies;
     const peersMeta = pkg.manifest.peerDependenciesMeta as
       | Record<string, { optional?: unknown } | undefined>
@@ -1436,7 +1455,8 @@ export function detectEcosystemPackages(
     for (const peer of peers && typeof peers === "object" ? Object.keys(peers as object) : []) {
       if (excluded(peer)) continue;
       const installed = dependencyOf(pkg, peer);
-      if (!installed) continue;
+      // A package the walk already holds needs no reading of `pkg`'s imports to reach.
+      if (!installed || alreadyReached(installed.dir)) continue;
       const optional = peersMeta?.[peer]?.optional === true;
       if (!optional && detectedSet.has(peer)) {
         out.push([peer, installed]);
@@ -1458,10 +1478,11 @@ export function detectEcosystemPackages(
     return out;
   };
   /**
-   * The packages `pkg` loads, by the walk's rule: its runtime dependencies that are
-   * installed and may be walked, and the peers it loads (loadedPeers).
+   * The runtime dependencies of `pkg` the walk follows: installed, and allowed to be
+   * walked. With loadedPeers, the walk's whole edge rule; the walk takes these before it
+   * reads `pkg`'s imports for its peers, so a peer it reached as a dependency costs no read.
    */
-  const edgesOf = (pkg: Installed): [string, Installed][] => {
+  const dependencyEdges = (pkg: Installed): [string, Installed][] => {
     const out: [string, Installed][] = [];
     const deps = pkg.manifest.dependencies;
     for (const dep of deps && typeof deps === "object" ? Object.keys(deps as object) : []) {
@@ -1473,7 +1494,7 @@ export function detectEcosystemPackages(
       if (!inClosure.has(dep) && publishesOnlyEsm(installed.manifest)) continue;
       out.push([dep, installed]);
     }
-    return [...out, ...loadedPeers(pkg)];
+    return out;
   };
 
   // Probe mode (probeTestLoads): which unloaded peers the test files' packages load.
@@ -1489,6 +1510,9 @@ export function detectEcosystemPackages(
     for (const name of probeTestLoads.imports) {
       if (unloaded.has(name)) loaded.add(name);
       if (neverLoads.has(name)) continue;
+      // Installed packages only. A workspace package the files import by name is not
+      // followed, so a peer only it loads does not count: listing the peer in
+      // devDependencies covers that layout.
       const installed = installedOf(name);
       if (installed && NODE_MODULES_DIR.test(installed.dir)) pending.push(installed);
     }
@@ -1503,10 +1527,15 @@ export function detectEcosystemPackages(
         unloaded.has("react-native") &&
         (listsReactNative(pkg, "dependencies") ||
           (listsReactNative(pkg, "peerDependencies") &&
-            runtimeImports(pkg.dir, pkg.manifest).has("react-native")))
+            runtimeImports(pkg.dir, pkg.manifest, "react-native").has("react-native")))
       )
         loaded.add("react-native");
-      for (const [name, installed] of edgesOf(pkg)) {
+      // Its own walk, not detection's: the probe asks what loads, whatever detection holds.
+      // A package it has seen is skipped: a pending peer among them was counted then.
+      for (const [name, installed] of [
+        ...dependencyEdges(pkg),
+        ...loadedPeers(pkg, (dir) => seen.has(dir)),
+      ]) {
         if (unloaded.has(name)) loaded.add(name);
         pending.push(installed);
       }
@@ -1524,8 +1553,11 @@ export function detectEcosystemPackages(
     const admits = (installed: Installed) => !installedOnly || NODE_MODULES_DIR.test(installed.dir);
     while (queue.length > 0) {
       const pkg = queue.pop() as Installed;
-      for (const [name, installed] of edgesOf(pkg)) {
+      for (const [name, installed] of dependencyEdges(pkg)) {
         if (!walked.has(installed.dir) && admits(installed)) reach(name, installed);
+      }
+      for (const [peer, installed] of loadedPeers(pkg)) {
+        if (admits(installed)) reach(peer, installed);
       }
       // A workspace member this workspace package imports without declaring it (#692): its
       // source imports `@w/lib`, resolved through the workspace's links, and `@w/lib` is
@@ -1644,7 +1676,6 @@ export function detectEcosystemPackages(
     // ./package.json) is not walked, so this is its only edge. Installed peers, or detected
     // ones, as for the dependencies above: a workspace member keeps its owner (#427).
     for (const [peer, installed] of loadedPeers(member)) {
-      if (walked.has(installed.dir)) continue;
       if (detectedSet.has(peer) || NODE_MODULES_DIR.test(installed.dir)) reach(peer, installed);
     }
   }

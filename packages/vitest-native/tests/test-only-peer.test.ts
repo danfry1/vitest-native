@@ -13,7 +13,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CONTEXT_ENV, projectContext } from "../src/context.mjs";
-import { testFileImports, workspaceRootOf } from "../src/native/ecosystem.js";
+import {
+  detectEcosystemPackages,
+  testFileImports,
+  workspaceRootOf,
+} from "../src/native/ecosystem.js";
 import { babelParser } from "../src/native/plain-javascript.js";
 import { reactNative } from "../src/plugin.js";
 import { runPluginConfig } from "./plugin-config.js";
@@ -586,6 +590,50 @@ describe("each project of one reactNative() keeps its own ownership", () => {
     expect(() => plugin.api.nativeOwnership({ root: "/elsewhere" })).toThrow(
       expect.objectContaining({ code: "CONTEXT_INVALID" }),
     );
+  });
+});
+
+describe("detection without a test-only peer costs what it did", () => {
+  // A declared React Native package `a` whose optional peers the walk already holds: `b`,
+  // declared too, and `c`, its own dependency. Neither needs `a`'s imports read.
+  it("reads no runtime file of a package whose peers the walk already reached", () => {
+    const root = fs.mkdtempSync(path.join(work, "walk-cost-"));
+    const write = (rel: string, value: unknown) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, rel),
+        typeof value === "string" ? value : `${JSON.stringify(value)}\n`,
+      );
+    };
+    write("package.json", { name: "app", dependencies: { a: "*", b: "*" } });
+    write("node_modules/a/package.json", {
+      name: "a",
+      main: "index.js",
+      dependencies: { c: "*" },
+      peerDependencies: { b: "*", c: "*", "react-native": "*" },
+      peerDependenciesMeta: { b: { optional: true }, c: { optional: true } },
+    });
+    write("node_modules/a/index.js", 'require("b");\nrequire("c");\n');
+    for (const name of ["b", "c"]) {
+      write(`node_modules/${name}/package.json`, {
+        name,
+        main: "index.js",
+        peerDependencies: { "react-native": "*" },
+      });
+      write(`node_modules/${name}/index.js`, "exports.x = 1;\n");
+    }
+    const read = vi.spyOn(fs, "readFileSync");
+    try {
+      const detected = detectEcosystemPackages(root);
+      // Not vacuous: all three are detected, so `a` was walked.
+      expect(detected).toEqual(expect.arrayContaining(["a", "b", "c"]));
+      const sourceReads = read.mock.calls.filter(
+        ([file]) => typeof file === "string" && file.endsWith(path.join("a", "index.js")),
+      );
+      expect(sourceReads).toEqual([]);
+    } finally {
+      read.mockRestore();
+    }
   });
 });
 
