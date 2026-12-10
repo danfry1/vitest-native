@@ -2543,7 +2543,7 @@
       "title": "A peer that only a library's tests import has two owners, and Expo's runtime installs mid-test",
       "source": "#998",
       "fixedBy": "#1004",
-      "fixRef": "e90af9b2",
+      "fixRef": "7479dbef",
       "bugSignature": "^test-only\\.test\\.ts: (AssertionError: )?Expo's runtime was installed at setup: expected 'undefined' to be 'function'",
       "control": {
         "why": "Declaring expo as a devDependency makes the engine detect it, which removes the precondition: Node owns expo once.",
