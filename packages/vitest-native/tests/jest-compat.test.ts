@@ -504,6 +504,22 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     expect(hoistRe.test(out!.code)).toBe(true);
   });
 
+  // The accessor runs in the test file's scope, where a global's name may be declared.
+  it("names jestCompatSetup in a file that declares Object and Error", () => {
+    const accessor = new Function(
+      "vi",
+      `class Object {}\nclass Error {}\n${SETUP_ACCESSOR}; return __vn_jest_compat__;`,
+    )({ hoisted: (fn: () => unknown) => fn() });
+    let error: any;
+    try {
+      accessor("__vnJestMocked");
+    } catch (e) {
+      error = e;
+    }
+    expect(isVitestNativeError(error)).toBe(true);
+    expect(error.code).toBe("JEST_COMPAT_SETUP_MISSING");
+  });
+
   // Without the setup the factory used to fail with "__vnJestMocked is not a function".
   it("names jestCompatSetup when a factory runs without the setup", () => {
     const out = run("jest.mock('m', () => ({ a: 1 }));")!.code;

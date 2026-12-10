@@ -40,6 +40,7 @@ import {
 } from "./transform.mjs";
 
 import { boundarySourceFor, BOUNDARY_SOURCES, PACKAGE_STUBS } from "./boundary.mjs";
+import { ESM_INTEROP_FINGERPRINT, ESM_INTEROP_RUNTIME } from "./esm-interop.mjs";
 import { resolveTransformPreset } from "./babel-preset.mjs";
 import { assetRegistryPathFor, nativeAssetModuleSource } from "./assets.mjs";
 import {
@@ -972,6 +973,24 @@ export function buildRegistry({
  * Returns the file, or null when there is nothing to build or it cannot be built, in
  * which case those packages keep loading through the per-file hooks.
  */
+/**
+ * The library layer's key: React Native's registry key, each entry and the file it
+ * resolves to, and the import interop, whose output a library's ES modules hold here.
+ */
+export function libraryRegistryKey(base, entries, roots) {
+  return crypto
+    .createHash("sha1")
+    .update(
+      [
+        base,
+        ...entries.map((entry, i) => `library:${entry}\0${roots[i]}`),
+        `interop:${ESM_INTEROP_RUNTIME}\0${ESM_INTEROP_FINGERPRINT}`,
+      ].join("\0"),
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
 export function buildLibraryRegistry({
   projectRoot,
   platform = "ios",
@@ -996,23 +1015,18 @@ export function buildLibraryRegistry({
           resolvePackageMainField(request, projectRoot, platform, sourceExts)) ||
         req.resolve(request),
     );
-    key = crypto
-      .createHash("sha1")
-      .update(
-        [
-          registryKey({
-            projectRoot,
-            platform,
-            reactNativeVersion,
-            assetExts,
-            sourceExts,
-            additionalEntries,
-          }),
-          ...entries.map((entry, i) => `library:${entry}\0${roots[i]}`),
-        ].join("\0"),
-      )
-      .digest("hex")
-      .slice(0, 16);
+    key = libraryRegistryKey(
+      registryKey({
+        projectRoot,
+        platform,
+        reactNativeVersion,
+        assetExts,
+        sourceExts,
+        additionalEntries,
+      }),
+      entries,
+      roots,
+    );
   } catch (error) {
     if (failOnError) throw error;
     warnRegistryUnavailable(error?.message ?? "library entries unavailable");

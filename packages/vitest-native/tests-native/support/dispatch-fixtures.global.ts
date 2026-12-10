@@ -6,6 +6,7 @@
 // - `dispatch-nested-lib`, with its own nested copy of dispatch-target-lib
 //   (fixtures/dispatch-target-lib-v2);
 // - `vn-installed-ts-lib`, an installed package that ships TypeScript source (#544);
+// - `vn-shadow-esm`, an installed ES-module package that binds `Symbol` (#1002);
 // - `vn-esm-only-lib`, an ES-module package whose subpath has an `import` condition only,
 //   so `require` cannot resolve it, and `vn-esm-only-consumer`, which imports it (#896);
 // - `vn-esm-only-nested-consumer`, with its own nested copy of vn-esm-only-lib
@@ -92,6 +93,9 @@ export function setup() {
   );
   place("vn-installed-ts-lib", ["vn-installed-ts-lib"], (dir) =>
     fs.cpSync(path.join(fixtures, "vn-installed-ts-lib"), dir, { recursive: true }),
+  );
+  place("vn-shadow-esm", ["vn-shadow-esm"], (dir) =>
+    fs.cpSync(path.join(fixtures, "vn-shadow-esm"), dir, { recursive: true }),
   );
   for (const name of ["vn-esm-only-lib", "vn-esm-only-consumer"]) {
     place(name, [name], (dir) => fs.cpSync(path.join(fixtures, name), dir, { recursive: true }));

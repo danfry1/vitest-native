@@ -2084,8 +2084,9 @@ export function withoutOwnershipGuard(
 }
 
 /**
- * The ownership guard's Vite half (native/ownership-ledger.mjs): a call appended at the
- * end of the module, run as it finishes evaluating. Appended on lines of its own after
+ * The ownership guard's Vite half (native/ownership-ledger.mjs): an import of the marker
+ * module and a call, appended at the end of the module; the call runs as the module
+ * finishes evaluating. Appended on lines of its own after
  * esbuild/oxc (`order: 'post'`), so no code moves and the map is the previous one
  * (`map: null`). A marker at the top had to be mapped, and it cost both a phantom
  * covered line 1 in coverage and a high-resolution map per module: +30-40% transform
@@ -2095,7 +2096,7 @@ export function withOwnershipMarker(
   code: string,
   id: string,
 ): { code: string; map: null } | undefined {
-  const marker = viteMarkerFor(id);
+  const marker = viteMarkerFor(id, code);
   return marker === null ? undefined : { code: `${code}\n;${marker}\n`, map: null };
 }
 
