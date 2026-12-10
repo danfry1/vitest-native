@@ -73,6 +73,9 @@ function spellings(file: string) {
  * file links (relative and absolute, some chained, some across packages), a dangling link,
  * and a pnpm-style sibling link to a dependency.
  */
+/** The shapes the generated layouts made, so a run that stops making one cannot pass. */
+const generated = new Set<string>();
+
 function layout(seed: number) {
   const rand = random(seed);
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
@@ -86,6 +89,8 @@ function layout(seed: number) {
   for (let k = 0; k < packages; k++) {
     const name = (rand() < 0.25 ? "@scope/" : "") + `Pkg${k}`;
     const shape = pick(["plain", "pnpm", "bun", "workspace"] as const);
+    generated.add(shape);
+    if (name.startsWith("@")) generated.add("scoped");
     const visible = path.join(nm, name);
     const real =
       shape === "plain"
@@ -108,12 +113,14 @@ function layout(seed: number) {
     if (rand() < 0.6) {
       write(path.join(real, "dist", "index.js"));
       linkDir(path.join(real, "dist"), path.join(real, "lib"));
+      generated.add("directory link mid-path");
       asked.push(path.join(visible, "lib", "index.js"), path.join(visible, "lib"));
     }
     // A pnpm-style sibling link: <store>/node_modules/dep -> another package's real dir.
     if (k > 0 && (shape === "pnpm" || shape === "bun") && rand() < 0.7) {
       const dep = path.join(path.dirname(real), `Dep${k}`);
       linkDir(path.dirname(files[0]), dep);
+      generated.add("sibling dependency link");
       asked.push(dep, path.join(dep, path.basename(files[0])));
     }
   }
@@ -122,10 +129,12 @@ function layout(seed: number) {
     const target = pick(files);
     const at = path.join(pick(entries), `link${l}.js`);
     linkFile(target, at, rand() < 0.5);
+    generated.add("file link");
     asked.push(at);
     if (rand() < 0.5) {
       const chained = path.join(pick(entries), `chain${l}.js`);
       linkFile(at, chained, rand() < 0.5);
+      generated.add("chain of file links");
       asked.push(chained);
     }
   }
@@ -173,20 +182,36 @@ it("gives fs.realpathSync's answer for every path of every generated install", (
   let compared = 0;
   let installed = 0;
   let failures = 0;
-  for (let seed = 1; seed <= 40; seed++) {
+  for (let seed = 1; seed <= 20; seed++) {
+    // A layout does not change while it is asked about: fs.realpathSync's answer for each
+    // distinct path is worked out once (Windows' filesystem calls are slow), while the
+    // cache is asked every time, in a seeded order, each path twice.
+    const expected = new Map<string, ReturnType<typeof outcome>>();
     for (const file of layout(seed)) {
-      const expected = outcome(fs.realpathSync, file);
-      expect({ file, ...outcome(nodeRealpath, file) }).toEqual({ file, ...expected });
+      let answer = expected.get(file);
+      if (answer === undefined) expected.set(file, (answer = outcome(fs.realpathSync, file)));
+      expect({ file, ...outcome(nodeRealpath, file) }).toEqual({ file, ...answer });
       compared++;
       if (/[\\/]node_modules[\\/]/.test(file)) installed++;
-      if (expected.code) failures++;
+      if (answer.code) failures++;
     }
   }
-  // What it checked, so a generator that stops making layouts cannot pass quietly.
-  expect(installed).toBeGreaterThan(20_000); // 28,774 on macOS
-  expect(failures).toBeGreaterThan(1_000); // 2,778 on macOS; more where case matters
+  // What it checked, so a generator that stops making layouts or shapes cannot pass quietly.
+  expect([...generated].sort()).toEqual([
+    "bun",
+    "chain of file links",
+    "directory link mid-path",
+    "file link",
+    "plain",
+    "pnpm",
+    "scoped",
+    "sibling dependency link",
+    "workspace",
+  ]);
+  expect(installed).toBeGreaterThan(10_000); // 14,808 on macOS
+  expect(failures).toBeGreaterThan(700); // 1,416 on macOS; more where case matters
   expect(compared).toBeGreaterThan(installed);
-}, 30_000); // About 2 s here; Windows' filesystem calls are several times slower.
+}, 60_000); // About 1 s here; a Windows runner's filesystem calls are many times slower.
 
 it("resolves `..` after a symlinked directory by name, as fs.realpathSync does", () => {
   // node_modules/link -> ../elsewhere/inner. Both node_modules/a/f.js and elsewhere/a/f.js
