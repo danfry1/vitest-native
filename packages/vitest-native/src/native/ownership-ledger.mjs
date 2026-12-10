@@ -3,10 +3,10 @@
 // reasons behind each rule, measured costs and limits: docs/ownership-guard.md.
 import { nodeDispatch } from "../node-dispatch.mjs";
 import Module from "node:module";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NODE_MODULES_PATH } from "./match.mjs";
+import { nativeRealpath, nodeRealpath } from "./installed-realpath.mjs";
 import {
   INSTALLED_TYPESCRIPT,
   TEST_RUNTIME_RESIDENT_PATH,
@@ -80,7 +80,7 @@ function realKeys(file) {
 function nodeRealpathOr(file) {
   try {
     // Node's spelling (fs.realpathSync): the one a ledger keyed as given (nodeKey) holds.
-    return fs.realpathSync(file);
+    return nodeRealpath(file);
   } catch {
     // Missing: kept as written, so the entry matches nothing until it exists.
     return file;
@@ -98,7 +98,7 @@ function realpathOr(file, fallback) {
   try {
     // The OS's spelling (realpathSync.native), as Vite's ids are: viteMarkerFor keys Vite's
     // side by it.
-    return fs.realpathSync.native(file);
+    return nativeRealpath(file);
   } catch {
     return fallback;
   }

@@ -44,6 +44,7 @@ import { createJestObject } from "../jest-compat/jest-object.mjs";
 import { nodeRegistry } from "../jest-compat/node-registry.mjs";
 import { nodeDispatch } from "../node-dispatch.mjs";
 import { projectContext } from "../context.mjs";
+import { NODE_MODULES_PATH } from "./match.mjs";
 import { rootSpellingOf, rootSpellings } from "./root-spelling.mjs";
 
 const SUPPORT_LEAVES = new Set(["jestSetup", "mock"]);
@@ -74,14 +75,24 @@ const projectRoot = path.resolve(projectContext()?.projectRoot ?? process.cwd())
  * The package `file` belongs to and its directory: the nearest package.json that names
  * a package (a `lib/commonjs/package.json` holding only `"type"` does not). By manifest
  * rather than by node_modules path, so a workspace or `file:` link, whose directory need
- * not carry the package's name, is found too. Cached per directory.
+ * not carry the package's name, is found too. Cached per directory: the one a walk
+ * started from, and every installed directory it passed through (#936), so sibling
+ * directories of one package do not check and read its manifests again. A project
+ * directory it passed through is not held, as before.
  */
 function packageRootOf(file) {
   if (typeof file !== "string") return null;
   const start = path.dirname(file);
   if (packageByFile.has(start)) return packageByFile.get(start);
   let root = null;
+  const passed = [];
   for (let dir = start; ; dir = path.dirname(dir)) {
+    const installed = NODE_MODULES_PATH.test(dir);
+    if (installed && dir !== start && packageByFile.has(dir)) {
+      root = packageByFile.get(dir);
+      break;
+    }
+    if (installed) passed.push(dir);
     const manifest = path.join(dir, "package.json");
     if (fs.existsSync(manifest)) {
       let name;
@@ -98,6 +109,7 @@ function packageRootOf(file) {
     if (path.dirname(dir) === dir) break;
   }
   packageByFile.set(start, root);
+  for (const dir of passed) packageByFile.set(dir, root);
   return root;
 }
 
