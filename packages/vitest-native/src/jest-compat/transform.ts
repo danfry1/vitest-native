@@ -37,12 +37,20 @@ const JEST_SOURCES = new Set(["@jest/globals", "vitest-native/jest-compat/jest-g
 // a function". The error is VitestNativeError by shape (name and code), which is how
 // errors.mjs identifies one: generated code cannot import that module.
 const SETUP = "__vn_jest_compat__";
-/** Prepended to a file whose mock factories use the setup, through `vi` named `vi`. */
+/**
+ * Prepended to a file whose mock factories use the setup, through `vi` named `vi`. The
+ * file may declare a global's name, so the accessor reads globals through `globalThis`.
+ * It cannot import what it needs, as the engine's other added code does: it runs in
+ * `vi.hoisted`, above the file's static imports, and an `await`ed dynamic import would
+ * give the file top-level await, which Node's require of it through the ownership bridge
+ * refuses (REQUIRE_OF_ASYNC_VITE_MODULE). The mock registrations below read `globalThis`
+ * too, so a file that binds that name is a limit of the whole transform.
+ */
 function setupAccessor(vi: VitestName): string {
   return (
     `const ${SETUP} = ${vi}.hoisted(() => (name) => {\n` +
     `  if (typeof globalThis[name] === "function") return globalThis[name];\n` +
-    `  throw Object.assign(new Error("[vitest-native] jest.mock() factories need the jest-compat setup, which this test run does not load. " +\n` +
+    `  throw globalThis.Object.assign(new globalThis.Error("[vitest-native] jest.mock() factories need the jest-compat setup, which this test run does not load. " +\n` +
     `    "Add jestCompatSetup from 'vitest-native/jest-compat' to test.setupFiles, ahead of any setup file that calls jest.mock()."),\n` +
     `    { name: "VitestNativeError", code: "JEST_COMPAT_SETUP_MISSING" });\n` +
     `});\n`
