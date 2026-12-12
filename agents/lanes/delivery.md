@@ -45,4 +45,4 @@ CI, scripts, dependencies, the build, changesets and releasing. This lane owns t
 
 ## Not ours (rerun once, then report)
 - CDN 404s right after a publish.
-- Cold-Babel 5 s timeouts, and slow Windows runners.
+- Cold-Babel 5 s timeouts, and slow Windows runners. A slow runner is slow before our code runs (restoring the bun cache takes several times longer than 15–30 s), and every test file slows, not one. The same tree's pull request run, which tests the merge ref, settles it if main has not moved since. The registry precompile warnings come from tests that drive the fallback, in every run on every OS, so they signal neither (#1008).
