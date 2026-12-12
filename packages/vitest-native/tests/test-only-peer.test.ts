@@ -501,6 +501,33 @@ describe("react-native as a peer the tests load only through other packages (#10
     expect(state.context).toEqual(configured.context);
   });
 
+  it("does not follow a required peer that a package's runtime files never import", async () => {
+    // lib-x lists req-gh2 as a required peer and never imports it; req-gh2 requires
+    // gesture-handler, which imports react-native. Nothing the tests run loads any of them.
+    const from = library1001(
+      {
+        "x.test.tsx":
+          'import { expect, it } from "vitest";\nimport { x } from "lib-x";\nit("x", () => expect(x).toBe(1));\n',
+      },
+      {
+        "lib-x": [{ peerDependencies: { "req-gh2": "*" } }, "exports.x = 1;\n"],
+        "req-gh2": [
+          {
+            dependencies: { "react-native-gesture-handler": "*" },
+            peerDependencies: { "react-native": "*" },
+          },
+          'exports.gh = require("react-native-gesture-handler");\n',
+        ],
+      },
+    );
+    const { state, configured, globTestFiles } = await run({ id: "lib1001", from });
+    expect(globTestFiles).toHaveBeenCalled();
+    expect(nodeOwned(state)).toEqual([]);
+    expect(state.external).toEqual(configured.external);
+    expect(state.policy).toEqual(configured.policy);
+    expect(state.context).toEqual(configured.context);
+  });
+
   it("does not count expo as loaded through a package that only lists it as an optional peer", async () => {
     const { state, configured, globTestFiles } = await run({
       files: {

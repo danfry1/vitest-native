@@ -1446,6 +1446,10 @@ export function detectEcosystemPackages(
   const loadedPeers = (
     pkg: Installed,
     alreadyReached: (dir: string) => boolean = (dir) => walked.has(dir),
+    // Detection follows a required peer it detected without reading imports. The probe
+    // passes false: there every installed React Native package is "detected", so only a
+    // peer the runtime files import counts, required or optional.
+    followDetectedRequired = true,
   ): [string, Installed][] => {
     const peers = pkg.manifest.peerDependencies;
     const peersMeta = pkg.manifest.peerDependenciesMeta as
@@ -1458,7 +1462,7 @@ export function detectEcosystemPackages(
       // A package the walk already holds needs no reading of `pkg`'s imports to reach.
       if (!installed || alreadyReached(installed.dir)) continue;
       const optional = peersMeta?.[peer]?.optional === true;
-      if (!optional && detectedSet.has(peer)) {
+      if (followDetectedRequired && !optional && detectedSet.has(peer)) {
         out.push([peer, installed]);
         continue;
       }
@@ -1534,7 +1538,7 @@ export function detectEcosystemPackages(
       // A package it has seen is skipped: a pending peer among them was counted then.
       for (const [name, installed] of [
         ...dependencyEdges(pkg),
-        ...loadedPeers(pkg, (dir) => seen.has(dir)),
+        ...loadedPeers(pkg, (dir) => seen.has(dir), false),
       ]) {
         if (unloaded.has(name)) loaded.add(name);
         pending.push(installed);
