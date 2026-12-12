@@ -86,6 +86,16 @@ Reanimated has two ways to run under Jest, and a suite is written against one of
 | `presets.unistyles()` | `react-native-unistyles`, `react-native-unistyles/reanimated` | Unistyles 3: `StyleSheet.configure`/`create` with themes, variants and compound variants, `useUnistyles`, `withUnistyles`, `UnistylesRuntime` theme switching, `mq` with `Display`/`Hide`; matches the library's own Jest mock and follows its source where that mock does less |
 | `presets.skia()` | `react-native-skia`, `@shopify/react-native-skia` | Skia's own test mock (`Mock(CanvasKit)`) over CanvasKit, Skia compiled to WebAssembly: the `Skia` API computes with real Skia, `Canvas` and its drawing render as Views; plus Skia's Reanimated helpers (`usePathValue`, `useTexture`, …) and a `matchFont` that returns a font |
 
+## react-native-svg
+
+Under the native engine react-native-svg runs as itself, as under Jest. Tests written against the preset may need changes:
+
+- Its components render the host components react-native-svg renders (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …), not hosts named `Svg` or `Circle`.
+- Props arrive processed. `fill="red"` becomes `{ type: 0, payload: 0xffff0000 }`, so `toHaveProp('fill', 'red')` no longer matches; assert on the rendered tree instead.
+- `SvgUri` and `SvgCssUri` call `fetch(uri)` for any URI that is not a `data:` URI, and report a failure through `console.error`. Under the preset they did nothing. Mock `fetch` in those tests, or keep the preset with `presets: { svg: true }`.
+
+The mock engine keeps the preset.
+
 ## React Navigation
 
 ::: warning The navigation preset replaces React Navigation
@@ -145,7 +155,7 @@ CanvasKit loads before each test file, as Skia's Jest environment does, so a pro
 
 ## Supported library versions
 
-The versions these libraries are supported at. Each floor is the version Expo SDK 57 ships; a version outside its range may work, but nothing checks it.
+The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships. CI runs each library at its floor in an Expo SDK 57 consumer project, and at the newest version in its range in the conformance check. A version outside its range may work, but nothing checks it. react-native-svg is checked at 15.16.0 so far; its floor, 15.15.4, is checked once the Expo SDK 57 consumer test installs it.
 
 | Library | Supported |
 |---|---|

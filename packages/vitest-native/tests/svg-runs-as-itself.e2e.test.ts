@@ -78,14 +78,15 @@ const TEST =
   `  await render(<><Svg testID="app"><Circle cx={1} cy={1} r={1} /></Svg><Dot /></>);\n` +
   `  process.stdout.write("TREE " + JSON.stringify(types(screen.toJSON()).filter(Boolean)) + "\\n");\n` +
   `  process.stdout.write("FILTER import=" + typeof Filter + " require=" + filterKind + "\\n");\n` +
-  `  expect(LibraryCircle).toBe(Circle);\n` +
+  `  process.stdout.write("SAME " + (LibraryCircle === Circle) + "\\n");\n` +
   `});\n`;
 
 const CONFIG =
   `import { defineConfig } from "vitest/config";\n` +
   `import { reactNative } from "vitest-native";\n` +
   // No \`presets\` option by default, as most projects have none.
-  `const presets = process.env.SVG_PRESET === "1" ? { presets: { svg: true } } : {};\n` +
+  `const svg = { "1": true, "0": false }[process.env.SVG_PRESET];\n` +
+  `const presets = svg === undefined ? {} : { presets: { svg } };\n` +
   `export default defineConfig({\n` +
   `  plugins: [reactNative({ engine: "auto", hotRuntime: false, ...presets })],\n` +
   `  test: { include: ["*.test.jsx"] },\n` +
@@ -145,13 +146,13 @@ function project(engine: "mock" | "native"): string {
   return root;
 }
 
-function run(root: string, svgPreset: boolean) {
+function run(root: string, svgPreset?: boolean) {
   const env: Record<string, string | undefined> = { ...process.env, CI: "1" };
   // This suite runs inside Vitest; none of its worker state may reach the child.
   for (const key of Object.keys(env)) {
     if (key.startsWith("VITEST") || key === "NODE_OPTIONS" || key === "NODE_PATH") delete env[key];
   }
-  if (svgPreset) env.SVG_PRESET = "1";
+  if (svgPreset !== undefined) env.SVG_PRESET = svgPreset ? "1" : "0";
   const child = spawnSync(
     process.execPath,
     [path.join(root, "node_modules/vitest/vitest.mjs"), "run"],
@@ -163,6 +164,7 @@ function run(root: string, svgPreset: boolean) {
   const banner = output.match(/\[vitest-native\] engine: (\w+)[^\n]*/);
   const tree = output.match(/^TREE (.*)$/m);
   const filter = output.match(/^FILTER (.*)$/m)?.[1];
+  const same = output.match(/^SAME (\w+)$/m)?.[1];
   return {
     output,
     status: child.status,
@@ -170,6 +172,7 @@ function run(root: string, svgPreset: boolean) {
     banner: banner?.[0] ?? "",
     tree: tree ? (JSON.parse(tree[1]) as string[]) : null,
     filter,
+    same,
   };
 }
 
@@ -196,8 +199,9 @@ describe.each(["mock", "native"] as const)(
         ? "runs as itself through import and require, and the banner names no svg preset"
         : "keeps the svg preset for import and require alike, and the banner names it",
       () => {
-        const result = run(project(engine), false);
+        const result = run(project(engine));
         expect(result.engine, result.output).toBe(engine);
+        expect(result.same, result.output).toBe("true");
         if (engine === "native") expect(result.banner).not.toMatch(/\bsvg\b/);
         else expect(result.banner).toMatch(/mocked: [^\n]*\bsvg\b/);
         expect(result.tree, result.output).toEqual([...DEFAULT[engine], ...DEFAULT[engine]]);
@@ -215,6 +219,21 @@ describe.each(["mock", "native"] as const)(
         expect(result.banner).toMatch(/mocked: [^\n]*\bsvg\b/);
         expect(result.tree, result.output).toEqual([...PRESET, ...PRESET]);
         expect(result.filter).toBe("import=undefined require=undefined");
+        expect(result.same, result.output).toBe("true");
+        expect(result.status, result.output).toBe(0);
+      },
+      150_000,
+    );
+
+    // Today's known behaviour, not the goal: with the preset off, the mock engine gives
+    // the import and the library's require two copies of react-native-svg (#1011). When
+    // that is fixed, this flips and the mock engine can drop the preset too.
+    it.runIf(built && engine === "mock")(
+      "with presets: { svg: false }, gives the import and the require two copies (#1011)",
+      () => {
+        const result = run(project(engine), false);
+        expect(result.tree, result.output).toEqual([...REAL, ...REAL]);
+        expect(result.same, result.output).toBe("false");
         expect(result.status, result.output).toBe(0);
       },
       150_000,

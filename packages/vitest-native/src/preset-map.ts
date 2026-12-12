@@ -114,6 +114,8 @@ export const SUPPORTED_LIBRARY_VERSIONS: Readonly<Record<string, string>> = {
   "react-native-reanimated": ">=4.5.0 <5",
   "react-native-worklets": ">=0.10.0 <1",
   "react-native-gesture-handler": ">=2.32.0 <4",
+  // Checked at 15.16.0 so far; the floor is checked once consumer-tests/expo-sdk57 installs
+  // 15.15.4.
   "react-native-svg": ">=15.15.4 <16",
 };
 

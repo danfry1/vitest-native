@@ -2,4 +2,10 @@
 "vitest-native": minor
 ---
 
-**Behaviour change: react-native-svg runs as itself under the native engine.** Its whole API is there, and its components render the host components they render under Jest (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …). The `svg` preset lacked 62 of its 96 exports, among them `Filter`, `Shape`, `SvgFromXml` and `parse`, and rendered hosts named after each component (`Svg`, `Circle`). A library that `require`s react-native-svg gets the same package as a test that imports it. Update snapshots and queries that name the old hosts, or keep the preset with `reactNative({ presets: { svg: true } })`. The mock engine keeps the preset (#1011).
+**Behaviour change: react-native-svg runs as itself under the native engine.** Its whole API is there; the `svg` preset lacked 62 of its 96 exports, among them `Filter`, `Shape` and `parse`. Update tests written against the preset as below ([details](https://vitest-native.danfry.dev/guide/presets#react-native-svg)), or keep it with `reactNative({ presets: { svg: true } })`:
+
+- Components render react-native-svg's hosts (`RNSVGSvgView`, `RNSVGCircle`, …), not `Svg` or `Circle`.
+- Props arrive processed: `fill` is `{ type: 0, payload: … }`, so `toHaveProp('fill', 'red')` no longer matches; assert on the rendered tree.
+- `SvgUri` and `SvgCssUri` now call `fetch(uri)` and log failures with `console.error`; mock `fetch` in those tests.
+
+The mock engine keeps the preset (#1011).
