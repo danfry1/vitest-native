@@ -206,17 +206,29 @@ export function dependencyDirOf(name, fromDir, realpath = fs.realpathSync) {
  * spelling, because Node's lookup paths are built from `fromDir` as written, and a
  * symlinked spelling walks different parent node_modules than the real one. Two
  * spellings of one directory therefore cost two lookups, but can never be handed each
- * other's answer.
+ * other's answer. `dirs` holds the answers: the caller's map, when it must drop some.
+ *
+ * A lookup that already holds its answers (one this returned, or one marked with
+ * heldPackageDirOf) is returned as it is, so its owner stays the one place they are held
+ * and dropped: a policy given a test worker's lookup keeps no second copy.
  */
-export function memoizePackageDirOf(resolve = packageDirOf) {
-  const dirs = new Map();
-  return (name, fromDir) => {
+export function memoizePackageDirOf(resolve = packageDirOf, dirs = new Map()) {
+  if (resolve[HOLDS_ANSWERS] === true) return resolve;
+  return heldPackageDirOf((name, fromDir) => {
     const key = `${path.resolve(fromDir)}\0${name}`;
     if (dirs.has(key)) return dirs.get(key);
     const dir = resolve(name, fromDir);
     dirs.set(key, dir);
     return dir;
-  };
+  });
+}
+
+const HOLDS_ANSWERS = Symbol("vitest-native: a package-directory lookup that holds its answers");
+
+/** Mark `lookup` as holding its own answers, which memoizePackageDirOf then keeps as is. */
+export function heldPackageDirOf(lookup) {
+  lookup[HOLDS_ANSWERS] = true;
+  return lookup;
 }
 
 /**

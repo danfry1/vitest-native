@@ -19,8 +19,9 @@
 // path of every file it resolves for the life of the process (its CommonJS realpath cache).
 // A held directory only answers for paths inside it, so never for a project path. A project
 // path is realpathed on every call, as before. A failure is never held: the caller decides
-// what a missing path means. When a caller finds a held file gone (the shared resolver, as
-// a package is removed during the run), it drops everything held (forgetHeldRealpaths).
+// what a missing path means. When a caller finds a held answer gone (a package removed or
+// reinstalled during the run), it drops that package's answers (forgetHeldPackage), and
+// every lookup built on them drops its own (onForgetHeldPackage).
 //
 // Only a test worker holds anything, from the moment its entry turns holding on
 // (holdForThisWorker: native/setup.mjs, the hot runtime's native/worker.mjs and
@@ -35,7 +36,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { nodeDispatch } from "../node-dispatch.mjs";
-import { NODE_MODULES_PATH } from "./match.mjs";
+import { NODE_MODULES_PATH, containsPath } from "./match.mjs";
 
 // One per worker, through the dispatcher's channel: Node's and Vite's instances of this
 // module share it.
@@ -95,14 +96,46 @@ export function holdForThisWorker() {
   held.worker = true;
 }
 
+// The directory of the package `file` is in: the one after its last `node_modules` segment
+// (two for a scope), or, for a package linked from outside any `node_modules` (a store or
+// workspace directory), the file's own directory.
+function packageRootOf(file) {
+  const parts = file.split(path.sep);
+  const at = parts.lastIndexOf("node_modules");
+  if (at < 0) return path.dirname(file);
+  const end = at + (parts[at + 1]?.startsWith("@") ? 3 : 2);
+  return end < parts.length ? parts.slice(0, end).join(path.sep) : path.dirname(file);
+}
+
+const forgetters = (held.forgetters ??= new Set());
+
 /**
- * Drop every real path this worker holds, both spellings: a caller found a held file gone
- * (the shared resolver, when a package is removed during the run), so each path is worked
- * out afresh on its next ask, as fs.realpathSync would answer then.
+ * A caller found `file`, a real path this worker held as an answer, gone: its package was
+ * removed or reinstalled during the run. Drop every held answer inside that package, in
+ * both spellings, with the paths that led to one, and tell each lookup built on them
+ * (onForgetHeldPackage). Every other held answer stays: a path asked again is worked out
+ * afresh, as fs.realpathSync would answer it then. Nothing else drops held answers.
  */
-export function forgetHeldRealpaths() {
-  nodeSpelling.clear();
-  nativeSpelling.clear();
+export function forgetHeldPackage(file) {
+  if (typeof file !== "string" || !path.isAbsolute(file)) return;
+  const root = packageRootOf(path.resolve(file));
+  const gone = (p) => typeof p === "string" && containsPath(root, p);
+  for (const [key, real] of nodeSpelling) {
+    if (gone(key) || gone(real)) {
+      nodeSpelling.delete(key);
+      nativeSpelling.delete(key);
+    }
+  }
+  for (const [key, real] of nativeSpelling) if (gone(key) || gone(real)) nativeSpelling.delete(key);
+  for (const forget of forgetters) forget(gone);
+}
+
+/**
+ * Run `forget(gone)` whenever forgetHeldPackage drops a package, for a lookup that keeps
+ * answers built on held ones: `gone(path)` says whether `path` is inside that package.
+ */
+export function onForgetHeldPackage(forget) {
+  forgetters.add(forget);
 }
 
 /**

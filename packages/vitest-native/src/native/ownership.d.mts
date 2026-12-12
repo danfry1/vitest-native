@@ -112,6 +112,7 @@ export declare function createNativeOwnershipPolicy(
 export declare function recordedPackageDirOf(
   recorded: { root: string; dirs: Record<string, string | null> } | undefined,
   resolve?: (name: string, fromDir: string) => string | null,
+  dirs?: Map<string, string | null>,
 ): (name: string, fromDir: string) => string | null;
 export declare function workerOwnershipPolicy(
   inputs: {

@@ -8,7 +8,7 @@
  */
 import path from "node:path";
 import { projectContext } from "../context.mjs";
-import { nodeRealpath } from "./installed-realpath.mjs";
+import { nodeRealpath, onForgetHeldPackage } from "./installed-realpath.mjs";
 import { rootSpellings } from "./root-spelling.mjs";
 import {
   NODE_MODULES_PATH,
@@ -16,10 +16,12 @@ import {
   buildPkgMatcher,
   containsPath,
   installedPackageDirOf,
+  heldPackageDirOf,
   memoizePackageDirOf,
   packageDirOf as resolvePackageDir,
   packagePatterns,
 } from "./match.mjs";
+import { VitestNativeError } from "../errors.mjs";
 
 const OUTSIDE_NODE_MODULES = String.raw`^(?!.*[\\/]node_modules[\\/])`;
 
@@ -503,12 +505,12 @@ export function createNativeOwnershipPolicy({
  * few resolutions and real-path calls per package, for hundreds of packages, in every new
  * worker (one per test file under per-file isolation).
  */
-export function recordedPackageDirOf(recorded, resolve = resolvePackageDir) {
-  const lookup = memoizePackageDirOf(resolve);
+export function recordedPackageDirOf(recorded, resolve = resolvePackageDir, held = new Map()) {
+  const lookup = memoizePackageDirOf(resolve, held);
   const root = typeof recorded?.root === "string" ? path.resolve(recorded.root) : null;
   const dirs =
     recorded && typeof recorded.dirs === "object" && recorded.dirs !== null ? recorded.dirs : null;
-  return (name, fromDir) => {
+  return heldPackageDirOf((name, fromDir) => {
     if (
       root !== null &&
       dirs !== null &&
@@ -519,7 +521,7 @@ export function recordedPackageDirOf(recorded, resolve = resolvePackageDir) {
       return typeof dir === "string" ? dir : null;
     }
     return lookup(name, fromDir);
-  };
+  });
 }
 
 const WORKER_POLICIES = Symbol.for("vitest-native.ownership.worker-policies");
@@ -527,7 +529,13 @@ const WORKER_POLICIES = Symbol.for("vitest-native.ownership.worker-policies");
 // This worker thread's lookups and policies, on globalThis because the callers can hold
 // different instances of this module.
 const workerState = () =>
-  (globalThis[WORKER_POLICIES] ??= { builds: 0, requests: 0, policies: new Map(), lookup: null });
+  (globalThis[WORKER_POLICIES] ??= {
+    builds: 0,
+    requests: 0,
+    policies: new Map(),
+    lookup: null,
+    lookupContext: null,
+  });
 
 /**
  * This worker's package-directory lookups, for createNativeOwnershipPolicy: one instance
@@ -536,19 +544,47 @@ const workerState = () =>
  * kept for the worker's life, as workerOwnershipPolicy's always were, and real paths come
  * from the worker's held lookup (installed-realpath.mjs), the one every other caller in the
  * worker uses. Package directories come from the project context first
- * (recordedPackageDirOf).
+ * (recordedPackageDirOf). A package whose held answers are dropped (forgetHeldPackage: it
+ * was removed or reinstalled during the run) is dropped here too, so the lookup and every
+ * other caller agree on it.
+ *
+ * Every caller in a worker passes the worker's one project context; asking with another
+ * (other recorded package directories) throws rather than answer from the first one's.
  *
  * For test workers only. The plugin's process outlives a config reload in watch mode, so
  * a package directory or real path held there could go stale after a reinstall; its
  * policies use the defaults, which hold nothing past one config evaluation.
  */
 export function workerPackageLookup(context = projectContext()) {
-  return (workerState().lookup ??= Object.freeze({
-    packageDirOf: recordedPackageDirOf(context?.packageDirs, (name, fromDir) =>
-      resolvePackageDir(name, fromDir, nodeRealpath),
+  const state = workerState();
+  // What the lookup takes from the context: compared by value, since Node's and Vite's
+  // instances of context.mjs each read their own copy of the one context.
+  const recorded = JSON.stringify(context?.packageDirs ?? null);
+  if (state.lookup !== null) {
+    if (state.lookupContext !== recorded) {
+      throw new VitestNativeError(
+        "CONTEXT_INVALID",
+        "workerPackageLookup was asked with a second project context in one worker.",
+      );
+    }
+    return state.lookup;
+  }
+  const packageDirs = new Map();
+  const installedDirs = new Map();
+  onForgetHeldPackage((gone) => {
+    for (const dirs of [packageDirs, installedDirs])
+      for (const [key, dir] of dirs) if (gone(dir)) dirs.delete(key);
+  });
+  state.lookupContext = recorded;
+  return (state.lookup = Object.freeze({
+    packageDirOf: recordedPackageDirOf(
+      context?.packageDirs,
+      (name, fromDir) => resolvePackageDir(name, fromDir, nodeRealpath),
+      packageDirs,
     ),
-    installedDirOf: memoizePackageDirOf((name, projectRoot) =>
-      installedPackageDirOf(name, projectRoot, nodeRealpath),
+    installedDirOf: memoizePackageDirOf(
+      (name, projectRoot) => installedPackageDirOf(name, projectRoot, nodeRealpath),
+      installedDirs,
     ),
   }));
 }

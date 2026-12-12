@@ -34,7 +34,11 @@ export type PackageDirOf = (name: string, fromDir: string) => string | null;
  * `resolve` (default `packageDirOf`) with each answer kept for the life of the returned
  * function, keyed by the resolved `fromDir` and the package name.
  */
-export declare function memoizePackageDirOf(resolve?: PackageDirOf): PackageDirOf;
+export declare function heldPackageDirOf(lookup: PackageDirOf): PackageDirOf;
+export declare function memoizePackageDirOf(
+  resolve?: PackageDirOf,
+  dirs?: Map<string, string | null>,
+): PackageDirOf;
 
 /**
  * The patterns identifying one package's files: under `node_modules/<name>/`, and

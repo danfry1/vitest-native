@@ -12,7 +12,7 @@ import crypto from "node:crypto";
 import Module, { isBuiltin } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { forgetHeldRealpaths, isHeldPath, nodeRealpath } from "./installed-realpath.mjs";
+import { forgetHeldPackage, isHeldPath, nodeRealpath } from "./installed-realpath.mjs";
 import { packageNameOf } from "./match.mjs";
 import { resolvePlatformFile } from "./resolve.mjs";
 import { VitestNativeError } from "../errors.mjs";
@@ -243,10 +243,10 @@ export function workerSharedResolver(
   const key = resolverInputsHash(inputs);
   let core = cores.get(key);
   // A worker's real paths under node_modules are the ones every other caller in the worker
-  // gets (installed-realpath.mjs), so a resolution and a require agree on a file; what the
-  // resolver forgets, the worker forgets too.
+  // gets (installed-realpath.mjs), so a resolution and a require agree on a file. A held
+  // answer found gone drops its package from the worker's held answers too.
   if (core === undefined) {
-    const installed = { realpath: nodeRealpath, forget: forgetHeldRealpaths };
+    const installed = { realpath: nodeRealpath, forget: forgetHeldPackage };
     cores.set(key, (core = createResolverCore(inputs, { installed })));
   }
   return core.view(realm, { memo: true, shadowFile, globalFolders });
@@ -305,12 +305,10 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
     return real;
   }
   const realDir = realPath;
-  // Drop every held real path, the worker's too: a file was found gone, so the next answer
-  // for any path is worked out afresh, and every caller in the worker gets that one.
-  const forgetRealPaths = () => {
-    realDirs.clear();
-    installed?.forget();
-  };
+  // A held answer found gone: its package was removed or reinstalled. Drop it from the
+  // worker's held real paths (and the lookups built on them), so every caller in the worker
+  // works its files out afresh, and gets the same answer.
+  const forgetHeldAnswer = (file) => installed?.forget(file);
   // A file is one more segment; it is held too, as Node's cache holds every path it saw.
   const realFile = realPath;
 
@@ -389,7 +387,10 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
         counters.hits++;
         return held;
       }
-      if (held !== undefined) memo.delete(key);
+      if (held !== undefined) {
+        memo.delete(key);
+        forgetHeldAnswer(held);
+      }
     }
     counters.misses++;
     let result = null;
@@ -449,7 +450,7 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
         for (const dirKey of dirs.keys())
           if (dirKey.slice(2).startsWith(`${fromDir}\0`)) dirs.delete(dirKey);
         manifests.clear();
-        forgetRealPaths();
+        realDirs.clear();
       }
       // Node's own "no such module" answers, which the caller's resolution then gives.
       const reason = UNRESOLVED_CODES.has(error?.code) ? "unresolved" : "error";
@@ -469,7 +470,7 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
     memo.clear();
     dirs.clear();
     manifests.clear();
-    forgetRealPaths();
+    realDirs.clear();
   }
 
   /**
@@ -534,10 +535,13 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
     function forget(request, parentFile) {
       const fromDir =
         parentFile && path.isAbsolute(parentFile) ? path.dirname(parentFile) : projectRoot;
-      memo.delete(`${globalFolders ? "g" : "-"}\0${fromDir}\0${request}`);
+      const key = `${globalFolders ? "g" : "-"}\0${fromDir}\0${request}`;
+      const held = memo.get(key);
+      memo.delete(key);
       dirs.clear();
       manifests.clear();
-      forgetRealPaths();
+      realDirs.clear();
+      if (held !== undefined) forgetHeldAnswer(held);
     }
 
     return {

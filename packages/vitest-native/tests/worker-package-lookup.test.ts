@@ -20,6 +20,7 @@ import { afterAll, expect, it } from "vitest";
 import { expoAbsentModules } from "../src/native/expo-module-mocks.mjs";
 // @ts-expect-error — runtime .mjs, no types
 import { holdForThisWorker, nodeRealpath } from "../src/native/installed-realpath.mjs";
+import { projectContext } from "../src/context.mjs";
 import { createNativeOwnershipPolicy, workerPackageLookup } from "../src/native/ownership.mjs";
 import { workerSharedResolver } from "../src/native/shared-resolver.mjs";
 
@@ -124,7 +125,7 @@ it("finds React Native's directory once per worker, however many policies the wo
   write(path.join(store, "react-native", "package.json"), '{"name":"react-native"}');
   write(path.join(root, "package.json"), "{}");
   linkDir(path.join(store, "react-native"), path.join(root, "node_modules", "react-native"));
-  const lookup = workerPackageLookup(null);
+  const lookup = workerPackageLookup();
   // The same instance however it is asked for, as every site asks.
   expect(workerPackageLookup()).toBe(lookup);
   const realRoot = fs.realpathSync(path.join(store, "react-native"));
@@ -144,34 +145,107 @@ it("finds React Native's directory once per worker, however many policies the wo
   expect(build()).toContain("lstat /app/node_modules/react-native");
 });
 
-it("gives the shared resolver the worker's real path of an installed file, after a reinstall too", () => {
-  // pnpm moves a package to a new store directory on reinstall and removes the old one.
-  const root = path.join(scratch, "reinstall");
-  const store = path.join(scratch, "reinstall-store");
+/** A pnpm-shaped install of `name` under `root`: each version's copy in node_modules/.pnpm. */
+function pnpmPackage(root: string, name: string, manifest: object, files: string[]) {
+  const copy = (version: string) =>
+    path.join(root, "node_modules", ".pnpm", `${name}@${version}`, "node_modules", name);
   for (const version of ["1", "2"]) {
-    write(path.join(store, `l@${version}`, "package.json"), '{"name":"l","exports":"./n.js"}');
-    write(path.join(store, `l@${version}`, "n.js"));
+    write(path.join(copy(version), "package.json"), JSON.stringify({ name, ...manifest }));
+    for (const file of files) write(path.join(copy(version), file));
   }
   write(path.join(root, "package.json"), "{}");
-  const link = path.join(root, "node_modules", "l");
-  linkDir(path.join(store, "l@1"), link);
+  const link = path.join(root, "node_modules", name);
+  linkDir(copy("1"), link);
+  return {
+    link,
+    real: (version: string) => fs.realpathSync(copy(version)),
+    // pnpm moves a package to a new store directory on reinstall, and removes the old one.
+    reinstall({ removeOld = true } = {}) {
+      fs.unlinkSync(link);
+      linkDir(copy("2"), link);
+      if (removeOld) fs.rmSync(path.dirname(path.dirname(copy("1"))), { recursive: true });
+    },
+  };
+}
+
+it("takes the worker's package directories from its held real paths", () => {
+  // A held answer, then a relink the worker has not been told of: a lookup that asked the
+  // filesystem itself would name the other copy.
+  const root = path.join(scratch, "held-lookup");
+  const q = pnpmPackage(root, "q", { exports: "./i.js" }, ["i.js"]);
+  expect(nodeRealpath(q.link)).toBe(q.real("1"));
+  q.reinstall({ removeOld: false });
+  const lookup = workerPackageLookup();
+  expect(lookup.packageDirOf("q", root)).toBe(q.real("1"));
+  expect(lookup.installedDirOf("q", root)).toBe(q.real("1"));
+});
+
+it("keeps one answer for an installed package across the worker after a reinstall", () => {
+  const root = path.join(scratch, "reinstall");
+  const l = pnpmPackage(root, "l", { exports: "./n.js" }, ["n.js"]);
   const from = path.join(root, "app.js");
   const resolver = workerSharedResolver(
     { projectRoot: root, platform: "ios", conditions: ["node", "require"] },
     "t-1007-reinstall",
   );
-  const installed = path.join(link, "n.js");
-  expect(resolver.resolve("l", from)).toBe(nodeRealpath(installed));
-  fs.unlinkSync(link);
-  linkDir(path.join(store, "l@2"), link);
-  fs.rmSync(path.join(store, "l@1"), { recursive: true });
-  // A realm finds a file gone and forgets the directories it held (its ENOENT handling).
+  const policy = createNativeOwnershipPolicy({ projectRoot: root, ...workerPackageLookup() });
+  const installed = path.join(l.link, "n.js");
+  const agreed = () => [
+    resolver.resolve("l", from),
+    nodeRealpath(installed),
+    policy.packageDirOf("l"),
+  ];
+  expect(agreed()).toEqual([
+    path.join(l.real("1"), "n.js"),
+    path.join(l.real("1"), "n.js"),
+    l.real("1"),
+  ]);
+  l.reinstall();
+  // The require hook finds its held file gone and has the resolver forget it: the package
+  // is dropped from the worker's held real paths and from its package lookup, so the
+  // resolver, the realpath lookup and the ownership policy all name the new copy.
   resolver.forget("l", from);
-  // One answer in the worker: what the resolver forgot, the worker's lookup forgot too, so
-  // both work the new store's copy out, and no caller keeps the removed one.
-  const answer = resolver.resolve("l", from);
-  expect(answer).toBe(fs.realpathSync(path.join(store, "l@2", "n.js")));
-  expect(nodeRealpath(installed)).toBe(answer);
+  expect(agreed()).toEqual([
+    path.join(l.real("2"), "n.js"),
+    path.join(l.real("2"), "n.js"),
+    l.real("2"),
+  ]);
+});
+
+it("drops nothing held when a package's export names a file it does not ship", () => {
+  // The `react-native` condition names TypeScript source the package does not publish: each
+  // resolution of it fails on a file that never existed, and is not held.
+  const root = path.join(scratch, "unshipped");
+  pnpmPackage(
+    root,
+    "b",
+    { exports: { "react-native": "./src/index.ts", default: "./dist/index.js" } },
+    ["dist/index.js"],
+  );
+  const u = pnpmPackage(root, "u", { exports: "./i.js" }, ["i.js"]);
+  const from = path.join(root, "app.js");
+  const resolver = workerSharedResolver(
+    { projectRoot: root, platform: "ios", conditions: ["react-native", "node", "require"] },
+    "t-1007-unshipped",
+  );
+  const unrelated = path.join(u.link, "i.js");
+  nodeRealpath(unrelated);
+  const calls = fsCalls(path.join(root, "node_modules"), () => {
+    for (let k = 0; k < 3; k++) {
+      resolver.resolve("b", from);
+      nodeRealpath(unrelated);
+    }
+  });
+  // The unrelated package stays held: none of its paths is asked of the filesystem again.
+  expect(calls.filter((call) => /[\\/]u[\\/]?|u@1/.test(call))).toEqual([]);
+});
+
+it("is built for the worker's one project context", () => {
+  const lookup = workerPackageLookup();
+  expect(workerPackageLookup(projectContext())).toBe(lookup);
+  expect(() => workerPackageLookup({ packageDirs: { root: scratch, dirs: {} } } as never)).toThrow(
+    /second project context/,
+  );
 });
 
 it("realpaths the project once per Expo module scan, not once per package", () => {
