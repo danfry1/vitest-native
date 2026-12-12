@@ -19,7 +19,6 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { serializableAliases } from "../src/jest-compat/aliases.mjs";
 import { aliasReachedPaths, detectEcosystemPackages } from "../src/native/ecosystem.js";
 import { dependencyDirOf } from "../src/native/match.mjs";
 
@@ -1491,9 +1490,7 @@ describe("ecosystem detection: workspace members the run reaches", () => {
       return calls;
     };
     for (const alias of [undefined, { "@tokens": tokens, "@rel": "./src", lib: "lodash-es" }]) {
-      const before = serializableAliases(alias, feature)
-        .entries.map(([, target]) => target)
-        .filter((target) => path.isAbsolute(target));
+      const before = stringAliasTargets(alias, feature);
       expect(lookups(aliasReachedPaths(alias, feature))).toBe(lookups(before));
     }
   });
@@ -1691,10 +1688,7 @@ describe("ecosystem detection: what a reached workspace member may add", () => {
 describe("aliasReachedPaths: where a resolve.alias config points", () => {
   const root = path.resolve("/w/packages/feature");
   // What #433 seeded from: the compat layer's string entries with absolute targets.
-  const stringSeeds = (alias: unknown) =>
-    serializableAliases(alias, root)
-      .entries.map(([, target]) => target)
-      .filter((target) => path.isAbsolute(target));
+  const stringSeeds = (alias: unknown) => stringAliasTargets(alias, root);
 
   it("seeds nothing for a project without aliases, as before", () => {
     expect(aliasReachedPaths(undefined, root)).toEqual([]);
@@ -1807,3 +1801,25 @@ describe("the plugin seeds the walk from every resolve.alias entry", () => {
     expect(await reachedLog(undefined)).toEqual([]);
   });
 });
+
+/**
+ * What #433 seeded the closure walk from: the absolute targets of the string-to-string
+ * entries of a resolve.alias (relative ones made absolute against `root`).
+ */
+function stringAliasTargets(alias: unknown, root: string): string[] {
+  const list: Array<{ find?: unknown; replacement?: unknown; customResolver?: unknown }> =
+    Array.isArray(alias)
+      ? alias
+      : alias && typeof alias === "object"
+        ? Object.entries(alias).map(([find, replacement]) => ({ find, replacement }))
+        : [];
+  return list
+    .filter(
+      (e) => typeof e.find === "string" && typeof e.replacement === "string" && !e.customResolver,
+    )
+    .map((e) => {
+      const target = e.replacement as string;
+      return target.startsWith(".") ? path.resolve(root, target) : target;
+    })
+    .filter((target) => path.isAbsolute(target));
+}

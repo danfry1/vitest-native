@@ -22,6 +22,12 @@ export const ESCAPE_HATCHES = Object.freeze([
 const strings = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const absolute = (v) => typeof v === "string" && path.isAbsolute(v);
+const aliasFind = (v) =>
+  typeof v === "string" ||
+  (object(v) &&
+    (typeof v.prefix === "string" ||
+      typeof v.exact === "string" ||
+      (typeof v.source === "string" && typeof v.flags === "string")));
 
 /** Every field and its shape. Required fields are always written. */
 const SCHEMA = {
@@ -57,9 +63,14 @@ const SCHEMA = {
       Array.isArray(v) &&
       v.every((e) => Array.isArray(e) && e.length === 3 && strings(e) && absolute(e[0])),
   },
+  // The project's aliases in the resolver's format (serializeResolutionAliases): a
+  // string find, a RegExp as { source, flags }, or tsconfig's { prefix } / { exact }.
   requireAliases: {
     valid: (v) =>
-      Array.isArray(v) && v.every((e) => Array.isArray(e) && e.length === 2 && strings(e)),
+      Array.isArray(v) &&
+      v.every(
+        (e) => Array.isArray(e) && e.length === 2 && aliasFind(e[0]) && typeof e[1] === "string",
+      ),
   },
   requireAliasesSkipped: { valid: strings },
   presetNames: { valid: strings },

@@ -2,7 +2,7 @@
 
 - **Class:** ownership
 - **Source:** migration testing (2026-10)
-- **Fixed by:** open (#344 fixed it on its branch and closed unmerged) (`origin/fix/source-aliased-workspace-ownership`)
+- **Fixed by:** #1015
 - **Needs:** nothing beyond this repository's install
 
 ## The bug

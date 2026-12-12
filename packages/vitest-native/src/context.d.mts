@@ -33,7 +33,8 @@ export interface ProjectContextFields {
    * run as published (#883).
    */
   scanFoundDependencies?: [string, string, string][];
-  requireAliases?: [string, string][];
+  /** The project's aliases, in Vite's order (serializeResolutionAliases), with the flag off. */
+  requireAliases?: import("./native/shared-resolver.mjs").ResolutionAlias[];
   /** The project sets test.restoreMocks: jest-compat restores jest.replaceProperty() before each test. */
   restoreMocks?: true;
   requireAliasesSkipped?: string[];

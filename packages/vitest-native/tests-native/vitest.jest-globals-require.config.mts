@@ -16,7 +16,17 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [reactNative({ engine: mode, hotRuntime: false }), jestMockTransform(OTHER_FIXTURES_MOCKS)],
-    resolve: { alias: { ...jestCompatAliases() } },
+    resolve: {
+      alias: [
+        ...Object.entries(jestCompatAliases()).map(([find, replacement]) => ({ find, replacement })),
+        // Aliases as migrate writes them from moduleNameMapper, for jest.requireActual
+        // (aliases.test.js): a RegExp entry, and two string entries where the first that
+        // matches wins, as in Vite's alias plugin (#978).
+        { find: /^#a978-node\/(.*)$/, replacement: `${path.resolve(here, "fixtures/alias-978/node/regex-target")}/$1` },
+        { find: "@a978-node", replacement: path.resolve(here, "fixtures/alias-978/node/str-short") },
+        { find: "@a978-node/deep", replacement: path.resolve(here, "fixtures/alias-978/node/str-long") },
+      ],
+    },
     test: {
       globals: true,
       environment: "node",

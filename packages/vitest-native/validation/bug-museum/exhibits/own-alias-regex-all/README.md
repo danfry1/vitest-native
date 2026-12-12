@@ -2,7 +2,7 @@
 
 - **Class:** ownership
 - **Source:** #344 review (#344 still fails it)
-- **Fixed by:** open (outside #344's scope by design; #344 closed unmerged) (`origin/fix/source-aliased-workspace-ownership`)
+- **Fixed by:** #1015
 - **Needs:** nothing beyond this repository's install
 
 ## The bug
