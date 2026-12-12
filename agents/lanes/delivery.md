@@ -46,3 +46,4 @@ CI, scripts, dependencies, the build, changesets and releasing. This lane owns t
 ## Not ours (rerun once, then report)
 - CDN 404s right after a publish.
 - Cold-Babel 5 s timeouts, and slow Windows runners.
+- **Tell a slow runner from a slower suite before blaming a commit.** A slow runner is slow before our code runs: restoring the bun cache takes minutes, not 15–30 s, and every test file runs several times slower, not one. The same tree's pull request run, which tests the merge ref, settles it. The unit suite prints the registry precompile warnings ("without a usable cache entry", "compiler exceeded 120000ms") from tests that drive the fallback, on every OS and in every run, so they signal neither (#1008).
