@@ -19,7 +19,8 @@
 // path of every file it resolves for the life of the process (its CommonJS realpath cache).
 // A held directory only answers for paths inside it, so never for a project path. A project
 // path is realpathed on every call, as before. A failure is never held: the caller decides
-// what a missing path means.
+// what a missing path means. When a caller finds a held file gone (the shared resolver, as
+// a package is removed during the run), it drops everything held (forgetHeldRealpaths).
 //
 // Only a test worker holds anything, from the moment its entry turns holding on
 // (holdForThisWorker: native/setup.mjs, the hot runtime's native/worker.mjs and
@@ -92,6 +93,16 @@ function fromDirectory(file) {
  */
 export function holdForThisWorker() {
   held.worker = true;
+}
+
+/**
+ * Drop every real path this worker holds, both spellings: a caller found a held file gone
+ * (the shared resolver, when a package is removed during the run), so each path is worked
+ * out afresh on its next ask, as fs.realpathSync would answer then.
+ */
+export function forgetHeldRealpaths() {
+  nodeSpelling.clear();
+  nativeSpelling.clear();
 }
 
 /**

@@ -167,12 +167,11 @@ it("gives the shared resolver the worker's real path of an installed file, after
   fs.rmSync(path.join(store, "l@1"), { recursive: true });
   // A realm finds a file gone and forgets the directories it held (its ENOENT handling).
   resolver.forget("l", from);
-  // One answer in the worker. The resolver reads the new manifest, but the file's real path
-  // is the worker's held one, as every other caller's is, and that file is gone: it leaves
-  // the request to Node's resolution instead of naming the new store's copy, which no other
-  // caller in the worker would name.
-  expect(nodeRealpath(installed)).toBe(path.join(store, "l@1", "n.js"));
-  expect(resolver.resolve("l", from)).toBeNull();
+  // One answer in the worker: what the resolver forgot, the worker's lookup forgot too, so
+  // both work the new store's copy out, and no caller keeps the removed one.
+  const answer = resolver.resolve("l", from);
+  expect(answer).toBe(fs.realpathSync(path.join(store, "l@2", "n.js")));
+  expect(nodeRealpath(installed)).toBe(answer);
 });
 
 it("realpaths the project once per Expo module scan, not once per package", () => {
