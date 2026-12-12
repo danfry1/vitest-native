@@ -20,6 +20,13 @@
 // path is realpathed on every call, as before. A failure is never held: the caller decides
 // what a missing path means.
 //
+// Only a test worker holds anything, from the moment its entry turns holding on
+// (holdForThisWorker: native/setup.mjs, and the hot runtime's native/worker.mjs). Until
+// then, and always in the plugin's process, both lookups are the plain `fs` calls. The
+// plugin's process outlives a config reload in watch mode, and a package reinstalled
+// meanwhile (pnpm moves it to a new store directory) would leave a held real path pointing
+// at the old one. A test worker lasts one run.
+//
 // The two spellings are held apart (runtime lane, "Choose the realpath spelling"):
 // `nodeRealpath` keeps the spelling a path was given in, as `Module._cache` keys do, and
 // `nativeRealpath` gives the long name in on-disk case, as Vite ids do.
@@ -68,14 +75,28 @@ function fromDirectory(file) {
 }
 
 /**
+ * Hold answers from now on, for the rest of this worker: called by a test worker's entry,
+ * never in the plugin's process. The flag is on the worker's own dispatcher (globalThis is
+ * the worker thread's, or the forked process's), so it never reaches another worker or
+ * the process that started it.
+ */
+export function holdForThisWorker() {
+  held.worker = true;
+}
+
+/**
  * `fs.realpathSync(file)`, held for the worker when `file` is a `node_modules` path. Throws
  * an error with the code it throws.
  */
 export function nodeRealpath(file) {
+  // Node's spelling until the worker holds.
+  if (held.worker !== true) return fs.realpathSync(file);
   return realpathVia(nodeSpelling, fromDirectory, file);
 }
 
 /** `fs.realpathSync.native(file)`, held for the worker when `file` is a `node_modules` path. Throws as it does. */
 export function nativeRealpath(file) {
+  // The OS spelling (long names, on-disk case) until the worker holds.
+  if (held.worker !== true) return fs.realpathSync.native(file);
   return realpathVia(nativeSpelling, fs.realpathSync.native, file);
 }

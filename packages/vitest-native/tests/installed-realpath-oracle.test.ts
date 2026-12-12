@@ -14,7 +14,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
 // @ts-expect-error — runtime .mjs, no types
-import { nodeRealpath } from "../src/native/installed-realpath.mjs";
+import { holdForThisWorker, nodeRealpath } from "../src/native/installed-realpath.mjs";
+
+// This file stands for a test worker, whose entry turns holding on.
+holdForThisWorker();
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "vn-realpath-oracle-"));
 afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
