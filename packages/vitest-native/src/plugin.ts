@@ -146,43 +146,23 @@ import {
   DEFAULT_ASSET_EXTS,
   PRESET_MODULES,
   presetForInstalled,
-  autoDetectedPresetApplies,
+  autoDetectedPresetNames,
   libraryRegistryEntries,
   LIBRARY_SETUP_FILES,
   type PresetName,
 } from "./preset-map.js";
 
-async function autoDetectPresets(diagnostics: boolean, projectRoot: string): Promise<Preset[]> {
-  const detected: Preset[] = [];
-  const enabled = new Set<string>();
+/** vitest-native's presets of these names, each built by its factory. */
+async function presetsNamed(names: readonly string[]): Promise<Preset[]> {
   // Lazy import avoids pulling vitest into the Vite main process at module
   // load time. The presets module imports vi from vitest at the top level,
   // which is only safe inside Vitest worker processes. Dynamic import()
   // defers this until configResolved, where Vitest is initialized.
   const presetFactories = (await import("./presets/index.js")) as Record<string, unknown>;
-
-  // Single require instance for all package checks — avoids creating one per package.
-  const req = createRequire(path.join(projectRoot, "package.json"));
-
-  for (const [pkgName, exportName] of Object.entries(AUTO_DETECT_PRESETS)) {
-    const installed = presetForInstalled(pkgName, req) !== null;
-    if (installed) {
-      if (enabled.has(exportName)) continue;
-      const factory = presetFactories[exportName];
-      if (typeof factory === "function") {
-        detected.push(factory());
-        enabled.add(exportName);
-        if (diagnostics) {
-          console.log(`[vitest-native] Auto-detected ${pkgName} → enabled ${exportName} preset`);
-        }
-      }
-    } else if (diagnostics) {
-      console.log(
-        `[vitest-native] Checked for ${pkgName}: not installed or tests itself, skipping preset`,
-      );
-    }
-  }
-  return detected;
+  return names.flatMap((name) => {
+    const factory = presetFactories[name];
+    return typeof factory === "function" ? [(factory as () => Preset)()] : [];
+  });
 }
 
 /**
@@ -377,9 +357,8 @@ function printEngineBanner(
   g.__vitest_native_banner_printed = true;
   // The presets are named because they are applied automatically, and each replaces a
   // whole library: an app that drives a real navigator gets the navigation preset's
-  // pass-through NavigationContainer, and nothing else in the log points at it. Under
-  // the native engine `presetNames` is the list its workers are handed; under the mock
-  // engine, the same selection recomputed (see mockEnginePresetNames). The project's
+  // pass-through NavigationContainer, and nothing else in the log points at it.
+  // `presetNames` is the list the workers are handed (appliedPresetNames). The project's
   // own preset modules are named as the config names them.
   const mocked = presetNames.length > 0 ? ` · mocked: ${presetNames.join(", ")}` : "";
   if (engine === "native") {
@@ -402,26 +381,6 @@ function printEngineBanner(
       `[vitest-native] engine: mock — React Native reimplementation, cross-checked against real RN${mocked} (platform ${platform})`,
     );
   }
-}
-
-/**
- * The presets a mock-engine worker applies, for the banner. An array is the list the
- * workers are handed (the project context's `presetNames`). Otherwise each worker
- * detects its own (setup.ts: every auto-detected preset not switched off), so this is
- * a second computation of that list, not a read of it: both read AUTO_DETECT_PRESETS
- * through presetForInstalled, from the same project root, and agree as long as the
- * package resolves the same way from the main process and the worker. The native
- * engine's banner prints the list its workers are handed.
- */
-function mockEnginePresetNames(
-  listed: readonly Preset[] | null,
-  presetsOption: unknown,
-  projectRoot: string,
-): string[] {
-  if (listed) return listed.map((p) => p.name);
-  const disabled = disabledPresetNames(presetsOption);
-  // Diagnostics off: the workers log the detection themselves.
-  return autoDetectPresetNames(projectRoot, false).filter((n) => !disabled.has(n));
 }
 
 /** The major of a version string, or NaN. */
@@ -928,27 +887,40 @@ function warnRetiredVariables(...sources: Array<Record<string, unknown> | undefi
 }
 
 /**
- * Synchronously resolve the export-names of presets whose package is installed.
- * Used by the native-engine config path (which can't await the factory imports)
- * to tell the native setup file which preset mocks to build. Returns deduped
- * preset names (e.g. ["reanimated", "navigation"]).
+ * The names of the presets whose package is installed and does not test itself, whether
+ * or not the run applies them: under the native engine, a library whose preset steps
+ * aside still has its own Jest setup to run.
  */
-function autoDetectPresetNames(projectRoot: string, diagnostics: boolean): string[] {
+function installedPresetNames(projectRoot: string): string[] {
   const req = createRequire(path.join(projectRoot, "package.json"));
-  const names = new Set<string>();
-  for (const [pkgName, exportName] of Object.entries(AUTO_DETECT_PRESETS)) {
-    if (presetForInstalled(pkgName, req) !== null) {
-      names.add(exportName);
-      if (diagnostics) {
-        console.log(`[vitest-native] Auto-detected ${pkgName} → enabled ${exportName} preset`);
-      }
-    } else if (diagnostics) {
-      console.log(
-        `[vitest-native] Checked for ${pkgName}: not installed or tests itself, skipping preset`,
-      );
-    }
-  }
-  return [...names];
+  return [
+    ...new Set(
+      Object.entries(AUTO_DETECT_PRESETS)
+        .filter(([pkgName]) => presetForInstalled(pkgName, req) !== null)
+        .map(([, name]) => name),
+    ),
+  ];
+}
+
+/**
+ * The built-in presets a run applies: those the array form of `presets` lists, or else
+ * the auto-detected ones (autoDetectedPresetNames: the one decision, which the plugin's
+ * ESM redirects, the workers and the banner all read).
+ */
+function appliedPresetNames(
+  presetsOption: unknown,
+  listed: readonly Preset[] | null,
+  engine: "mock" | "native",
+  projectRoot: string,
+  diagnostics: boolean,
+): string[] {
+  if (listed) return listed.map((p) => p.name);
+  return autoDetectedPresetNames(
+    createRequire(path.join(projectRoot, "package.json")),
+    engine,
+    presetsOption,
+    diagnostics ? (line) => console.log(`[vitest-native] ${line}`) : undefined,
+  );
 }
 
 /**
@@ -968,16 +940,9 @@ async function resolveOptions(
   // off; omitting it auto-detects everything.
   const root = projectRoot ?? process.cwd();
   const { listed, modulePaths } = selectPresets(options.presets, root);
-  let builtIn: Preset[];
-  if (listed) {
-    builtIn = listed;
-  } else {
-    const detected = await autoDetectPresets(diagnostics, root);
-    const disabled = disabledPresetNames(options.presets);
-    builtIn = detected.filter(
-      (p) => !disabled.has(p.name) && autoDetectedPresetApplies(p.name, engine, options.presets),
-    );
-  }
+  const builtIn =
+    listed ??
+    (await presetsNamed(appliedPresetNames(options.presets, null, engine, root, diagnostics)));
   const presets = [...builtIn, ...(await loadPresetModules(modulePaths, root))];
 
   return {
@@ -2885,14 +2850,14 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         // resolve which presets are active here (sync) and hand the names to the
         // native setup file via env; it builds the mocks in-worker. The actual
         // import redirection happens in resolveId/load (virtual:preset modules).
-        const disabledNative = disabledPresetNames(options?.presets);
         const selection = selectPresets(options?.presets, resolvedRoot);
-        const nativePresetNames = selection.listed
-          ? selection.listed.map((p) => p.name)
-          : autoDetectPresetNames(resolvedRoot, diagnostics).filter(
-              (n) =>
-                !disabledNative.has(n) && autoDetectedPresetApplies(n, "native", options?.presets),
-            );
+        const nativePresetNames = appliedPresetNames(
+          options?.presets,
+          selection.listed,
+          "native",
+          resolvedRoot,
+          diagnostics,
+        );
         if (nativePresetNames.length > 0) {
           fields.presetNames = nativePresetNames;
         }
@@ -2909,7 +2874,7 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           // Kept with the preset turned off (`presets: { gestureHandler: false }`): under
           // this engine the library runs as itself either way, and its own Jest support
           // is what replaces the native layer Node cannot load (#351).
-          const librarySetupFiles = autoDetectPresetNames(resolvedRoot, diagnostics)
+          const librarySetupFiles = installedPresetNames(resolvedRoot)
             .filter((n) => !nativePresetNames.includes(n))
             .map((n) => LIBRARY_SETUP_FILES[n as PresetName])
             .filter((file): file is string => typeof file === "string");
@@ -3402,26 +3367,22 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         fields.mocks = options.mocks;
       }
 
-      // An explicit ARRAY is the full list, so setup.ts must not auto-detect. The
-      // object form keeps detection — the worker does that itself — and only needs to
-      // know which names to drop. `resolved` is not assigned until configResolved,
-      // so neither branch can read it here.
+      // The workers apply exactly this list, so the ESM redirects, the CommonJS bridge and
+      // the banner agree on it. `resolved` is not assigned until configResolved, so it
+      // cannot be read here.
       const selection = selectPresets(options?.presets, resolvedRoot);
-      printEngineBanner(engine, platform, resolvedRoot, [
-        ...mockEnginePresetNames(selection.listed, options?.presets, resolvedRoot),
-        ...selection.moduleSpecs,
-      ]);
+      const presetNames = appliedPresetNames(
+        options?.presets,
+        selection.listed,
+        "mock",
+        resolvedRoot,
+        diagnostics,
+      );
+      printEngineBanner(engine, platform, resolvedRoot, [...presetNames, ...selection.moduleSpecs]);
       if (selection.modulePaths.length > 0) {
         fields.presetModules = selection.modulePaths;
       }
-      if (selection.listed) {
-        fields.presetNames = selection.listed.map((p) => p.name);
-      } else {
-        const disabled = disabledPresetNames(options?.presets);
-        if (disabled.size > 0) {
-          fields.presetDisabled = [...disabled];
-        }
-      }
+      fields.presetNames = presetNames;
 
       return asCompatibleViteConfig({
         // Match RN's Babel preset: automatic JSX runtime, so app/test files using

@@ -83,21 +83,27 @@ export const SELF_TESTING_FROM_MAJOR: Partial<Record<keyof typeof AUTO_DETECT_PR
  *   the preset off, 4 with it on. The preset was missing API (`hide`, `setOptions`,
  *   `useAssets`, `canOpenURL` …) and answered with values jest-expo never gives
  *   (`Constants.expoConfig.name === 'test-app'`).
+ * - svg: react-native-svg runs as written, its components rendering the `RNSVG*` host
+ *   components they render under Jest. The preset rendered hosts named after the
+ *   components and lacked 62 of the package's 96 exports (#716).
  *
  * The mock engine has no real React Native to run them on, so it keeps these presets.
+ * For svg it also gives a package both imported and required two instances, which the
+ * preset avoids (#1011).
  * `presets: { expo: true }` applies one under the native engine too.
  */
 export const NATIVE_ENGINE_RUNS_PACKAGES: readonly PresetName[] = [
   "expo",
   "gestureHandler",
   "flashList",
+  "svg",
 ];
 
 /**
- * The versions supported of each library the native engine serves a mock for or runs with
- * its own Jest support: one table, which the conformance gate's latest-supported CI axis
- * reads (tests-native/conformance/) and tests/library-versions.test.ts holds to the presets
- * guide. Ranges use engines-style comparators (node-range.ts satisfiesNodeRange).
+ * The versions supported of each library the native engine serves a mock for, runs with
+ * its own Jest support, or runs as itself in place of a preset: one table, which the
+ * conformance gate's latest-supported CI axis reads (tests-native/conformance/) and
+ * tests/library-versions.test.ts holds to the presets guide. Ranges use engines-style comparators (node-range.ts satisfiesNodeRange).
  *
  * The rule (latest-only support, support-floors 0.15): each floor is the version the
  * oldest supported Expo SDK ships (SUPPORTED_EXPO_SDKS.minimum, now 57: consumer-tests/
@@ -108,6 +114,9 @@ export const SUPPORTED_LIBRARY_VERSIONS: Readonly<Record<string, string>> = {
   "react-native-reanimated": ">=4.5.0 <5",
   "react-native-worklets": ">=0.10.0 <1",
   "react-native-gesture-handler": ">=2.32.0 <4",
+  // Checked at 15.16.0 so far; the floor is checked once consumer-tests/expo-sdk57 installs
+  // 15.15.4.
+  "react-native-svg": ">=15.15.4 <16",
 };
 
 /**
@@ -318,6 +327,43 @@ export function autoDetectedPresetApplies(
     !Array.isArray(presetsOption) &&
     (presetsOption as Record<string, unknown>)[preset] === true
   );
+}
+
+/**
+ * The auto-detected presets a run applies, in AUTO_DETECT_PRESETS order: each one whose
+ * package resolves from `req` and does not test itself (presetForInstalled), that the
+ * object form of the `presets` option does not switch off (`{ svg: false }`), and that
+ * `engine` applies (autoDetectedPresetApplies). This is the one decision behind every
+ * path a preset reaches a test by: the plugin's ESM redirects, the workers' CommonJS
+ * bridge and module mocks, and the banner. The plugin makes it once per project and hands
+ * the list to the workers (`presetNames`); a mock-engine setup file loaded without the
+ * plugin makes it itself. `log` receives one line per package checked.
+ */
+export function autoDetectedPresetNames(
+  req: NodeJS.Require,
+  engine: "mock" | "native",
+  presetsOption?: unknown,
+  log?: (line: string) => void,
+): PresetName[] {
+  const option =
+    presetsOption !== null && typeof presetsOption === "object" && !Array.isArray(presetsOption)
+      ? (presetsOption as Record<string, unknown>)
+      : {};
+  const names: PresetName[] = [];
+  for (const [pkgName, preset] of Object.entries(AUTO_DETECT_PRESETS)) {
+    if (names.includes(preset)) continue;
+    if (presetForInstalled(pkgName, req) === null) {
+      log?.(`Checked for ${pkgName}: not installed or tests itself, skipping preset`);
+    } else if (option[preset] === false) {
+      log?.(`${pkgName}: the ${preset} preset is switched off by \`presets\``);
+    } else if (!autoDetectedPresetApplies(preset, engine, presetsOption)) {
+      log?.(`${pkgName} runs as itself under the ${engine} engine: no ${preset} preset`);
+    } else {
+      names.push(preset);
+      log?.(`Auto-detected ${pkgName} → enabled ${preset} preset`);
+    }
+  }
+  return names;
 }
 
 /** Whether `pkgName` at `version` runs its own test mode (SELF_TESTING_FROM_MAJOR). */

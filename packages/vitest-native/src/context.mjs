@@ -68,7 +68,6 @@ const SCHEMA = {
   presetConfig: { valid: object },
   presetExports: { valid: object },
   presetModules: { valid: strings },
-  presetDisabled: { valid: strings },
   librarySetupFiles: { valid: strings },
   mocks: { valid: (v) => v !== undefined },
   knownNativeModules: { valid: strings },

@@ -23,4 +23,6 @@ probeModule(
   Served as unknown as Record<string, unknown>,
   extractContract("react-native-svg", packageRoot),
   waivers,
+  // The declared `source: string` makes an empty string, which is no SVG to parse.
+  { args: { parse: () => ['<svg width="10"><rect width="4"/></svg>'] } },
 );

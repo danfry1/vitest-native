@@ -26,7 +26,7 @@ import type { Preset } from "./types.js";
 import { importPresetModule, presetModulePaths } from "./preset-modules.mjs";
 import { presetFactoryContext } from "./preset-react.mjs";
 import { installRendererReportError } from "./report-error.mjs";
-import { AUTO_DETECT_PRESETS, presetForInstalled } from "./preset-map.js";
+import { autoDetectedPresetNames } from "./preset-map.js";
 import { animatedMatchers } from "./matchers/animated.js";
 import { installRntlAutoCleanup, installRntlLoadTracking } from "./rntl-support.mjs";
 import { projectContext, type ProjectContextFields } from "./context.mjs";
@@ -43,12 +43,6 @@ const projectReq = createRequire(path.join(projectRoot, "package.json"));
 // Copied: the context is frozen, and these become the test's own mutable mocks.
 const customMocks: Record<string, any> =
   context.mocks && typeof context.mocks === "object" ? structuredClone(context.mocks) : {};
-
-// Explicit preset names from plugin config, or null for auto-detect.
-const explicitPresetNames: string[] | null = context.presetNames ? [...context.presetNames] : null;
-// Names switched off by `presets: { name: false }`. Auto-detection still runs in the
-// worker; these are removed from what it finds.
-const disabledPresetNames: string[] = [...(context.presetDisabled ?? [])];
 
 // --- 1. Globals ---
 
@@ -130,8 +124,6 @@ vi.mock("react-native", () => rnMock);
 
 // --- 4. Auto-detect and install preset mocks ---
 
-// AUTO_DETECT_PRESETS imported from shared preset-map.ts (single source of truth)
-
 /** Load a preset factory by its export name. */
 function loadPresetFactory(exportName: string): (() => Preset) | null {
   // Presets are statically imported — works in both source (Vite transforms TS)
@@ -140,30 +132,7 @@ function loadPresetFactory(exportName: string): (() => Preset) | null {
   return typeof factory === "function" ? (factory as () => Preset) : null;
 }
 
-function autoDetectPresets(): Preset[] {
-  const detected: Preset[] = [];
-  const enabled = new Set<string>();
-  for (const [pkgName, exportName] of Object.entries(AUTO_DETECT_PRESETS)) {
-    try {
-      if (presetForInstalled(pkgName, projectReq) === null) continue;
-      if (enabled.has(exportName)) continue;
-      // Package is installed — load and call our preset factory
-      const factory = loadPresetFactory(exportName);
-      if (factory) {
-        detected.push(factory());
-        enabled.add(exportName);
-        if (diagnostics) {
-          console.log(`[vitest-native] Auto-detected ${pkgName} → enabled ${exportName} preset`);
-        }
-      }
-    } catch {
-      // Package not installed — skip
-    }
-  }
-  return detected;
-}
-
-function loadExplicitPresets(names: string[]): Preset[] {
+function loadPresets(names: string[]): Preset[] {
   const loaded: Preset[] = [];
   for (const name of names) {
     const factory = loadPresetFactory(name);
@@ -175,9 +144,18 @@ function loadExplicitPresets(names: string[]): Preset[] {
 }
 
 // Determine which presets to use.
-const presets = explicitPresetNames
-  ? loadExplicitPresets(explicitPresetNames)
-  : autoDetectPresets().filter((p) => !disabledPresetNames.includes(p.name));
+// The presets to apply: the plugin's list (autoDetectedPresetNames, decided once for the
+// ESM redirects, this file's CommonJS bridge and the banner alike), or, loaded without
+// the plugin, the same decision made here.
+const presetNames: string[] = context.presetNames
+  ? [...context.presetNames]
+  : autoDetectedPresetNames(
+      projectReq,
+      "mock",
+      undefined,
+      diagnostics ? (line) => console.log(`[vitest-native] ${line}`) : undefined,
+    );
+const presets = loadPresets(presetNames);
 
 // Initialize a global store for preset mocks so that virtual modules
 // (served by the plugin's load() hook) can read them at runtime.

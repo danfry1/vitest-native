@@ -568,7 +568,9 @@ export function runDoctor(root: string, nodeVersion: string = process.versions.n
         `  · ${pkg} runs as itself under the native engine, ` +
           (setupFile
             ? `with its own Jest setup (${setupFile}); `
-            : `on its native-module mocks; `) +
+            : preset === "expo"
+              ? `on its native-module mocks; `
+              : `as written; `) +
           `the ${preset} preset applies under the mock engine or with \`presets: { ${preset}: true }\``,
       );
     } else {
