@@ -13,10 +13,9 @@ import Module, { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expandAlias } from "./aliases.mjs";
 import {
   conditionsIn,
-  expandResolutionAlias,
+  compileResolutionAliases,
   exportTarget,
   nodeOptionsList,
 } from "../native/shared-resolver.mjs";
@@ -55,14 +54,12 @@ const context = projectContext();
 const ownershipChannel = nodeDispatch().channel("ownership");
 
 /** Configuration the plugin hands the worker, shared with the compat setup. */
-// Under experimental.ownershipModel the project's aliases have one record, the shared
-// resolver's (every string and RegExp alias, and tsconfig `paths`, in Vite's order), and
-// the plugin writes no second one.
-const resolverAliases =
-  context?.ownershipModel === "resolver" || context?.ownershipModel === "resolution"
-    ? (context.resolverInputs?.aliases ?? [])
-    : null;
-const requireAliases = context?.requireAliases ?? [];
+// The project's aliases have one record (every string and RegExp alias, and tsconfig
+// `paths`, in Vite's order): the shared resolver's under experimental.ownershipModel,
+// requireAliases otherwise.
+const projectAliases =
+  compileResolutionAliases(context?.resolverInputs?.aliases ?? context?.requireAliases ?? []) ??
+  ((specifier) => specifier);
 
 /** The name of the factory that loads a manual mock (see `manual` in state.register). */
 export const MANUAL_MOCK_FACTORY = "__vnManualMock";
@@ -87,12 +84,7 @@ export const config = {
   projectRoot: context?.projectRoot ?? process.cwd(),
   platform: context?.platform === "android" ? "android" : "ios",
   /** `specifier` with the project's alias applied, which Node knows nothing of. */
-  expandAlias:
-    resolverAliases === null
-      ? // The string-to-string `resolve.alias` entries (and tsconfig `paths` when Vite
-        // resolves them).
-        (specifier) => expandAlias(specifier, requireAliases)
-      : (specifier) => expandResolutionAlias(specifier, resolverAliases),
+  expandAlias: projectAliases,
   // Under the flag none: an alias Node cannot apply is refused when the plugin loads.
   skippedAliases: context?.requireAliasesSkipped ?? [],
 };
@@ -621,9 +613,9 @@ function createState() {
         throw new VitestNativeError(
           "REQUIRE_ACTUAL_ALIAS_UNSUPPORTED",
           `jest.requireActual('${spec}') could not be resolved. The project defines ` +
-            `resolve.alias entries that cannot be applied to requireActual — only ` +
-            `string-to-string entries can be (skipped: ${config.skippedAliases.join(", ")}). ` +
-            `Use a string \`find\` for this alias, or a relative path.`,
+            `resolve.alias entries that cannot be applied to requireActual — only string ` +
+            `and RegExp entries with a string replacement can be (skipped: ` +
+            `${config.skippedAliases.join(", ")}). Rewrite that alias as one, or use a relative path.`,
           { cause: error },
         );
       }

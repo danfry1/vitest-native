@@ -127,6 +127,9 @@ export declare function expandResolutionAlias(
   specifier: string,
   entries: ResolutionAlias[],
 ): string;
+export declare function compileResolutionAliases(
+  entries: ResolutionAlias[],
+): ((specifier: string) => string) | null;
 
 export declare function conditionsIn(options: string[]): string[];
 export declare function nodeOptionsList(value: unknown): string[];

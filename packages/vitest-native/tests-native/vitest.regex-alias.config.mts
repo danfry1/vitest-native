@@ -1,7 +1,5 @@
-// A regex `resolve.alias`, the shape Jest's `moduleNameMapper` migrates to. Its own
-// config: any alias Node cannot be given turns every missing bare specifier's
-// jest.requireActual error into REQUIRE_ACTUAL_ALIAS_UNSUPPORTED (node-registry.mjs),
-// which the shared suite asserts against (jest-registry-require-mock.test.ts).
+// A regex `resolve.alias`, the shape Jest's `moduleNameMapper` migrates to. Node-owned
+// requests and jest.requireActual take these aliases as imports do (#978).
 // `--mode ownership` runs the same files with experimental.ownershipModel, plus the
 // requireActual that only the flag's single alias record can answer.
 import "./support/fresh-dist.mts";
@@ -32,6 +30,15 @@ export default defineConfig(({ mode }) => ({
       },
       // A string alias, the shape tsconfig `paths` migrate to (partial-mock-string.test.ts).
       { find: "@partial-mock-string", replacement: path.resolve(here, "fixtures/partial-mock") },
+      // Node-owned requests take the aliases Vite's do, in Vite's order (#978;
+      // node-aliases.test.ts): the NodeNext mapper Jest projects use, a RegExp alias for
+      // bare requests, and two string aliases where the first match, not the longest, wins.
+      { find: /^(\.{1,2}\/.*)\.js$/, replacement: "$1" },
+      { find: /^#a978-(node|vite)\/(.*)$/, replacement: `${path.resolve(here, "fixtures/alias-978")}/$1/regex-target/$2` },
+      ...(["node", "vite"] as const).flatMap((side) => [
+        { find: `@a978-${side}`, replacement: path.resolve(here, `fixtures/alias-978/${side}/str-short`) },
+        { find: `@a978-${side}/deep`, replacement: path.resolve(here, `fixtures/alias-978/${side}/str-long`) },
+      ]),
     ],
   },
   test: {

@@ -76,6 +76,9 @@ export default defineConfig(({ mode }) => {
         "tests-native/ownership-off.test.ts",
         // Needs diagnostics: it runs in --mode shadow.
         ...(shadow ? [] : ["tests-native/ownership/shadow.test.ts"]),
+        // Requires project source for Node to fail on; the require bridge hands it to Vite,
+        // which resolves `./x.js` to x.ts itself.
+        ...(resolution ? ["tests-native/nodenext-js-specifier.test.ts"] : []),
         // Asserts diagnostics is off: --mode off runs the flag off, where it is moot.
         ...(off ? ["tests-native/ownership/no-shadow.test.ts"] : []),
       ],

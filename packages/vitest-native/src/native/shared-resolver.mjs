@@ -254,6 +254,7 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
       // tsconfig `paths` (the `exact` and `prefix` kinds) are not Vite aliases.
       (typeof find === "object" && find !== null && ("prefix" in find || "exact" in find)),
   );
+  const expandAlias = compileResolutionAliases(aliases) ?? ((specifier) => specifier);
   const preserveSymlinks = inputs.preserveSymlinks === true;
   const ownJestSupport = new Set(inputs.ownJestSupport ?? []);
   // `react-native` first, as Metro and Jest's preset match it, then the realm-wide set.
@@ -379,7 +380,7 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
     counters.misses++;
     let result = null;
     try {
-      const expanded = expandResolutionAlias(request, aliases);
+      const expanded = expandAlias(request);
       if (path.isAbsolute(expanded)) {
         result =
           resolvePlatformFile(expanded, platform, sourceExts) ??
@@ -588,27 +589,50 @@ export function aliasList(value) {
  * Vite string alias.
  */
 export function expandResolutionAlias(specifier, entries) {
-  for (const [find, replacement] of entries) {
+  return (compileResolutionAliases(entries) ?? ((s) => s))(specifier);
+}
+
+/**
+ * expandResolutionAlias as a function of the specifier, its RegExps built once: for a
+ * caller that applies the same entries to every request. Null when there are none.
+ *
+ * @param {Array<[unknown, string]>} entries
+ * @returns {((specifier: string) => string) | null}
+ */
+export function compileResolutionAliases(entries) {
+  if (entries.length === 0) return null;
+  const matchers = entries.map(([find, replacement]) => {
     if (typeof find === "object" && find !== null && "exact" in find) {
-      if (specifier === find.exact) return replacement;
-    } else if (typeof find === "object" && find !== null && "prefix" in find) {
-      if (specifier.startsWith(find.prefix)) {
-        return `${replacement.replace(/\/$/, "")}/${specifier.slice(find.prefix.length)}`;
-      }
-    } else if (typeof find === "object" && find !== null) {
+      return (specifier) => (specifier === find.exact ? replacement : null);
+    }
+    if (typeof find === "object" && find !== null && "prefix" in find) {
+      return (specifier) =>
+        specifier.startsWith(find.prefix)
+          ? `${replacement.replace(/\/$/, "")}/${specifier.slice(find.prefix.length)}`
+          : null;
+    }
+    if (typeof find === "object" && find !== null) {
       const re = new RegExp(find.source, find.flags);
-      if (re.test(specifier)) {
-        return specifier.replace(new RegExp(find.source, find.flags), replacement);
-      }
-    } else if (
-      typeof find === "string" &&
+      return (specifier) => {
+        re.lastIndex = 0;
+        if (!re.test(specifier)) return null;
+        re.lastIndex = 0;
+        return specifier.replace(re, replacement);
+      };
+    }
+    return (specifier) =>
       specifier.startsWith(find) &&
       (specifier.length === find.length || specifier[find.length] === "/")
-    ) {
-      return replacement + specifier.slice(find.length);
+        ? replacement + specifier.slice(find.length)
+        : null;
+  });
+  return (specifier) => {
+    for (const match of matchers) {
+      const expanded = match(specifier);
+      if (expanded !== null) return expanded;
     }
-  }
-  return specifier;
+    return specifier;
+  };
 }
 
 /** The `--conditions` / `-C` values in a list of Node options. */

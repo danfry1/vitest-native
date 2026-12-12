@@ -2542,8 +2542,8 @@
       "class": "ownership",
       "title": "A peer that only a library's tests import has two owners, and Expo's runtime installs mid-test",
       "source": "#998",
-      "fixedBy": "#1004",
-      "fixRef": "7479dbef",
+      "fixedBy": "#1004 (merged)",
+      "preFixRef": "2c7ff3ab^",
       "bugSignature": "^test-only\\.test\\.ts: (AssertionError: )?Expo's runtime was installed at setup: expected 'undefined' to be 'function'",
       "control": {
         "why": "Declaring expo as a devDependency makes the engine detect it, which removes the precondition: Node owns expo once.",
@@ -2556,13 +2556,23 @@
         ]
       },
       "status": {
-        "main": "FAIL (bug)",
+        "main": "PASS",
         "control": "PASS",
-        "fix": "PASS",
-        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
-        "mainSignature": "test-only.test.ts: AssertionError: Expo's runtime was installed at setup: expected 'undefined' to be 'function' // Object.is equality",
-        "proof": "fix proven"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "3620bf063294b1a8195a6e94a783521451015bda",
+        "proof": "landed proven"
       }
+    },
+    {
+      "id": "own-workspace-nodenext-js",
+      "class": "ownership",
+      "title": "A Node-owned workspace library's NodeNext `./x.js` import of its own TypeScript ignores the project's alias",
+      "source": "#978: a TypeScript workspace library written for NodeNext, and the Jest project's `.js` moduleNameMapper as a resolve.alias",
+      "links": {
+        "@m/feature": "packages/feature",
+        "@m/lib": "packages/lib"
+      },
+      "bugSignature": "^shared-store\\.test\\.ts: .*Cannot find module .\\./store\\.js"
     }
   ]
 }
