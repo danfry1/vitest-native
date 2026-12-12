@@ -8,8 +8,8 @@
 // root" against one spelling misses the files in the others: on Windows, app source that
 // Node loaded skipped the project's Babel config. Babel's own root has to be spelled as
 // the file is, too, or it does not find the .babelrc files above it.
-import fs from "node:fs";
 import path from "node:path";
+import { nativeRealpath, nodeRealpath } from "./installed-realpath.mjs";
 
 // Windows paths compare without case (a drive letter is `c:` or `C:` as typed).
 const fold = process.platform === "win32" ? (p) => p.toLowerCase() : (p) => p;
@@ -23,8 +23,8 @@ export function rootSpellings(root) {
   let found = spellings.get(root);
   if (found === undefined) {
     const resolved = path.resolve(root);
-    const native = realpathOr(fs.realpathSync.native, resolved);
-    found = [...new Set([resolved, realpathOr(fs.realpathSync, resolved), native])];
+    const native = realpathOr(nativeRealpath, resolved);
+    found = [...new Set([resolved, realpathOr(nodeRealpath, resolved), native])];
     spellings.set(root, found);
     natives.set(root, native);
   }
@@ -46,10 +46,10 @@ export function rootSpellingOf(root, file) {
     if (under(file, spelling)) return file.slice(0, spelling.length);
   }
   const nativeRoot = natives.get(root);
-  if (!under(realpathOr(fs.realpathSync.native, file), nativeRoot)) return null;
+  if (!under(realpathOr(nativeRealpath, file), nativeRoot)) return null;
   const depth = nativeRoot.split(path.sep).length;
   const own = file.split(path.sep).slice(0, depth).join(path.sep);
-  return realpathOr(fs.realpathSync.native, own) === nativeRoot ? own : null;
+  return realpathOr(nativeRealpath, own) === nativeRoot ? own : null;
 }
 
 /**

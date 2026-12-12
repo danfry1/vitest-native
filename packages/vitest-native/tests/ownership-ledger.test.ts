@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ENGINE_RUNTIME_DIR,
   OWNERSHIP_ACCESS,
+  OWNERSHIP_MARKER_FILE,
   createOwnershipLedger,
   ledgerKey,
   nodeKey,
@@ -311,9 +312,20 @@ describe("the Vite marker", () => {
     // Vite's ids are already real paths; the marker keys them as Node keys its files.
     const id = "/Repo/src/A.ts";
     const marker = viteMarkerFor(id);
+    // Without the module's code: an import of the marker module and a call, which read
+    // no global by name in the module's scope.
     expect(marker).toBe(
-      `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`,
+      `import { vite as __vitestNativeOwnershipVite } from ${JSON.stringify(OWNERSHIP_MARKER_FILE.replace(/\\/g, "/"))};` +
+        `__vitestNativeOwnershipVite(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`,
     );
+    // The marker module's body is the ledger's access, and it imports nothing.
+    const markerSource = fs.readFileSync(OWNERSHIP_MARKER_FILE, "utf8");
+    expect(markerSource.replace(/\s+/g, "")).toContain(
+      `exportconstvite=(key,file)=>${OWNERSHIP_ACCESS.replace(/\s+/g, "")}.vite?.(key,file);`,
+    );
+    expect(markerSource).not.toMatch(/^\s*import\b/m);
+    // Not written into the marker module itself.
+    expect(viteMarkerFor(OWNERSHIP_MARKER_FILE)).toBeNull();
     // The same file's code under a query is recorded under the file.
     expect(viteMarkerFor(`${id}?x=1`)).toBe(marker);
     expect(viteMarkerFor("/repo/src/data.json")).not.toBeNull();
@@ -323,6 +335,37 @@ describe("the Vite marker", () => {
     expect(viteMarkerFor("\0virtual:x.ts")).toBeNull();
     expect(viteMarkerFor("src/a.ts")).toBeNull();
     expect(viteMarkerFor("/repo/src/a.css")).toBeNull();
+  });
+
+  it("imports the marker only into a module that may bind Symbol or globalThis", () => {
+    const id = "/Repo/src/A.ts";
+    const plain = `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(nodeKey(id))}, ${JSON.stringify(id)});`;
+    // Reads of the globals' members leave the plain marker, as before.
+    for (const code of [
+      "export const a = 1;",
+      "export const k = Symbol.for('k'); export const g = globalThis.x;",
+      "export const i = Symbol [ 'iterator' ]; export const h = globalThis['y'];",
+    ]) {
+      expect(viteMarkerFor(id, code), code).toBe(plain);
+    }
+    // Every way a module can bind either name takes the import.
+    for (const code of [
+      "export default class Symbol {}",
+      "export default function Symbol() {}",
+      "var globalThis = {};",
+      "const { globalThis } = o;",
+      "import { Symbol } from 'x';",
+      "import { s as Symbol } from 'x';",
+      "let a, Symbol;",
+      "var \\u0053ymbol = 1;",
+      // A declaration ended by a line break: the next line's `[` starts no member access.
+      "let Symbol\n[0].forEach(f);",
+      "var globalThis\r\n[0];",
+    ]) {
+      expect(viteMarkerFor(id, code), code).toMatch(
+        /^import \{ vite as __vitestNativeOwnershipVite \}/,
+      );
+    }
   });
 
   it("folds case only where the file system ignores it", () => {
@@ -680,9 +723,10 @@ describe("the plugin's side of the guard", () => {
     for (const platform of ["ios", "android"] as const) {
       const plugin = reactNative({ engine: "native", platform }) as any;
       const config = await runPluginConfig(plugin, { root: process.cwd() });
-      await plugin.configResolved?.({ root: process.cwd() });
+      await plugin.configResolved?.({ ...config, root: process.cwd() });
       const project = {
         config: { root: process.cwd(), setupFiles: config.test.setupFiles, env: config.test.env },
+        vite: { config },
       };
       try {
         await plugin.configureVitest({ vitest, project });
@@ -958,9 +1002,10 @@ describe("the end-of-run summary groups by installed package and lists files und
       for (const d of diagnostics) {
         const plugin = reactNative({ engine: "native", diagnostics: d }) as any;
         const config = await runPluginConfig(plugin, { root: process.cwd() });
-        await plugin.configResolved?.({ root: process.cwd() });
+        await plugin.configResolved?.({ ...config, root: process.cwd() });
         const project = {
           config: { root: process.cwd(), setupFiles: config.test.setupFiles, env: config.test.env },
+          vite: { config },
         };
         try {
           await plugin.configureVitest({ vitest, project });

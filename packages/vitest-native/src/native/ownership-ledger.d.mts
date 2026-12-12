@@ -1,5 +1,6 @@
 export declare const OWNERSHIP_CHANNEL: "ownership";
 export declare const OWNERSHIP_ACCESS: string;
+export declare const OWNERSHIP_MARKER_FILE: string;
 export declare const OWNERSHIP_META_KEY: "vitestNativeOwnership";
 export declare const ENGINE_RUNTIME_DIR: string;
 
@@ -70,7 +71,7 @@ export type InstalledOwnershipLedger = OwnershipLedger;
 export declare function ledgerKey(file: string): string;
 export declare function realKey(file: string): string;
 export declare function fileKey(file: string): string;
-export declare function viteMarkerFor(id: string): string | null;
+export declare function viteMarkerFor(id: string, code?: string): string | null;
 export declare function parseOwnershipGuardConfig(
   raw: string | Partial<OwnershipGuardConfig> | undefined,
 ): OwnershipGuardConfig;

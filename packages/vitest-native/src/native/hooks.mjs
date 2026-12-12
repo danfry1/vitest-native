@@ -44,6 +44,7 @@ import {
 } from "./shared-resolver.mjs";
 import { libraryExtensionsFor } from "./jest-resolvers.mjs";
 import { rootSpellings, under } from "./root-spelling.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
 import { installReactDedupe } from "./react-dedupe.mjs";
 
 // Guarded via globalThis, not module scope: under the hot runtime this module
@@ -554,7 +555,7 @@ export function installRequireHooks(
       if (!preserveSymlinks) {
         try {
           // Node's spelling (fs.realpathSync): the key Module._cache holds the file under (#282).
-          key = fs.realpathSync(key);
+          key = nodeRealpath(key);
         } catch {
           // Missing: leave it to the loader to report.
         }

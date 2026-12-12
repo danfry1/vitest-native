@@ -483,6 +483,29 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
         expect(await runIn(partial("@shared/util"))).toContain(viaVite("'@shared/util'"));
       });
 
+      it("asks for the policy of its own project, whose resolved config holds it", async () => {
+        // One reactNative() can serve several projects, each with its own policy on its
+        // config: the stub answers with this project's only when handed this config.
+        const owned = jestMockTransform();
+        const config: Record<string, unknown> = { test: { server: { deps: {} } } };
+        const native = {
+          name: "vitest-native",
+          api: {
+            nativeOwnership: (asked: unknown) =>
+              asked === config ? { decideFile } : { decideFile: () => ({ owner: "vite" }) },
+          },
+        };
+        config.plugins = [native, owned];
+        (owned.configResolved as (c: unknown) => void)(config);
+        const t = owned.transform as (this: any, c: string, i: string) => any;
+        const out = await t.call(
+          { parse, resolve: resolveOwned },
+          partial("@ui/button"),
+          "/proj/src/foo.test.tsx",
+        );
+        expect(out.code).not.toContain("importActual");
+      });
+
       it("leaves source a server.deps.external pattern names, unless an inline one does", async () => {
         const external = [/\/shared\//];
         expect(await runIn(partial("@shared/util"), { external })).not.toContain("importActual");
@@ -502,6 +525,22 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     expect(body(out!.code)).toContain('__vn_jest_compat__("__vnInteropMock")(');
     expect(out!.code).not.toContain("__vnJestMock");
     expect(hoistRe.test(out!.code)).toBe(true);
+  });
+
+  // The accessor runs in the test file's scope, where a global's name may be declared.
+  it("names jestCompatSetup in a file that declares Object and Error", () => {
+    const accessor = new Function(
+      "vi",
+      `class Object {}\nclass Error {}\n${SETUP_ACCESSOR}; return __vn_jest_compat__;`,
+    )({ hoisted: (fn: () => unknown) => fn() });
+    let error: any;
+    try {
+      accessor("__vnJestMocked");
+    } catch (e) {
+      error = e;
+    }
+    expect(isVitestNativeError(error)).toBe(true);
+    expect(error.code).toBe("JEST_COMPAT_SETUP_MISSING");
   });
 
   // Without the setup the factory used to fail with "__vnJestMocked is not a function".

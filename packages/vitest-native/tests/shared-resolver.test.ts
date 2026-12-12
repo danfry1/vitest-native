@@ -483,9 +483,10 @@ describe("the Vite side under the flag", () => {
       experimental: { ownershipModel: "resolver" },
     }) as any;
     const config = await runPluginConfig(plugin, { root: configRoot });
-    await plugin.configResolved?.({ root: configRoot });
+    await plugin.configResolved?.({ ...config, root: configRoot });
     const vitestProject = {
       config: { root: configRoot, setupFiles: config.test.setupFiles, env: { ...config.test.env } },
+      vite: { config },
     };
     await plugin.configureVitest({
       vitest: { config: { cliOptions: {} } },
@@ -547,6 +548,7 @@ describe("the Vite side under the flag", () => {
           setupFiles: config.test.setupFiles,
           env: { ...config.test.env },
         },
+        vite: { config },
       },
     });
     expect([...handlers.keys()].sort()).toEqual(["add", "addDir", "unlink", "unlinkDir"]);
@@ -587,6 +589,7 @@ describe("the Vite side under the flag", () => {
           setupFiles: config.test.setupFiles,
           env: { ...config.test.env },
         },
+        vite: { config },
       },
     });
     const unresolved = () => resolverCounters()?.vite?.fallbacks.unresolved ?? 0;

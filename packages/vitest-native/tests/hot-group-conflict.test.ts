@@ -62,7 +62,7 @@ async function clash(
   const plugin = reactNative({ engine: "native", hotRuntime } as any) as any;
   const cfg = await runPluginConfig(plugin, { root, test }, SERVE_ENV);
   const config = { root, ...cfg.test };
-  const self = { name: "native", config };
+  const self = { name: "native", config, vite: { config: cfg } };
   const hotWorkers = config.maxWorkers;
   let thrown: unknown;
   try {
