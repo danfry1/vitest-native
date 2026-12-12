@@ -10,7 +10,8 @@
 // every segment but the last. It builds its answer segment by segment, so a file that is not
 // a symlink has its directory's real path plus its own name: one lstat, with the directory's
 // real path held too. Anything else (a symlink, a missing file, a `node_modules` directory,
-// whose parent is a project directory) is worked out by `fs.realpathSync`. installed-realpath-oracle.test.ts holds this to `fs.realpathSync`.
+// whose parent is a project directory) is worked out by `fs.realpathSync`.
+// installed-realpath-oracle.test.ts holds this to `fs.realpathSync`.
 //
 // Only `node_modules` paths are held, for the life of the worker: a `node_modules`
 // directory and what is under it, spelled as an absolute, normalized path (so
@@ -33,6 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { nodeDispatch } from "../node-dispatch.mjs";
+import { NODE_MODULES_PATH } from "./match.mjs";
 
 // One per worker, through the dispatcher's channel: Node's and Vite's instances of this
 // module share it.
@@ -40,9 +42,17 @@ const held = nodeDispatch().channel("installed-realpath");
 const nodeSpelling = (held.node ??= new Map());
 const nativeSpelling = (held.native ??= new Map());
 
-const NODE_MODULES_SEGMENT = /[\\/]node_modules(?:[\\/]|$)/;
+// A `node_modules` directory, or anything under one: match.mjs's rule for a file under one,
+// asked of the path as a directory.
+const inNodeModules = (file) => NODE_MODULES_PATH.test(file + path.sep);
 const isNodeModulesPath = (file) =>
-  typeof file === "string" && NODE_MODULES_SEGMENT.test(file) && path.resolve(file) === file;
+  typeof file === "string" && inNodeModules(file) && path.resolve(file) === file;
+
+/**
+ * Whether nodeRealpath and nativeRealpath hold `file`'s answer for the worker: an absolute,
+ * normalized `node_modules` path. Any other path is realpathed on every call.
+ */
+export const isHeldPath = isNodeModulesPath;
 
 function realpathVia(map, realpath, file) {
   let real = map.get(file);
@@ -66,7 +76,7 @@ function fromDirectory(file) {
   const dir = path.dirname(file);
   // realpathVia passes a path it will not hold here too: `node_modules/../src` resolves `..`
   // by name, never from a held directory's real path. Node's spelling, as nodeRealpath's.
-  if (!isNodeModulesPath(file) || !NODE_MODULES_SEGMENT.test(dir)) return fs.realpathSync(file);
+  if (!isNodeModulesPath(file) || !inNodeModules(dir)) return fs.realpathSync(file);
   const real = path.join(realpathVia(nodeSpelling, fromDirectory, dir), path.basename(file));
   const stats = fs.lstatSync(real, { throwIfNoEntry: false });
   if (stats !== undefined && !stats.isSymbolicLink()) return real;
@@ -94,7 +104,10 @@ export function nodeRealpath(file) {
   return realpathVia(nodeSpelling, fromDirectory, file);
 }
 
-/** `fs.realpathSync.native(file)`, held for the worker when `file` is a `node_modules` path. Throws as it does. */
+/**
+ * `fs.realpathSync.native(file)`, held for the worker when `file` is a `node_modules` path.
+ * Throws as it does.
+ */
 export function nativeRealpath(file) {
   // The OS spelling (long names, on-disk case) until the worker holds.
   if (held.worker !== true) return fs.realpathSync.native(file);

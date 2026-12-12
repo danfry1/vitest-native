@@ -9,10 +9,12 @@
  *
  * Counted at Node's fs binding (lstat, stat, readlink, realpath): what reaches the
  * filesystem, beneath the engine's `fs.realpathSync` and `.native` calls and the shared
- * cache's own lstats. Other engine code stats files for other reasons, and the experimental
- * shared resolver (`ownershipModel: 'resolver'`) walks paths with its own segment cache. The graph is built by the test, under a new directory each run, so no earlier
- * file in a reused or hot worker can have looked it up already: what the engine sees is
- * fixed. Only paths inside that directory count, since other work in the worker can look up
+ * cache's own lstats. Other engine code stats files for other reasons. The experimental
+ * shared resolver (`ownershipModel: 'resolver'`) asks the same cache for an installed path
+ * in a worker, and walks a project path with its own segment cache.
+ *
+ * The graph is built by the test, under a new directory each run, so no earlier file in a
+ * reused or hot worker can have looked it up already: what the engine sees is fixed. Only paths inside that directory count, since other work in the worker can look up
  * other installed files meanwhile.
  *
  * Node's own realpaths are left out: Node passes its process-wide realpath cache with each
