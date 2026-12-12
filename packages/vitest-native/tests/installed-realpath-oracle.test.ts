@@ -1,4 +1,3 @@
-// Temporary: runs the Full gate on this tree for #1008; removed before review.
 /**
  * The worker's real path of an installed file (src/native/installed-realpath.mjs, #936) must
  * equal `fs.realpathSync` for every path, value or error code, however the cache was filled
