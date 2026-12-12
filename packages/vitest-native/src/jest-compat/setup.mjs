@@ -22,9 +22,13 @@ import { errorsWithMethodsEquality } from "./error-equality.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { projectContext } from "../context.mjs";
 import { NODE_MOCKS_STATE_ID, actualExports, config, nodeRegistry } from "./node-registry.mjs";
+import { holdForThisWorker } from "../native/installed-realpath.mjs";
 import { nodeDispatch } from "../node-dispatch.mjs";
 import { JEST_COMPAT_SHIM_FILES } from "./aliases.mjs";
 import { fileURLToPath } from "node:url";
+
+// A test worker: real paths under node_modules are held from here (installed-realpath.mjs).
+holdForThisWorker();
 
 // The global `require` below resolves from the consumer project root.
 const require = createRequire(path.join(config.projectRoot, "package.json"));

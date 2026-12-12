@@ -31,6 +31,7 @@ import { installOwnershipLedger } from "./ownership-ledger.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { hotDiagnostic } from "./hot-diagnostic.mjs";
 import { activeRegistry, markBootContext, requireProjectContext } from "../context.mjs";
+import { holdForThisWorker } from "./installed-realpath.mjs";
 
 if (isMainThread || !parentPort) {
   throw new VitestNativeError("HOT_WORKER_ENV", "hot worker entry must run in node:worker_threads");
@@ -38,6 +39,8 @@ if (isMainThread || !parentPort) {
 
 const context = requireProjectContext();
 markBootContext();
+// A test worker: real paths under node_modules are held from here (installed-realpath.mjs).
+holdForThisWorker();
 const projectRoot = context.projectRoot;
 const diagnostics = context.diagnostics;
 const platform = context.platform;
