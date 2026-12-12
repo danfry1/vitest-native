@@ -723,9 +723,10 @@ describe("the plugin's side of the guard", () => {
     for (const platform of ["ios", "android"] as const) {
       const plugin = reactNative({ engine: "native", platform }) as any;
       const config = await runPluginConfig(plugin, { root: process.cwd() });
-      await plugin.configResolved?.({ root: process.cwd() });
+      await plugin.configResolved?.({ ...config, root: process.cwd() });
       const project = {
         config: { root: process.cwd(), setupFiles: config.test.setupFiles, env: config.test.env },
+        vite: { config },
       };
       try {
         await plugin.configureVitest({ vitest, project });
@@ -1001,9 +1002,10 @@ describe("the end-of-run summary groups by installed package and lists files und
       for (const d of diagnostics) {
         const plugin = reactNative({ engine: "native", diagnostics: d }) as any;
         const config = await runPluginConfig(plugin, { root: process.cwd() });
-        await plugin.configResolved?.({ root: process.cwd() });
+        await plugin.configResolved?.({ ...config, root: process.cwd() });
         const project = {
           config: { root: process.cwd(), setupFiles: config.test.setupFiles, env: config.test.env },
+          vite: { config },
         };
         try {
           await plugin.configureVitest({ vitest, project });

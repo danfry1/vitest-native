@@ -109,7 +109,10 @@ describe("the plugin", () => {
       const generators: (() => string)[] = [];
       plugin.configureVitest({
         vitest: { config: {} },
-        project: { config: { root, setupFiles: resolved.test.setupFiles } },
+        project: {
+          config: { root, setupFiles: resolved.test.setupFiles },
+          vite: { config: resolved },
+        },
         defineCacheKeyGenerator: (g: () => string) => generators.push(g),
       });
       return generators[0]?.();

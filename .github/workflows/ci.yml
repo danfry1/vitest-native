@@ -576,6 +576,19 @@ jobs:
           VN_SEMANTICS_VITEST: 5.0.1
         run: bun run --filter vitest-native validate:vitest-semantics
 
+      - name: Vitest semantics, the test-only peer row (locked and latest Vitest 5)
+        # vitest-native adds a test-only peer's directory to the resolved config's
+        # server.deps.external in configureVitest, which Vitest has no API for (#998). The
+        # row that checks Vitest reads that array runs on every Vitest 5 the repository
+        # pins: the floor above, the locked version and the latest release.
+        if: matrix.gate == 'vitest-semantics'
+        env:
+          VN_SEMANTICS_ONLY: a peer only a test imports
+        run: |
+          for version in 5.1.0 5.1.2; do
+            VN_SEMANTICS_VITEST="$version" bun run --filter vitest-native validate:vitest-semantics
+          done
+
       - name: Test packed consumer projects
         if: matrix.gate == 'consumers'
         env:

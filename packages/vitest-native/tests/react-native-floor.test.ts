@@ -71,13 +71,13 @@ async function start(engine: "native" | "mock", root: string): Promise<unknown> 
   vi.stubEnv("VITEST_NATIVE_NO_REGISTRY", "1");
   const plugin = reactNative({ engine, hotRuntime: false }) as any;
   const vite = (await import("vite")) as { version: string };
-  await plugin.config.handler.call(
+  const cfg = await plugin.config.handler.call(
     { meta: { viteVersion: vite.version } },
     { root },
     { command: "serve", mode: "test" },
   );
   try {
-    await plugin.configResolved({ root, plugins: [], test: {} });
+    await plugin.configResolved({ ...cfg, root, plugins: [], test: {} });
     return null;
   } catch (error) {
     return error;

@@ -483,6 +483,29 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
         expect(await runIn(partial("@shared/util"))).toContain(viaVite("'@shared/util'"));
       });
 
+      it("asks for the policy of its own project, whose resolved config holds it", async () => {
+        // One reactNative() can serve several projects, each with its own policy on its
+        // config: the stub answers with this project's only when handed this config.
+        const owned = jestMockTransform();
+        const config: Record<string, unknown> = { test: { server: { deps: {} } } };
+        const native = {
+          name: "vitest-native",
+          api: {
+            nativeOwnership: (asked: unknown) =>
+              asked === config ? { decideFile } : { decideFile: () => ({ owner: "vite" }) },
+          },
+        };
+        config.plugins = [native, owned];
+        (owned.configResolved as (c: unknown) => void)(config);
+        const t = owned.transform as (this: any, c: string, i: string) => any;
+        const out = await t.call(
+          { parse, resolve: resolveOwned },
+          partial("@ui/button"),
+          "/proj/src/foo.test.tsx",
+        );
+        expect(out.code).not.toContain("importActual");
+      });
+
       it("leaves source a server.deps.external pattern names, unless an inline one does", async () => {
         const external = [/\/shared\//];
         expect(await runIn(partial("@shared/util"), { external })).not.toContain("importActual");
