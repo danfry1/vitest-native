@@ -13,7 +13,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
 // @ts-expect-error — runtime .mjs, no types
-import { nativeRealpath, nodeRealpath } from "../src/native/installed-realpath.mjs";
+import {
+  holdForThisWorker,
+  nativeRealpath,
+  nodeRealpath,
+} from "../src/native/installed-realpath.mjs";
+
+// This file stands for a test worker, whose entry turns holding on.
+holdForThisWorker();
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), "vn-realpath-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));

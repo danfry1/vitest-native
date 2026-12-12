@@ -33,6 +33,7 @@ import { OWNERSHIP_META_KEY, installOwnershipLedger } from "./ownership-ledger.m
 import { installRntlAutoCleanup } from "../rntl-support.mjs";
 import { registerVirtualTextHost } from "./rntl-text-host.mjs";
 import { shareProjectModules } from "../jest-compat/node-registry.mjs";
+import { holdForThisWorker } from "./installed-realpath.mjs";
 
 // Non-enumerable key on the preset container: the mocks built so far in this file.
 const PRESETS_BUILT = Symbol.for("vitest-native.presets-built");
@@ -70,6 +71,8 @@ if (globalThis.__vitest_native_hot_reset) {
 }
 
 const runContext = requireProjectContext();
+// A test worker: real paths under node_modules are held from here (installed-realpath.mjs).
+holdForThisWorker();
 // Under the hot runtime a worker serves many files, all from the project it booted for.
 assertBootContext();
 const projectRoot = runContext.projectRoot;
