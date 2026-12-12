@@ -21,11 +21,11 @@
 // what a missing path means.
 //
 // Only a test worker holds anything, from the moment its entry turns holding on
-// (holdForThisWorker: native/setup.mjs, and the hot runtime's native/worker.mjs). Until
-// then, and always in the plugin's process, both lookups are the plain `fs` calls. The
-// plugin's process outlives a config reload in watch mode, and a package reinstalled
-// meanwhile (pnpm moves it to a new store directory) would leave a held real path pointing
-// at the old one. A test worker lasts one run.
+// (holdForThisWorker: native/setup.mjs, the hot runtime's native/worker.mjs and
+// jest-compat/setup.mjs). Until then, and always in the plugin's process, both lookups
+// are the plain `fs` calls. The plugin's process outlives a config reload in watch mode,
+// and a package reinstalled meanwhile (pnpm moves it to a new store directory) would leave
+// a held real path pointing at the old one. A test worker lasts one run.
 //
 // The two spellings are held apart (runtime lane, "Choose the realpath spelling"):
 // `nodeRealpath` keeps the spelling a path was given in, as `Module._cache` keys do, and

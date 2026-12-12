@@ -49,19 +49,47 @@ fs.symlinkSync(
 );
 const installed = path.join(scratch, "app", "node_modules", "pkg", "index.js");
 
-it("turns holding on only from a test worker's entries", () => {
-  // Every call of holdForThisWorker in src/: the three setup entries Vitest runs in a test
-  // worker (the native engine's per-file setup, the hot runtime's worker, jest-compat's
-  // setup). The plugin's process never loads them.
+it("lets only a test worker's entries reach holdForThisWorker", () => {
+  // Every file in src/ that can reach holdForThisWorker, by its import of
+  // installed-realpath.mjs: the name, or an alias of it, from a named import or re-export,
+  // or the whole module (`import * as`, a default import, `export *`, require or import()).
+  // Only the three setup entries Vitest runs in a test worker may: the native engine's
+  // per-file setup, the hot runtime's worker and jest-compat's setup. The plugin's process
+  // never loads them.
   const src = path.join(import.meta.dirname, "../src");
-  const callers: string[] = [];
+  const MODULE = /(^|[\\/])installed-realpath(\.mjs)?$/;
+  const reachers = new Set<string>();
+  let scanned = 0;
+  let importers = 0;
   for (const file of fs.readdirSync(src, { recursive: true }) as string[]) {
-    if (!/\.(mjs|ts)$/.test(file) || /\.d\.m?ts$/.test(file)) continue;
+    if (!/\.(mjs|cjs|js|mts|cts|ts|tsx)$/.test(file) || /\.d\.[mc]?ts$/.test(file)) continue;
+    scanned++;
     const text = fs.readFileSync(path.join(src, file), "utf8");
-    const calls = text.split("holdForThisWorker();").length - 1;
-    for (let k = 0; k < calls; k++) callers.push(file.replaceAll("\\", "/"));
+    const reaches = (bindings: string | null) =>
+      bindings === null ||
+      !/^\{[^}]*\}$/.test(bindings.trim()) ||
+      /\bholdForThisWorker\b/.test(bindings);
+    let imports = false;
+    // `import <bindings> from "<module>"` and `export <bindings> from "<module>"`.
+    for (const [, bindings, from] of text.matchAll(
+      /\b(?:import|export)\s+([^;"']*?)\s+from\s*["']([^"']+)["']/g,
+    )) {
+      if (!MODULE.test(from)) continue;
+      imports = true;
+      if (reaches(bindings)) reachers.add(file.replaceAll("\\", "/"));
+    }
+    // require("<module>") and import("<module>"): the whole module.
+    for (const [, from] of text.matchAll(/\b(?:require|import)\s*\(\s*["']([^"']+)["']\s*\)/g)) {
+      if (!MODULE.test(from)) continue;
+      imports = true;
+      if (reaches(null)) reachers.add(file.replaceAll("\\", "/"));
+    }
+    if (imports) importers++;
   }
-  expect(callers.sort()).toEqual([
+  // What it read: all of src/, and the modules that use installed-realpath for its lookups.
+  expect(scanned).toBeGreaterThan(100);
+  expect(importers).toBeGreaterThan(reachers.size);
+  expect([...reachers].sort()).toEqual([
     "jest-compat/setup.mjs",
     "native/setup.mjs",
     "native/worker.mjs",
