@@ -1,6 +1,6 @@
 /**
  * react-native-svg under the native engine, as an app's tests reach it: the package runs
- * as itself (BOTH_ENGINES_RUN_PACKAGES), so its whole API is there, and its components
+ * as itself (NATIVE_ENGINE_RUNS_PACKAGES), so its whole API is there, and its components
  * render the host tree they render under Jest, through React Native's native-component
  * registry. The hand-written preset that stood in for it lacked most of the API (#716):
  * `SvgXml` rendered no children, and `Filter`, `FeFlood` and `parse` were undefined.

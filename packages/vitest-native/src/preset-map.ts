@@ -83,37 +83,27 @@ export const SELF_TESTING_FROM_MAJOR: Partial<Record<keyof typeof AUTO_DETECT_PR
  *   the preset off, 4 with it on. The preset was missing API (`hide`, `setOptions`,
  *   `useAssets`, `canOpenURL` …) and answered with values jest-expo never gives
  *   (`Constants.expoConfig.name === 'test-app'`).
+ * - svg: react-native-svg runs as written, its components rendering the `RNSVG*` host
+ *   components they render under Jest. The preset rendered hosts named after the
+ *   components and lacked 62 of the package's 96 exports (#716).
  *
  * The mock engine has no real React Native to run them on, so it keeps these presets.
+ * For svg it also gives a package both imported and required two instances, which the
+ * preset avoids (#1011).
  * `presets: { expo: true }` applies one under the native engine too.
  */
 export const NATIVE_ENGINE_RUNS_PACKAGES: readonly PresetName[] = [
   "expo",
   "gestureHandler",
   "flashList",
+  "svg",
 ];
 
 /**
- * Presets neither engine applies unless asked to, because the packages they cover run
- * as themselves under the mock engine too: plain JavaScript over React Native's public
- * API, with no native module of their own to stand in for.
- *
- * - svg: react-native-svg's components render its `RNSVG*` host components through React
- *   Native's native-component registry, which both engines serve, so they render the host
- *   tree they render under Jest; its XML, CSS and URI components and utilities run as
- *   written. Under the mock engine this holds without React Native's Babel toolchain, as
- *   the mock engine's projects have it. The preset rendered hosts named after the
- *   components and lacked 62 of the package's 96 exports (#716).
- *
- * `presets: { svg: true }` applies one again.
- */
-export const BOTH_ENGINES_RUN_PACKAGES: readonly PresetName[] = ["svg"];
-
-/**
  * The versions supported of each library the native engine serves a mock for, runs with
- * its own Jest support, or runs as itself in place of a preset: one table, which the conformance gate's latest-supported CI axis
- * reads (tests-native/conformance/) and tests/library-versions.test.ts holds to the presets
- * guide. Ranges use engines-style comparators (node-range.ts satisfiesNodeRange).
+ * its own Jest support, or runs as itself in place of a preset: one table, which the
+ * conformance gate's latest-supported CI axis reads (tests-native/conformance/) and
+ * tests/library-versions.test.ts holds to the presets guide. Ranges use engines-style comparators (node-range.ts satisfiesNodeRange).
  *
  * The rule (latest-only support, support-floors 0.15): each floor is the version the
  * oldest supported Expo SDK ships (SUPPORTED_EXPO_SDKS.minimum, now 57: consumer-tests/
@@ -318,19 +308,17 @@ export function libraryRegistryEntries(
 
 /**
  * Whether an auto-detected preset applies under `engine`, given the `presets` option:
- * every one but those in BOTH_ENGINES_RUN_PACKAGES, and under the native engine also
- * not those in NATIVE_ENGINE_RUNS_PACKAGES, unless the option turns one on
- * (`{ expo: true }`).
+ * every one under the mock engine, and under the native engine all but those in
+ * NATIVE_ENGINE_RUNS_PACKAGES, unless the option turns one on (`{ expo: true }`).
  */
 export function autoDetectedPresetApplies(
   preset: string,
   engine: "mock" | "native",
   presetsOption?: unknown,
 ): boolean {
-  const runsAsItself =
-    (BOTH_ENGINES_RUN_PACKAGES as readonly string[]).includes(preset) ||
-    (engine === "native" && (NATIVE_ENGINE_RUNS_PACKAGES as readonly string[]).includes(preset));
-  if (!runsAsItself) return true;
+  if (engine === "mock" || !(NATIVE_ENGINE_RUNS_PACKAGES as readonly string[]).includes(preset)) {
+    return true;
+  }
   return (
     presetsOption !== null &&
     typeof presetsOption === "object" &&

@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 
-// End to end: react-native-svg runs as itself under both engines unless `presets: { svg:
-// true }` turns its preset on (#716), and every way a test reaches the package agrees: the
+// End to end: react-native-svg runs as itself under the native engine unless `presets: {
+// svg: true }` turns its preset on (#716), and every way a test reaches the package agrees: the
 // test's own `import` (Vite), and a CommonJS library in node_modules that `require`s it
 // (Node). The mock engine's project is the kind it serves: no react-native and no React
 // Native Babel toolchain, so `engine: 'auto'` falls back to it.
@@ -120,7 +120,20 @@ function project(engine: "mock" | "native"): string {
     expect(copySvg(modules)).toBeGreaterThan(1);
   }
   link(modules, "vitest-native", PACKAGE_ROOT);
-  write(root, "package.json", `{ "name": "svg-app", "private": true, "type": "module" }\n`);
+  // As an app lists them: what it installs, the library and React Native's included.
+  const dependencies = Object.fromEntries(
+    [
+      "react",
+      "react-native-svg",
+      "svg-dot-lib",
+      ...(engine === "native" ? ["react-native"] : []),
+    ].map((name) => [name, "*"]),
+  );
+  write(
+    root,
+    "package.json",
+    JSON.stringify({ name: "svg-app", private: true, type: "module", dependencies }) + "\n",
+  );
   write(
     root,
     "node_modules/svg-dot-lib/package.json",
@@ -163,6 +176,14 @@ function run(root: string, svgPreset: boolean) {
 const REAL = ["RNSVGSvgView", "RNSVGGroup", "RNSVGCircle"];
 const PRESET = ["Svg", "Circle"];
 
+// Under the mock engine the svg preset stays until that engine gives a package one
+// instance across import and require (#1011); there the default is the preset's tree.
+const DEFAULT = { native: REAL, mock: PRESET };
+const FILTER = {
+  native: "import=function require=function",
+  mock: "import=undefined require=undefined",
+};
+
 describe.each(["mock", "native"] as const)(
   "react-native-svg under the %s engine (#716)",
   (engine) => {
@@ -171,13 +192,16 @@ describe.each(["mock", "native"] as const)(
     });
 
     it.runIf(built)(
-      "runs as itself through import and require, and the banner names no svg preset",
+      engine === "native"
+        ? "runs as itself through import and require, and the banner names no svg preset"
+        : "keeps the svg preset for import and require alike, and the banner names it",
       () => {
         const result = run(project(engine), false);
         expect(result.engine, result.output).toBe(engine);
-        expect(result.banner).not.toMatch(/\bsvg\b/);
-        expect(result.tree, result.output).toEqual([...REAL, ...REAL]);
-        expect(result.filter).toBe("import=function require=function");
+        if (engine === "native") expect(result.banner).not.toMatch(/\bsvg\b/);
+        else expect(result.banner).toMatch(/mocked: [^\n]*\bsvg\b/);
+        expect(result.tree, result.output).toEqual([...DEFAULT[engine], ...DEFAULT[engine]]);
+        expect(result.filter).toBe(FILTER[engine]);
         expect(result.status, result.output).toBe(0);
       },
       150_000,
