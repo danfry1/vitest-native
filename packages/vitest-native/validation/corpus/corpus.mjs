@@ -281,6 +281,18 @@ export const unconfirmedTests = (report) =>
     .map(identity)
     .sort();
 
+const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
+
+/**
+ * Whether the report's numbers are all counts. App test code can overwrite the report,
+ * and the summary shows these numbers outside <code>, so anything else is refused.
+ */
+const countsAreNumbers = ({ verdict, counts }) =>
+  isCount(verdict?.jestPassed) &&
+  isCount(verdict?.confirmed) &&
+  (counts == null ||
+    (typeof counts === "object" && !Array.isArray(counts) && Object.values(counts).every(isCount)));
+
 /**
  * One build's compare run against the recorded baseline and workload. The class is
  * `infra` when compare did not produce a result to judge, `verdict-fail` on any of the
@@ -297,6 +309,12 @@ export function judgeBuild({ name, exitCode, snapsBefore, snapsAfter, report, ba
     if (exitCode !== 2) return { name, class: "infra", problems: ["compare wrote no JSON report"] };
     return { name, class: "verdict-fail", problems };
   }
+  if (!countsAreNumbers(report))
+    return {
+      name,
+      class: "infra",
+      problems: [...problems, "the JSON report holds a count that is not a whole number"],
+    };
   const unconfirmed = unconfirmedTests(report);
   const known = new Set(baseline);
   const newlyUnconfirmed = unconfirmed.filter((t) => !known.has(t));
@@ -435,7 +453,7 @@ function judge(reportDir, appDir, builds, mode, fault) {
 export function escapeText(value, { max = 300, newlines = false } = {}) {
   let text = String(value);
   if (text.length > max) text = `${text.slice(0, max)}…`;
-  return text.replace(/[^A-Za-z0-9 ,;=+-]/g, (ch) =>
+  return text.replace(/[^A-Za-z0-9 ,;=+-]/gu, (ch) =>
     newlines && ch === "\n" ? "\n" : `&#${ch.codePointAt(0)};`,
   );
 }
@@ -481,7 +499,9 @@ export function renderSummary(verdict, cacheEntries) {
       const counts = Object.entries(build.counts ?? {});
       if (counts.length) {
         lines.push("", "| bucket | tests |", "| --- | --- |");
-        for (const [bucket, n] of counts) lines.push(`| ${code(bucket)} | ${escapeText(n)} |`);
+        for (const [bucket, n] of counts.slice(0, 200))
+          lines.push(`| ${code(bucket)} | ${escapeText(n)} |`);
+        if (counts.length > 200) lines.push(`| | ${escapeText(counts.length - 200)} more |`);
       }
     }
     const listed = [

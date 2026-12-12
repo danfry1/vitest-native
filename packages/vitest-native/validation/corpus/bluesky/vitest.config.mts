@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import babel from '@rolldown/plugin-babel'
 
 export default defineConfig({
-  plugins: [reactNative({ ...(process.env.VN_HOT === "auto" ? { hotRuntime: "auto" as const } : {}), ...(process.env.VN_OWNERSHIP === "resolution" ? { experimental: { ownershipModel: "resolution" } } : {}), diagnostics: process.env.VN_DIAGNOSTICS === "1",  transform: ["react-native-progress"], presets: { navigation: false } }), babel({ plugins: ["@lingui/babel-plugin-lingui-macro"] }), jestMockTransform()],
+  plugins: [reactNative({ transform: ["react-native-progress"], presets: { navigation: false } }), babel({ plugins: ["@lingui/babel-plugin-lingui-macro"] }), jestMockTransform()],
   resolve: {
     dedupe: ['react', 'react-test-renderer', 'react-is'],
     alias: [

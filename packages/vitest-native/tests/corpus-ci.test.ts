@@ -126,6 +126,16 @@ describe("corpus.yml", () => {
     ]);
   });
 
+  it("gives the app job longer than all its step timeouts together", () => {
+    const job = all.get("bluesky") ?? "";
+    const stepMinutes = steps(job).map((step) =>
+      Number(step.match(/^ {8}timeout-minutes:\s*(\d+)$/m)?.[1] ?? 0),
+    );
+    expect(stepMinutes.filter(Boolean).length).toBeGreaterThanOrEqual(10);
+    const total = stepMinutes.reduce((a, b) => a + b, 0);
+    expect(Number(job.match(/^ {4}timeout-minutes:\s*(\d+)$/m)?.[1])).toBeGreaterThan(total);
+  });
+
   it("starts every app container through host.sh", () => {
     const job = all.get("bluesky") ?? "";
     expect(job).not.toMatch(/docker (?:run|create|exec)/);
@@ -595,6 +605,32 @@ describe("verdict", () => {
     expect(judgeBuild({ ...base, report: null }).class).toBe("infra");
   });
 
+  it("is infra, without repeating the value, when a report count is not a whole number", () => {
+    const hostile = "@danfry1 #1";
+    const good = report();
+    const bad = {
+      jestPassed: { ...good, verdict: { ...good.verdict, jestPassed: hostile } },
+      confirmed: { ...good, verdict: { ...good.verdict, confirmed: hostile } },
+      "a count": { ...good, counts: { ...good.counts, regression: hostile } },
+      "a negative count": { ...good, counts: { regression: -1 } },
+      "a fraction": { ...good, verdict: { ...good.verdict, confirmed: 1.5 } },
+      "no verdict": { ...good, verdict: undefined },
+    };
+    for (const [label, hostileReport] of Object.entries(bad)) {
+      const build = judgeBuild({ ...base, report: hostileReport });
+      expect(build, label).toEqual({
+        name: "candidate",
+        class: "infra",
+        problems: ["the JSON report holds a count that is not a whole number"],
+      });
+      const markdown = renderSummary(
+        { app: "bluesky", mode: "compare", fault: "none", class: "infra", builds: [build] },
+        0,
+      );
+      expect(markdown, label).not.toMatch(/danfry1|&#64;|&#35;|-1|1&#46;5/);
+    }
+  });
+
   it("classes the run: infra first, then any failure", () => {
     const pass = { class: "verdict-pass" };
     const fail = { class: "verdict-fail" };
@@ -682,6 +718,15 @@ describe("verdict", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+    // host.sh names every field the check compares.
+    const message = hostScript.match(/infra "\$name (differs from the reference in [^"]*)"/)?.[1];
+    for (const field of [
+      "dependencies",
+      "optionalDependencies",
+      "peerDependencies",
+      "peerDependenciesMeta",
+    ])
+      expect(message).toMatch(new RegExp(`\\b${field}\\b`));
     // container.sh passes exit 3 on and names any other failure itself.
     const swap = containerScript.match(/^ {2}swap\)\n([\s\S]*?)^ {4};;$/m)?.[1] ?? "";
     expect(swap).toMatch(/\[ "\$rc" != 3 \] \|\| exit 3\n\s+\[ "\$rc" = 0 \] \|\| die /);
@@ -697,6 +742,25 @@ describe("summary", () => {
     expect(escapeText("a\nb")).toBe("a&#10;b");
     expect(escapeText("a\nb", { newlines: true })).toBe("a\nb");
     expect(escapeText("x".repeat(400))).toBe(`${"x".repeat(300)}&#8230;`);
+    // A character outside the BMP is one entity, not two broken halves.
+    expect(escapeText("a😀b")).toBe("a&#128512;b");
+  });
+
+  it("caps the bucket table and says how many buckets it left out", () => {
+    const counts = Object.fromEntries(Array.from({ length: 205 }, (_, i) => [`b${i}`, i]));
+    const markdown = renderSummary(
+      {
+        app: "bluesky",
+        mode: "compare",
+        fault: "none",
+        class: "verdict-fail",
+        builds: [{ name: "candidate", class: "verdict-fail", jestPassed: 1, confirmed: 1, counts }],
+      },
+      0,
+    );
+    expect(markdown.match(/^\| <code>b\d+<\/code> \|/gm)?.length).toBe(200);
+    expect(markdown).not.toContain("<code>b200</code>");
+    expect(markdown).toContain("| | 5 more |");
   });
 
   it("leaves no bare URL or www. name to become a link", () => {

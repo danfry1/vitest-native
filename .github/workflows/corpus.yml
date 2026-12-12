@@ -65,7 +65,8 @@ jobs:
   bluesky:
     name: Bluesky
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # Longer than every step timeout together, so a step's own named timeout fires first.
+    timeout-minutes: 300
     permissions:
       contents: read
     outputs:

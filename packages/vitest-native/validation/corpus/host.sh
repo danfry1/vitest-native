@@ -101,7 +101,7 @@ swap_and_compare() { # <name> <volume>
   local name="$1" volume="$2" rc=0
   run_in nonet -v "$volume:/work" -v "$BUILDS/$name.tgz:/vn/vitest-native.tgz:ro" -- swap || rc=$?
   if [ "$rc" = 3 ]; then
-    infra "$name declares other dependencies or peer dependencies than the reference: commit a new reference (mode record)"
+    infra "$name differs from the reference in dependencies, optionalDependencies, peerDependencies or peerDependenciesMeta: commit a new reference (mode record)"
     exit 1
   fi
   [ "$rc" = 0 ]
