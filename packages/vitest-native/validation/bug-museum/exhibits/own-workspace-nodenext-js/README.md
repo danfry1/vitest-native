@@ -2,7 +2,7 @@
 
 - **Class:** ownership
 - **Source:** #978
-- **Fixed by:** the pull request that closes #978
+- **Fixed by:** #1015
 - **Needs:** nothing beyond this repository's install
 
 ## The bug

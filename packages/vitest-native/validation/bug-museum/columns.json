@@ -4,7 +4,6 @@
     "sha": "2c79d4aa269b45d5785a6fa46892c514b5e9d694"
   },
   "refs": {
-    "origin/fix/source-aliased-workspace-ownership": "643913e8d1686ec8d141d7e3675c0470ecda793e",
     "origin/feat/fail-closed-ownership": "e73e618d7935bd217b571414cee4fb98392936b6",
     "origin/fix/require-actual-single-graph": "494ba2c6a03e932467079a1c84d10d0c65e56abe",
     "origin/fix/recoverable-errors-and-expo-os": "e1e4ebd76e25d513d3c13d0d47a67f8a6ad022d1",
@@ -107,6 +106,7 @@
     "c9de6481^": "d425b0edac4c14e1cf15037232dd5d0e905d80a6",
     "a833f71": "a833f71099ac3c8b5179240ed93ac1420c1a07b0",
     "bb4e50cc^": "0f5e9615103f186cb09c545a782623ef857fb752",
-    "7479dbef": "7479dbefc05fce7d98c8cb9a867c1c6895092c28"
+    "7479dbef": "7479dbefc05fce7d98c8cb9a867c1c6895092c28",
+    "077ce294": "077ce294e86c7419af77dae48100bf82a2ed2c83"
   }
 }
