@@ -86,6 +86,14 @@ export interface NativeOwnershipOptions {
   installedTypeScriptToNode?: boolean;
   /** How each package's directory is found; defaults to `packageDirOf` (match.mjs). */
   packageDirOf?: (name: string, fromDir: string) => string | null;
+  /** How React Native's installed directory is found; defaults to `installedPackageDirOf` (match.mjs). */
+  installedDirOf?: (name: string, projectRoot: string) => string | null;
+}
+
+/** A test worker's package-directory lookups, one instance per worker (workerPackageLookup). */
+export interface WorkerPackageLookup {
+  readonly packageDirOf: (name: string, fromDir: string) => string | null;
+  readonly installedDirOf: (name: string, projectRoot: string) => string | null;
 }
 
 export declare const TEST_ENTRY_PATTERNS: readonly RegExp[];
@@ -116,6 +124,9 @@ export declare function workerOwnershipPolicy(
   context?: { packageDirs?: { root: string; dirs: Record<string, string | null> } } | null,
 ): NativeOwnershipPolicy;
 export declare function workerOwnershipPolicyBuilds(): number;
+export declare function workerPackageLookup(
+  context?: { packageDirs?: { root: string; dirs: Record<string, string | null> } } | null,
+): WorkerPackageLookup;
 export declare function findNativeOwnershipConflict(
   policy: NativeOwnershipPolicy,
   file: string,

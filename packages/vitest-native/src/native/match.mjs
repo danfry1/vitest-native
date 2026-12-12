@@ -39,10 +39,15 @@ export const REACT_NATIVE_PATH = /[\\/]node_modules[\\/](react-native|@react-nat
  * fs.realpathSync, not realpathSync.native. The native call expands Windows 8.3 short
  * names (RUNNER~1) and rewrites letter case on case-insensitive disks, so a directory it
  * returns can fail to contain the module ids Node hands the matchers.
+ *
+ * `realpath` is the caller's: fs.realpathSync by default, or a test worker's lookup held
+ * for the worker in the same spelling (installed-realpath.mjs nodeRealpath, passed in by
+ * ownership.mjs workerPackageLookup). This file holds nothing, so the plugin's process
+ * never holds a real path.
  */
-function canonicalDir(dir) {
+function canonicalDir(dir, realpath) {
   try {
-    return fs.realpathSync(dir);
+    return realpath(dir);
   } catch {
     return dir;
   }
@@ -55,12 +60,15 @@ function canonicalDir(dir) {
  * hooks. It is for dependencies whose presence must be consumer-visible rather than
  * borrowed from the test runner's own install.
  */
-export function installedPackageDirOf(name, projectRoot) {
+// Node's spelling (fs.realpathSync), unless the caller passes its own `realpath` (canonicalDir).
+export function installedPackageDirOf(name, projectRoot, realpath = fs.realpathSync) {
   const packagePath = name.split("/");
   let dir = path.resolve(projectRoot);
   for (;;) {
     const candidate = path.join(dir, "node_modules", ...packagePath);
-    if (fs.existsSync(path.join(candidate, "package.json"))) return canonicalDir(candidate);
+    if (fs.existsSync(path.join(candidate, "package.json"))) {
+      return canonicalDir(candidate, realpath);
+    }
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -113,25 +121,28 @@ export function containsPath(dir, target) {
  * Symlinked and workspace packages resolve to their real location, which is the whole
  * point — see buildPkgMatcher.
  */
-export function packageDirOf(name, fromDir) {
-  return findPackageDir(name, fromDir, false);
+// Node's spelling (fs.realpathSync), unless the caller passes its own `realpath` (canonicalDir).
+export function packageDirOf(name, fromDir, realpath = fs.realpathSync) {
+  return findPackageDir(name, fromDir, false, realpath);
 }
 
 /** packageDirOf, or with `installedOnly` dependencyDirOf. */
-function findPackageDir(name, fromDir, installedOnly) {
+function findPackageDir(name, fromDir, installedOnly, realpath) {
   const req = createRequire(path.join(fromDir, "package.json"));
   try {
-    return canonicalDir(path.dirname(req.resolve(`${name}/package.json`)));
+    return canonicalDir(path.dirname(req.resolve(`${name}/package.json`)), realpath);
   } catch {}
-  const found = findUnexportedPackageDir(name, req);
+  const found = findUnexportedPackageDir(name, req, realpath);
   return installedOnly && found !== null && !NODE_MODULES_PATH.test(found) ? null : found;
 }
 
 /** The steps after `<name>/package.json` fails: the lookup paths, then the entry. */
-function findUnexportedPackageDir(name, req) {
+function findUnexportedPackageDir(name, req, realpath) {
   for (const lookup of req.resolve.paths(name) ?? []) {
     const candidate = path.join(lookup, ...name.split("/"));
-    if (fs.existsSync(path.join(candidate, "package.json"))) return canonicalDir(candidate);
+    if (fs.existsSync(path.join(candidate, "package.json"))) {
+      return canonicalDir(candidate, realpath);
+    }
   }
   let dir;
   try {
@@ -142,7 +153,7 @@ function findUnexportedPackageDir(name, req) {
   for (;;) {
     try {
       if (createRequire(path.join(dir, "index.js"))("./package.json").name === name) {
-        return canonicalDir(dir);
+        return canonicalDir(dir, realpath);
       }
     } catch {}
     const parent = path.dirname(dir);
@@ -170,8 +181,9 @@ function findUnexportedPackageDir(name, req) {
  * #406 to workspace members as well (the silent change above), and reverting #406
  * (expo-symbols then runs uncompiled again).
  */
-export function dependencyDirOf(name, fromDir) {
-  return findPackageDir(name, fromDir, true);
+// Node's spelling (fs.realpathSync), unless the caller passes its own `realpath` (canonicalDir).
+export function dependencyDirOf(name, fromDir, realpath = fs.realpathSync) {
+  return findPackageDir(name, fromDir, true, realpath);
 }
 
 /**

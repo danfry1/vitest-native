@@ -8,6 +8,7 @@
  */
 import path from "node:path";
 import { projectContext } from "../context.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
 import { rootSpellings } from "./root-spelling.mjs";
 import {
   NODE_MODULES_PATH,
@@ -138,6 +139,8 @@ function decision(owner, format, transform, reset, reasons, evidence) {
  * policy whatever is passed (the patterns and every matcher share the answers); a
  * caller that has already resolved the same packages from the same root passes its
  * own memoized lookup (memoizePackageDirOf) so they are not resolved again.
+ * `installedDirOf` finds React Native's installed directory (installedPackageDirOf).
+ * In a test worker both come from workerPackageLookup().
  */
 /**
  * TypeScript source in an installed package (not a declaration file): Node's (#544).
@@ -168,6 +171,7 @@ export function createNativeOwnershipPolicy({
   // `nodeMocks` there from the same condition).
   installedTypeScriptToNode = projectContext()?.nodeMocks === true,
   packageDirOf,
+  installedDirOf = installedPackageDirOf,
 } = {}) {
   const dirOf = memoizePackageDirOf(packageDirOf);
   const enforcement = serverDepsInlineAll ? "overridden-by-inline-all" : "enforced";
@@ -185,7 +189,7 @@ export function createNativeOwnershipPolicy({
   // heuristic, so index that real root explicitly. Unlike generic packagePatterns,
   // this root is never dropped merely because it sits below the project root: RN is
   // the engine even when it is vendored in the workspace. Test entries still win.
-  const inferredReactNativeRoot = installedPackageDirOf("react-native", root);
+  const inferredReactNativeRoot = installedDirOf("react-native", root);
   const normalizedReactNativeRoots = Object.freeze(
     unique([inferredReactNativeRoot, ...reactNativeRoots]).map((dir) => path.resolve(dir)),
   );
@@ -520,6 +524,35 @@ export function recordedPackageDirOf(recorded, resolve = resolvePackageDir) {
 
 const WORKER_POLICIES = Symbol.for("vitest-native.ownership.worker-policies");
 
+// This worker thread's lookups and policies, on globalThis because the callers can hold
+// different instances of this module.
+const workerState = () =>
+  (globalThis[WORKER_POLICIES] ??= { builds: 0, requests: 0, policies: new Map(), lookup: null });
+
+/**
+ * This worker's package-directory lookups, for createNativeOwnershipPolicy: one instance
+ * per worker, which every policy the worker builds is given (`...workerPackageLookup()`),
+ * so a package's directory is found once per worker, not once per policy. Each answer is
+ * kept for the worker's life, as workerOwnershipPolicy's always were, and real paths come
+ * from the worker's held lookup (installed-realpath.mjs), the one every other caller in the
+ * worker uses. Package directories come from the project context first
+ * (recordedPackageDirOf).
+ *
+ * For test workers only. The plugin's process outlives a config reload in watch mode, so
+ * a package directory or real path held there could go stale after a reinstall; its
+ * policies use the defaults, which hold nothing past one config evaluation.
+ */
+export function workerPackageLookup(context = projectContext()) {
+  return (workerState().lookup ??= Object.freeze({
+    packageDirOf: recordedPackageDirOf(context?.packageDirs, (name, fromDir) =>
+      resolvePackageDir(name, fromDir, nodeRealpath),
+    ),
+    installedDirOf: memoizePackageDirOf((name, projectRoot) =>
+      installedPackageDirOf(name, projectRoot, nodeRealpath),
+    ),
+  }));
+}
+
 /**
  * This worker thread's ownership policy for `inputs`, built once and shared by everything
  * in the thread that asks with the same inputs: the ESM loader and the require hooks
@@ -537,12 +570,7 @@ export function workerOwnershipPolicy(
   },
   context = projectContext(),
 ) {
-  const state = (globalThis[WORKER_POLICIES] ??= {
-    builds: 0,
-    requests: 0,
-    policies: new Map(),
-    dirOf: null,
-  });
+  const state = workerState();
   state.requests++;
   const key = JSON.stringify([
     path.resolve(projectRoot),
@@ -553,14 +581,13 @@ export function workerOwnershipPolicy(
   ]);
   const cached = state.policies.get(key);
   if (cached) return cached;
-  state.dirOf ??= recordedPackageDirOf(context?.packageDirs);
   const policy = createNativeOwnershipPolicy({
     projectRoot,
     projectDirs,
     reactNativeRoots,
     serverDepsInlineAll: serverDepsInlineAll === true,
     runtimeTransforms,
-    packageDirOf: state.dirOf,
+    ...workerPackageLookup(context),
   });
   state.builds++;
   state.policies.set(key, policy);

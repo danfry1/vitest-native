@@ -8,12 +8,24 @@ export declare const REACT_NATIVE_PATH: RegExp;
 export declare function containsPath(dir: string, target: string): boolean;
 
 /** A consumer-visible package directory in node_modules at/above the project, or null. */
-export declare function installedPackageDirOf(name: string, projectRoot: string): string | null;
+export declare function installedPackageDirOf(
+  name: string,
+  projectRoot: string,
+  realpath?: (dir: string) => string,
+): string | null;
 
 /** The on-disk directory a package resolves to from `projectRoot`, or null. */
-export declare function packageDirOf(name: string, fromDir: string): string | null;
+export declare function packageDirOf(
+  name: string,
+  fromDir: string,
+  realpath?: (dir: string) => string,
+): string | null;
 /** A dependency the engine may detect: installed, or resolvable through `<name>/package.json`. */
-export declare function dependencyDirOf(name: string, fromDir: string): string | null;
+export declare function dependencyDirOf(
+  name: string,
+  fromDir: string,
+  realpath?: (dir: string) => string,
+): string | null;
 
 /** How a package's directory is found from a directory: `packageDirOf`, `dependencyDirOf`, or a memoized copy. */
 export type PackageDirOf = (name: string, fromDir: string) => string | null;

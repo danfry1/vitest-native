@@ -9,11 +9,14 @@
  *
  * Counted at Node's fs binding (lstat, stat, readlink, realpath): what reaches the
  * filesystem, beneath the engine's `fs.realpathSync` and `.native` calls and the shared
- * cache's own lstats. Other engine code stats files for other reasons, and the experimental
- * shared resolver (`ownershipModel: 'resolver'`) walks paths with its own segment cache. The graph is built by the test, under a new directory each run, so no earlier
- * file in a reused or hot worker can have looked it up already: what the engine sees is
- * fixed. Only paths inside that directory count, since other work in the worker can look up
- * other installed files meanwhile.
+ * cache's own lstats. Other engine code stats files for other reasons. The experimental
+ * shared resolver (`ownershipModel: 'resolver'`) asks the same cache for an installed path
+ * in a worker, and walks a project path with its own segment cache.
+ *
+ * The graph is built by the test, under a new directory each run, so no earlier file in a
+ * reused or hot worker can have looked it up already: what the engine sees is fixed. Only
+ * paths inside that directory count, since other work in the worker can look up other
+ * installed files meanwhile.
  *
  * Node's own realpaths are left out: Node passes its process-wide realpath cache with each
  * of them (the second argument), and answers most from it.
@@ -23,6 +26,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { projectContext } from "../src/context.mjs";
 
 type Binding = Record<string, (...args: unknown[]) => unknown>;
 const binding = (() => {
@@ -120,23 +124,40 @@ it("reaches the filesystem once per installed path while an installed graph load
   const calls = countFsCalls(name);
   createRequire(import.meta.url)(entry);
   restore();
-  expect(calls.toSorted()).toEqual([
-    // The scratch directory and its node_modules: walked once, then held.
-    "lstat ",
-    "lstat /node_modules",
-    // Each directory and file the engine resolves itself (the entry, and the targets of the
-    // four extensionless relative requests): one lstat each, from its directory's held path.
-    "lstat /node_modules/.store",
-    "lstat /node_modules/.store/graph-dep",
-    "lstat /node_modules/.store/graph-dep/util.js",
-    "lstat /node_modules/graph-app",
-    "lstat /node_modules/graph-app/index.js",
-    "lstat /node_modules/graph-app/one.js",
-    "lstat /node_modules/graph-app/shared.js",
-    "lstat /node_modules/graph-app/two.js",
-    // The native spelling of each package root, which the root check and the ownership
-    // ledger both ask about.
-    "realpath /node_modules/.store/graph-dep",
-    "realpath /node_modules/graph-app",
-  ]);
+  expect(calls.toSorted()).toEqual(
+    [
+      // The scratch directory and its node_modules: walked once, then held.
+      "lstat ",
+      "lstat /node_modules",
+      // Each directory and file the engine resolves itself (the entry, and the targets of the
+      // four extensionless relative requests): one lstat each, from its directory's held path.
+      "lstat /node_modules/.store",
+      "lstat /node_modules/.store/graph-dep",
+      "lstat /node_modules/.store/graph-dep/util.js",
+      "lstat /node_modules/graph-app",
+      "lstat /node_modules/graph-app/index.js",
+      "lstat /node_modules/graph-app/one.js",
+      "lstat /node_modules/graph-app/shared.js",
+      "lstat /node_modules/graph-app/two.js",
+      // The native spelling of each package root, which the root check and the ownership
+      // ledger both ask about.
+      "realpath /node_modules/.store/graph-dep",
+      "realpath /node_modules/graph-app",
+      // The shared resolver's own questions, through the same cache: the Node spelling of
+      // graph-dep's link, which its directory's held path cannot answer (one lstat finds the
+      // link, then Node's walk of it), and the store's entry file. Before the resolver asked
+      // the cache, it made as many calls with its own segment walk, uncounted here.
+      ...(projectContext()?.ownershipModel === undefined
+        ? []
+        : [
+            "lstat ",
+            "lstat /node_modules",
+            "lstat /node_modules/.store/graph-dep/index.js",
+            "lstat /node_modules/graph-dep",
+            "lstat /node_modules/graph-dep",
+            "readlink /node_modules/graph-dep",
+            "stat /node_modules/graph-dep",
+          ]),
+    ].toSorted(),
+  );
 });
