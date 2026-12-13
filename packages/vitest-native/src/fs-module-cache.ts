@@ -62,13 +62,29 @@ export function packageVersionAt(packageDir: string): string {
   }
 }
 
+// linkedCodeFingerprint's answer for each package directory, taken once per process.
+const codeFingerprints = new Map<string, string | null>();
+
 /**
  * A digest of this package's built code (`dist/`) when it runs from a workspace or
  * linked checkout: its real path is outside node_modules, and a rebuild keeps the
  * version (#1006). Null for a package-manager install, whose version names its code:
  * there it costs one realpath and reads nothing in `dist/`.
+ *
+ * Taken once per process and kept, so it describes the code this process loaded: a
+ * `dist/` rebuilt mid-session (watch mode, a config restart) is not what the ESM cache
+ * still runs, and must not key the entries that code writes.
  */
 export function linkedCodeFingerprint(ownPackageDir: string): string | null {
+  let fingerprint = codeFingerprints.get(ownPackageDir);
+  if (fingerprint === undefined) {
+    fingerprint = digestLinkedCode(ownPackageDir);
+    codeFingerprints.set(ownPackageDir, fingerprint);
+  }
+  return fingerprint;
+}
+
+function digestLinkedCode(ownPackageDir: string): string | null {
   // Either spelling serves: only whether a `node_modules` segment is in it is read.
   const real = fs.realpathSync(ownPackageDir);
   if (real.split(/[\\/]/).includes("node_modules")) return null;
@@ -79,6 +95,8 @@ export function linkedCodeFingerprint(ownPackageDir: string): string | null {
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const file = path.join(dir, entry.name);
       const name = `${rel}/${entry.name}`;
+      // A `dist/` cleaned while this reads it fails the read, loudly: the build is half
+      // written, and the plugin this process loads from it would be too.
       if (entry.isDirectory()) walk(file, name);
       else if (entry.isFile()) hash.update(name).update("\0").update(fs.readFileSync(file));
     }
@@ -97,7 +115,7 @@ export function fsModuleCacheKey(
   const state = JSON.stringify(pluginState, (_key, value) =>
     typeof value === "function" || value instanceof RegExp ? String(value) : value,
   );
-  // Appended only for a checkout, so a registry install's key is the one it always was.
+  // Appended only for a checkout, so an installed package's key is the one it always was.
   const code = linkedCodeFingerprint(ownPackageDir);
   return sha1(
     `vitest-native@${packageVersionAt(ownPackageDir)}\0${dependencyFingerprint(projectRoot)}\0` +

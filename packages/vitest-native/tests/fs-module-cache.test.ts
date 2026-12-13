@@ -67,32 +67,48 @@ describe("fsModuleCacheKey", () => {
   });
 
   // In a workspace or linked checkout the version stays put while dist/ is rebuilt, so the
-  // key covers the built code there (#1006). An install from the registry keeps today's key.
-  it("changes when a linked checkout's dist/ is rebuilt", () => {
+  // key covers the built code there (#1006). An installed package keeps today's key. The
+  // fingerprint is taken once per process: a fresh module instance stands for a new one.
+  const keyInNewProcess = async (...args: Parameters<typeof fsModuleCacheKey>) => {
+    vi.resetModules();
+    const fresh = await import("../src/fs-module-cache.js");
+    return fresh.fsModuleCacheKey(...args);
+  };
+
+  it("changes when a linked checkout's dist/ is rebuilt, from the next process", async () => {
+    const own = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
+    const project = dir({ "package.json": "{}", "bun.lock": "v1" });
+    const base = await keyInNewProcess(own, project, {});
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
+    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "a");
+    expect(await keyInNewProcess(own, project, {})).toBe(base);
+    fs.mkdirSync(path.join(own, "dist/native"));
+    fs.writeFileSync(path.join(own, "dist/native/hooks.mjs"), "c");
+    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+  });
+
+  it("keeps the key of the code this process loaded when dist/ is rebuilt mid-session", () => {
+    // The old code still runs from the ESM cache: its entries must not take the new key.
     const own = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
     const project = dir({ "package.json": "{}", "bun.lock": "v1" });
     const base = fsModuleCacheKey(own, project, {});
     fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
-    expect(fsModuleCacheKey(own, project, {})).not.toBe(base);
-    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "a");
     expect(fsModuleCacheKey(own, project, {})).toBe(base);
-    fs.mkdirSync(path.join(own, "dist/native"));
-    fs.writeFileSync(path.join(own, "dist/native/hooks.mjs"), "c");
-    expect(fsModuleCacheKey(own, project, {})).not.toBe(base);
   });
 
-  it("covers dist/ when node_modules links to a checkout", () => {
+  it("covers dist/ when node_modules links to a checkout", async () => {
     const checkout = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
     const project = dir({ "package.json": "{}", "bun.lock": "v1" });
     const linked = path.join(project, "node_modules/vitest-native");
     fs.mkdirSync(path.dirname(linked), { recursive: true });
     fs.symlinkSync(checkout, linked, "junction");
-    const base = fsModuleCacheKey(linked, project, {});
+    const base = await keyInNewProcess(linked, project, {});
     fs.writeFileSync(path.join(checkout, "dist/plugin.mjs"), "b");
-    expect(fsModuleCacheKey(linked, project, {})).not.toBe(base);
+    expect(await keyInNewProcess(linked, project, {})).not.toBe(base);
   });
 
-  it("keeps a registry install's key as it was, without reading dist/", () => {
+  it("keeps an installed package's key as it was, without reading dist/", () => {
     const project = dir({ "package.json": "{}", "bun.lock": "v1" });
     const own = path.join(project, "node_modules/vitest-native");
     fs.mkdirSync(path.join(own, "dist"), { recursive: true });
