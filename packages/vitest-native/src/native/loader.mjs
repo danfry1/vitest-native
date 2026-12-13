@@ -103,10 +103,15 @@ let SOURCE_EXTS = ["js", "jsx", "json", "ts", "tsx"];
 let HAS_SOURCE_PROFILE = false;
 let DIAGNOSTICS = false;
 let isExtra = () => false;
-let ownership = createNativeOwnershipPolicy({
-  projectRoot: PROJECT_ROOT,
-  ...workerPackageLookup(),
-});
+// The worker's policy, from initialize(). Until then a stand-in for the working directory,
+// built on first use: importing this module (setup.mjs does, before its entry turns the
+// worker's held real paths on) looks nothing up.
+let ownership = null;
+const ownershipPolicy = () =>
+  (ownership ??= createNativeOwnershipPolicy({
+    projectRoot: PROJECT_ROOT,
+    ...workerPackageLookup(),
+  }));
 // Preset package name → its mock's named-export list (from the preset definition).
 let presetExports = {};
 // Asset file extensions (without leading dot, lower-cased) the loader serves as Metro asset modules.
@@ -164,11 +169,12 @@ const workspaceStamp = new Map();
 function nodeOwnedPerFile(file) {
   let stamp = workspaceStamp.get(file);
   if (stamp === undefined) {
-    const decision = ownership.decideFile(file);
+    const policy = ownershipPolicy();
+    const decision = policy.decideFile(file);
     stamp = decision.owner === "node" && decision.reset === "per-file";
     if (stamp) {
-      const name = ownership.nodeTransformPackages.find((pkg) => {
-        const dir = ownership.packageDirOf(pkg);
+      const name = policy.nodeTransformPackages.find((pkg) => {
+        const dir = policy.packageDirOf(pkg);
         return Boolean(dir) && containsPath(dir, file);
       });
       if (name !== undefined && isResidentPackageName(name)) stamp = false;
@@ -184,7 +190,7 @@ function versionable(url) {
   if (!NODE_MODULES_PATH.test(norm)) return nodeOwnedPerFile(norm);
   // React Native itself is preloaded once per worker and shared deliberately —
   // re-instantiating it per file would undo the reason the worker stays warm.
-  if (ownership.isReactNativeFile(norm) || isRuntimeResidentFile(norm)) return false;
+  if (ownershipPolicy().isReactNativeFile(norm) || isRuntimeResidentFile(norm)) return false;
   if (isTestRuntimeResidentFile(norm)) return false;
   return true;
 }
@@ -367,7 +373,9 @@ function resolveBefore(specifier, context, presets = true) {
   let resolved;
   if (
     parent &&
-    (NODE_MODULES_PATH.test(parent) || ownership.isReactNativeFile(parent) || isExtra(parent)) &&
+    (NODE_MODULES_PATH.test(parent) ||
+      ownershipPolicy().isReactNativeFile(parent) ||
+      isExtra(parent)) &&
     specifier.startsWith(".") &&
     !hasKnownExtension(specifier, SOURCE_EXTS, assetExtSet)
   ) {
@@ -675,7 +683,7 @@ export function requireFacade(url, file, compiled) {
  */
 function compiledCodeOf(file) {
   const norm = file.replace(/\\/g, "/");
-  if (ownership.reactNativePathFor(file) !== null) return null;
+  if (ownershipPolicy().reactNativePathFor(file) !== null) return null;
   if (!isExtra(norm)) {
     return NODE_MODULES_TS.test(norm) ? transformRN(file, undefined, PROJECT_ROOT, PLATFORM) : null;
   }
@@ -1139,7 +1147,7 @@ function loadModule(url, context, nextLoad) {
     };
   }
 
-  const rnPath = ownership.reactNativePathFor(file);
+  const rnPath = ownershipPolicy().reactNativePathFor(file);
   const isRN = rnPath !== null;
   // TypeScript under node_modules, from a package nothing selected for compiling. Node
   // refuses it outright ("Stripping types is currently unsupported for files under

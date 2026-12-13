@@ -51,6 +51,7 @@ import {
   resolvePackageMainField,
   isWholePackageRequest,
 } from "./resolve.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
 import { createNativeOwnershipPolicy } from "./ownership.mjs";
 import { owningPackageOfFile, packageNameOf } from "./match.mjs";
 import { libraryExtensionsFor, libraryResolverFiles } from "./jest-resolvers.mjs";
@@ -1123,6 +1124,21 @@ function recordFailure(failureFile, key, error, alwaysRead) {
 }
 
 /**
+ * The spellings Node can record a loaded registry file under: as given, and its real path
+ * (`/private/var/…` for macOS's `/var/…` tmpdir). The real path is Node's spelling
+ * (fs.realpathSync), the worker's held answer: the file is under node_modules/.cache.
+ */
+export function registryFileSpellings(file) {
+  const spellings = new Set([file]);
+  try {
+    spellings.add(nodeRealpath(file));
+  } catch {
+    // Just loaded, so it exists; an unresolvable path keeps the given spelling.
+  }
+  return spellings;
+}
+
+/**
  * Serve React Native from the precompiled registry in this worker.
  *
  * Installed BEFORE the require hooks so that the hooks' preset-mock redirect wraps
@@ -1159,15 +1175,7 @@ export function installRegistry(
     library?.registry.reset();
   };
 
-  // Node records the loaded file under its real path (`/private/var/…` for macOS's
-  // `/var/…` tmpdir), so match the registry file by both spellings.
-  let registryRealFile = registryFile;
-  try {
-    // Node's spelling (fs.realpathSync): the file name Node records for the loaded registry.
-    registryRealFile = fs.realpathSync(registryFile);
-  } catch {
-    // Just loaded, so it exists; an unresolvable path keeps the given spelling.
-  }
+  const registrySpellings = registryFileSpellings(registryFile);
   const idOf = new Map(registry.ids.map((f, i) => [f, i]));
   const entryId = idOf.get(registry.entry);
   // Beneath a per-file mock and a preset, above Node (LOAD_STEPS).
@@ -1194,8 +1202,7 @@ export function installRegistry(
           // the project has no writable node_modules). Resolve those from the project.
           const fromProject =
             !parent?.filename ||
-            parent.filename === registryFile ||
-            parent.filename === registryRealFile ||
+            registrySpellings.has(parent.filename) ||
             (library !== null && library.isRegistryFile(parent.filename));
           const resolver = fromProject ? req : createRequire(parent.filename);
           const platform = projectContext()?.platform === "android" ? "android" : "ios";
@@ -1245,19 +1252,16 @@ const NOT_SERVED = Symbol("not served");
 function linkLibraryRegistry(req, file, rnRegistry) {
   if (!file) return null;
   let registry;
-  // Node records a loaded file under its real path; match the registry's own
-  // requires (their parent) by both spellings, as for React Native's registry.
-  let spellings;
   try {
     registry = req(file)(rnRegistry.ids, rnRegistry.load);
-    // The given and Node's spelling (fs.realpathSync), as Node records a loaded file.
-    spellings = new Set([file, fs.realpathSync(file)]);
   } catch (error) {
     warnRegistryUnavailable(`library registry: ${error?.message ?? error}`);
     return null;
   }
   const idOf = new Map(registry.ids.map((f, i) => [f, i]));
   const packages = new Set(registry.packages);
+  // Match the registry's own requires (their parent) by both spellings.
+  const spellings = registryFileSpellings(file);
   const isRegistryFile = (filename) => spellings.has(filename);
   // A request by name, from one directory, is one of the registry's modules for the
   // worker's lifetime: the registry was built from those files and serves them as

@@ -19,7 +19,6 @@ import {
   holdForThisWorker,
   nativeRealpath,
   nodeRealpath,
-  // @ts-expect-error — runtime .mjs, no types
 } from "../src/native/installed-realpath.mjs";
 import { runPluginConfig } from "./plugin-config.js";
 

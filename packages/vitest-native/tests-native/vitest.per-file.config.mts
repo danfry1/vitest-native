@@ -13,6 +13,7 @@ export default mergeConfig(base, {
   test: {
     exclude: [
       "tests-native/registry.test.ts",
+      "tests-native/registry-held-realpath.test.ts",
       "tests-native/registry-identity.test.ts",
       "tests-native/library-registry.test.tsx",
       ...SPAWNS_OWN_RUN,

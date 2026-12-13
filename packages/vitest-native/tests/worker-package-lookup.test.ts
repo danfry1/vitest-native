@@ -18,7 +18,6 @@ import path from "node:path";
 import { afterAll, expect, it } from "vitest";
 // @ts-expect-error — runtime .mjs, no types
 import { expoAbsentModules } from "../src/native/expo-module-mocks.mjs";
-// @ts-expect-error — runtime .mjs, no types
 import { holdForThisWorker, nodeRealpath } from "../src/native/installed-realpath.mjs";
 import { projectContext } from "../src/context.mjs";
 import { createNativeOwnershipPolicy, workerPackageLookup } from "../src/native/ownership.mjs";
