@@ -284,6 +284,20 @@ export function activeRegistry(context) {
   return pendingDecision(context)?.registry ?? context?.registry ?? null;
 }
 
+/**
+ * The key in a registry file's name, when `file` is directly in `dir` and named
+ * `<prefix>-<hex key>.cjs` (prefix `rn-<platform>` or `lib-<platform>`); otherwise null.
+ * The one check of a registry location another process named: the compiler's answer
+ * (registry-process.mjs) and a hand-off file's (activeRegistry).
+ */
+export function registryKeyOf(dir, file, prefix) {
+  if (typeof file !== "string" || path.dirname(file) !== dir) return null;
+  const name = path.basename(file);
+  const match =
+    name.startsWith(`${prefix}-`) && /^([0-9a-f]+)\.cjs$/.exec(name.slice(prefix.length + 1));
+  return match ? match[1] : null;
+}
+
 /** The library registry beside activeRegistry's: the run's, or one a hand-off names. */
 export function activeLibraryRegistry(context) {
   if (!context) return null;
@@ -302,20 +316,22 @@ function pendingDecision(context) {
     meta && meta.mtimeMs !== pending.since && fs.existsSync(pending.file)
       ? { registry: pending.file, libraryRegistry: null }
       : null;
-  if (decision === null && pending.handoff) decision = handedOver(pending.handoff);
+  if (decision === null && pending.handoff) {
+    decision = handedOver(pending.handoff, path.dirname(pending.file), context.platform);
+  }
   decisions.set(pending.file, decision);
   return decision;
 }
 
-function handedOver(handoff) {
+// Only registry files of this run's registry directory, named as the compiler names them:
+// a hand-off left by a killed run that reused this path names nothing else.
+function handedOver(handoff, dir, platform) {
   try {
     const { registry, libraryRegistry } = JSON.parse(fs.readFileSync(handoff, "utf8"));
-    if (!absolute(registry) || !fs.existsSync(registry)) return null;
-    return {
-      registry,
-      libraryRegistry:
-        absolute(libraryRegistry) && fs.existsSync(libraryRegistry) ? libraryRegistry : null,
-    };
+    const named = (file, prefix) =>
+      registryKeyOf(dir, file, `${prefix}-${platform}`) !== null && fs.existsSync(file);
+    if (!named(registry, "rn")) return null;
+    return { registry, libraryRegistry: named(libraryRegistry, "lib") ? libraryRegistry : null };
   } catch {
     // Not written yet (still compiling), or never: per-file loading.
     return null;

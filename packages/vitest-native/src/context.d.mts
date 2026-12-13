@@ -68,6 +68,7 @@ export declare function requireProjectContext(ref?: string): Readonly<ProjectCon
 export declare function activeRegistry(
   context: Readonly<ProjectContextFields> | null,
 ): string | null;
+export declare function registryKeyOf(dir: string, file: unknown, prefix: string): string | null;
 export declare function activeLibraryRegistry(
   context: Readonly<ProjectContextFields> | null,
 ): string | null;

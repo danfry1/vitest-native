@@ -25,7 +25,8 @@ import { contextOf } from "./project-context-helpers.js";
 import { lowerPriority, runBoundedProcess } from "../src/native/bounded-process.mjs";
 import { installCjsBridge, uninstallCjsBridge } from "../src/cjs-bridge.js";
 // @ts-expect-error — internal runtime .mjs, intentionally not public API
-import { registryKey } from "../src/native/registry.mjs";
+import { registryKey, registryLocation } from "../src/native/registry.mjs";
+import { activeRegistry } from "../src/context.mjs";
 
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vn-registry-process-"));
 afterAll(() => fs.rmSync(fixtureRoot, { recursive: true, force: true }));
@@ -1267,10 +1268,46 @@ describe("a parent that resolves React Native differently from the child (#542)"
       expect(started.pending).toBeTruthy();
       await settleRegistryBuilds(30_000);
       expect(p.compiles()).toHaveLength(1);
+      // What the workers load: the hand-off names the child's build.
+      expect(activeRegistry({ platform: "ios", registryPending: started.pending! } as never)).toBe(
+        p.compiles()[0],
+      );
       const again = await patched(() => buildRegistryFor(p.options, child));
       expect(again?.registry).toBe(p.compiles()[0]);
       expect(p.compiles()).toHaveLength(1);
     } finally {
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
+  it("removes a hand-off a killed run with this pid left at the path it uses", async () => {
+    // No hand-off is written when the child builds under this process's own key, so a
+    // stale one left there would be what the workers read.
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    const planted: string[] = [];
+    try {
+      // This process's location as startRegistryBuild computes it: under the same resolver.
+      const started = await unpatched(async () => {
+        const { registryFile } = registryLocation(p.options);
+        fs.mkdirSync(path.dirname(registryFile), { recursive: true });
+        const stale = JSON.stringify({
+          registry: path.join(path.dirname(registryFile), "rn-ios-0123abcd.cjs"),
+        });
+        for (let n = 1; n <= 200; n++) {
+          const file = `${registryFile}.run-${process.pid}-${n}.json`;
+          fs.writeFileSync(file, stale);
+          planted.push(file);
+        }
+        return startRegistryBuild(p.options, child);
+      });
+      expect(planted, started.pending!.handoff).toContain(started.pending!.handoff);
+      expect(fs.existsSync(started.pending!.handoff!)).toBe(false);
+      await settleRegistryBuilds(30_000);
+      expect(fs.existsSync(started.pending!.handoff!)).toBe(false);
+    } finally {
+      for (const file of planted) fs.rmSync(file, { force: true });
       vi.unstubAllEnvs();
       _resetFailedRegistries();
     }

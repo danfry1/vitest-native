@@ -8,6 +8,7 @@ import {
   buildRegistry,
   registryLocation,
 } from "./registry.mjs";
+import { registryKeyOf } from "../context.mjs";
 import { runBoundedProcess } from "./bounded-process.mjs";
 import { cacheRootFor } from "./transform.mjs";
 
@@ -118,8 +119,7 @@ function builtLocations(result, location, { platform = "ios" }) {
   const take = (returned, prefix) =>
     returned &&
     typeof returned.key === "string" &&
-    /^[0-9a-f]+$/.test(returned.key) &&
-    returned.registryFile === path.join(dir, `${prefix}-${returned.key}.cjs`)
+    registryKeyOf(dir, returned.registryFile, prefix) === returned.key
       ? {
           key: returned.key,
           registryFile: returned.registryFile,
@@ -257,6 +257,8 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
 
     // Where a build stored under another key than this one is handed to the workers.
     const handoff = `${registryFile}.run-${process.pid}-${++handoffCount}.json`;
+    // One a killed run with this pid left: its workers would read the old location.
+    fs.rmSync(handoff, { force: true });
     const controller = new AbortController();
     const started = performance.now();
     const done = (async () => {
