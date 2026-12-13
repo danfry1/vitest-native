@@ -134,7 +134,7 @@ describe("fsModuleCacheKey", () => {
     const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
     const holders = fs
       .readdirSync(dist, { recursive: true, encoding: "utf8" })
-      .filter((name) => /\.mjs$/.test(name))
+      .filter((name) => name.endsWith(".mjs"))
       .filter((name) =>
         fs.readFileSync(path.join(dist, name), "utf8").includes("function digestLinkedCode("),
       );
