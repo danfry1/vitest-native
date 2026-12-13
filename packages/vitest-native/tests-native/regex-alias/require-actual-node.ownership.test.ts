@@ -20,6 +20,6 @@ it("hands the workers one alias record, the resolver's", () => {
   const context = projectContext();
   expect(context?.requireAliases).toBeUndefined();
   expect(context?.requireAliasesSkipped).toBeUndefined();
-  // The config's eight resolve.alias entries.
-  expect(context?.resolverInputs?.aliases).toHaveLength(8);
+  // The config's twelve resolve.alias entries.
+  expect(context?.resolverInputs?.aliases).toHaveLength(12);
 });

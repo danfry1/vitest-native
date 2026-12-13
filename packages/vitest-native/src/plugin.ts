@@ -27,7 +27,7 @@ import { presetFromModule } from "./preset-modules.mjs";
 import { BUILT_IN_PRESET } from "./presets/built-in.js";
 import { tsconfigPathAliases } from "./native/tsconfig-paths.mjs";
 import {
-  aliasList,
+  mergedAliasList,
   checkResolverInputs,
   identityKey,
   ownershipShadowFile,
@@ -2765,18 +2765,15 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       aliasTargets.push(
         ...pathAliases.map(([, target]) => target).filter((target) => path.isAbsolute(target)),
       );
-      // Every alias the project's imports see, in Vite's order: `test.alias` first, then
-      // `resolve.alias`, then tsconfig `paths` (as wildcard prefixes, whose match differs
-      // from a Vite string alias). Node applies them to what project files require, as
-      // Vite does to what they import (native/hooks.mjs), and jest.requireActual too (#978).
-      // One that cannot cross into a worker (a custom resolver, a function replacement)
-      // is listed as skipped, for the error that explains a miss.
+      // Every alias the project's imports see, in Vite's order: `test.alias` and
+      // `resolve.alias` as Vite merges them (mergedAliasList), then tsconfig `paths` (as
+      // wildcard prefixes, whose match differs from a Vite string alias). Node applies them
+      // to what project files require, as Vite does to what they import (native/hooks.mjs),
+      // and jest.requireActual too (#978). One that cannot cross into a worker (a custom
+      // resolver, a function replacement) is listed as skipped, for the error that
+      // explains a miss.
       const nodeAliases = serializeResolutionAliases(
-        [
-          ...aliasList((userConfig as { test?: { alias?: unknown } }).test?.alias),
-          ...aliasList(userAlias),
-        ],
-        resolvedRoot,
+        mergedAliasList((userConfig as { test?: { alias?: unknown } }).test?.alias, userAlias),
       );
       nodeAliases.entries.push(
         ...pathAliases

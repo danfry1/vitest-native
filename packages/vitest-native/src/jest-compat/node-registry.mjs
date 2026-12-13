@@ -31,6 +31,7 @@ import { VitestNativeError, VitestNativeTypeError, isVitestNativeError } from ".
 import { activeRegistry, projectContext } from "../context.mjs";
 import { nodeDispatch } from "../node-dispatch.mjs";
 import { isRuntimeResidentFile } from "../native/ownership.mjs";
+import { callerFile } from "./caller.mjs";
 import { jestMockInterop } from "./interop.mjs";
 import { owningPackageOfFile, packageNameOf } from "../native/match.mjs";
 import { nodeRealpath } from "../native/installed-realpath.mjs";
@@ -223,8 +224,12 @@ function createState() {
     } catch {
       // fall through
     }
-    const expanded = isPath ? request : config.expandAlias(request);
+    let expanded = isPath ? request : config.expandAlias(request);
     if (expanded === request) return null;
+    // A replacement is text, as in Vite: `./…` resolves against the importer.
+    if (expanded.startsWith(".") && parent?.filename) {
+      expanded = path.resolve(path.dirname(parent.filename), expanded);
+    }
     if (path.isAbsolute(expanded) && !path.extname(expanded)) {
       const hit = platformFile(expanded);
       if (hit) return hit;
@@ -582,12 +587,16 @@ function createState() {
     state.unresolved.delete(spec);
   };
 
-  // `require` for requireActual/requireMock: relative from the caller, else from the
-  // project root. Paths and aliases load by resolved file; a package by NAME, since
-  // presets shadow packages by name (native/hooks.mjs). `actual` bypasses the mock.
+  // `require` for requireActual/requireMock: relative from the caller (a request an alias
+  // makes relative too, as Vite resolves it), else from the project root. Paths and
+  // aliases load by resolved file; a package by NAME, since presets shadow packages by
+  // name (native/hooks.mjs). `actual` bypasses the mock.
   state.require = (spec, caller, actual = false) => {
     const isPath = spec.startsWith(".") || path.isAbsolute(spec);
-    const anchor = isPath && caller ? caller : rootFile;
+    // Only then is the caller looked up here: setup.mjs passes it for a relative spec.
+    const relativeAlias = !isPath && config.expandAlias(spec).startsWith(".");
+    const from = relativeAlias ? (caller ?? callerFile()) : caller;
+    const anchor = (isPath || relativeAlias) && from ? from : rootFile;
     const filename = state.resolveFrom(spec, anchor);
     if (actual) {
       state.bypass = filename ?? `\0${spec}`;

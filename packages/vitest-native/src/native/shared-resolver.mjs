@@ -380,7 +380,11 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
     counters.misses++;
     let result = null;
     try {
-      const expanded = expandAlias(request);
+      let expanded = expandAlias(request);
+      // A replacement is text, as in Vite: `./…` resolves against the importer.
+      if (expanded !== request && expanded.startsWith(".")) {
+        expanded = path.resolve(fromDir, expanded);
+      }
       if (path.isAbsolute(expanded)) {
         result =
           resolvePlatformFile(expanded, platform, sourceExts) ??
@@ -545,13 +549,13 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
  * The project's aliases in the resolver's format, preserving Vite's order and its
  * matching rules: a string `find` matches the whole request or a prefix followed by
  * `/`; a RegExp `find` matches as RegExp.test does and its replacement uses
- * String.replace (capture groups included). Custom resolvers cannot cross into a
- * worker and are listed as skipped.
+ * String.replace (capture groups included). As in Vite, a replacement is text: one
+ * starting with `.` resolves against the importer. Custom resolvers cannot cross into
+ * a worker and are listed as skipped.
  *
  * @param {unknown[]} alias  `{ find, replacement }` entries, in Vite's order
- * @param {string} root  project root, for relative replacements
  */
-export function serializeResolutionAliases(alias, root) {
+export function serializeResolutionAliases(alias) {
   const entries = [];
   const skipped = [];
   for (const item of alias) {
@@ -565,12 +569,31 @@ export function serializeResolutionAliases(alias, root) {
       skipped.push(String(find));
       continue;
     }
+    // Vite's normalizeSingleAlias: a string `find` and a replacement that both end in
+    // `/` lose it, so `{ "~/": "/abs/src/" }` matches `~/a` as `~` → `/abs/src`.
+    const trimmed = typeof find === "string" && find.endsWith("/") && replacement.endsWith("/");
     entries.push([
-      find instanceof RegExp ? { source: find.source, flags: find.flags } : find,
-      replacement.startsWith(".") ? path.resolve(root, replacement) : replacement,
+      find instanceof RegExp
+        ? { source: find.source, flags: find.flags }
+        : trimmed
+          ? find.slice(0, -1)
+          : find,
+      trimmed ? replacement.slice(0, -1) : replacement,
     ]);
   }
   return { entries, skipped };
+}
+
+/**
+ * `test.alias` and `resolve.alias` as one list, in the order Vite applies them. Vitest
+ * moves `test.alias` into `resolve.alias` through Vite's mergeAlias: two objects merge
+ * as `{ ...resolve.alias, ...test.alias }`, anything else lists `test.alias` first.
+ */
+export function mergedAliasList(testAlias, resolveAlias) {
+  const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  return plain(testAlias) && plain(resolveAlias)
+    ? aliasList({ ...resolveAlias, ...testAlias })
+    : [...aliasList(testAlias), ...aliasList(resolveAlias)];
 }
 
 /** Vite's `resolve.alias` in either of its shapes, as a list. */
@@ -623,7 +646,7 @@ export function compileResolutionAliases(entries) {
     return (specifier) =>
       specifier.startsWith(find) &&
       (specifier.length === find.length || specifier[find.length] === "/")
-        ? replacement + specifier.slice(find.length)
+        ? specifier.replace(find, replacement)
         : null;
   });
   return (specifier) => {

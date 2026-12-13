@@ -32,12 +32,16 @@ export default defineConfig(({ mode }) => ({
       { find: "@partial-mock-string", replacement: path.resolve(here, "fixtures/partial-mock") },
       // Node-owned requests take the aliases Vite's do, in Vite's order (#978;
       // node-aliases.test.ts): the NodeNext mapper Jest projects use, a RegExp alias for
-      // bare requests, and two string aliases where the first match, not the longest, wins.
+      // bare requests, two string aliases where the first match, not the longest, wins, one
+      // whose `find` and replacement both end in `/` (Vite trims both), and a relative
+      // replacement, which resolves against the importer.
       { find: /^(\.{1,2}\/.*)\.js$/, replacement: "$1" },
       { find: /^#a978-(node|vite)\/(.*)$/, replacement: `${path.resolve(here, "fixtures/alias-978")}/$1/regex-target/$2` },
       ...(["node", "vite"] as const).flatMap((side) => [
         { find: `@a978-${side}`, replacement: path.resolve(here, `fixtures/alias-978/${side}/str-short`) },
         { find: `@a978-${side}/deep`, replacement: path.resolve(here, `fixtures/alias-978/${side}/str-long`) },
+        { find: `~a978-${side}/`, replacement: `${path.resolve(here, `fixtures/alias-978/${side}/slash-target`)}/` },
+        { find: `rel-a978-${side}`, replacement: "./rel" },
       ]),
     ],
   },
