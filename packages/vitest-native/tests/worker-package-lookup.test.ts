@@ -148,7 +148,14 @@ it("finds React Native's directory once per worker, however many policies the wo
 /** A pnpm-shaped install of `name` under `root`: each version's copy in node_modules/.pnpm. */
 function pnpmPackage(root: string, name: string, manifest: object, files: string[]) {
   const copy = (version: string) =>
-    path.join(root, "node_modules", ".pnpm", `${name}@${version}`, "node_modules", name);
+    path.join(
+      root,
+      "node_modules",
+      ".pnpm",
+      `${name.replace("/", "+")}@${version}`,
+      "node_modules",
+      name,
+    );
   for (const version of ["1", "2"]) {
     write(path.join(copy(version), "package.json"), JSON.stringify({ name, ...manifest }));
     for (const file of files) write(path.join(copy(version), file));
@@ -203,13 +210,31 @@ it("keeps one answer for an installed package across the worker after a reinstal
   l.reinstall();
   // The require hook finds its held file gone and has the resolver forget it: the package
   // is dropped from the worker's held real paths and from its package lookup, so the
-  // resolver, the realpath lookup and the ownership policy all name the new copy.
+  // resolver, the realpath lookup and the ownership policy all name the new copy. (A
+  // directory recorded in the project context is fixed for the run: not this package.)
   resolver.forget("l", from);
   expect(agreed()).toEqual([
     path.join(l.real("2"), "n.js"),
     path.join(l.real("2"), "n.js"),
     l.real("2"),
   ]);
+});
+
+it("resolves a reinstalled package afresh when its held answer is found gone", () => {
+  // No forget(): the resolver's own memo hit finds the file it held gone. A scoped package,
+  // so the package dropped is `@s/m`, the directory after its scope.
+  const root = path.join(scratch, "reinstall-unforgotten");
+  const m = pnpmPackage(root, "@s/m", { exports: "./n.js" }, ["n.js"]);
+  const from = path.join(root, "app.js");
+  const resolver = workerSharedResolver(
+    { projectRoot: root, platform: "ios", conditions: ["node", "require"] },
+    "t-1007-unforgotten",
+  );
+  const installed = path.join(m.link, "n.js");
+  expect(resolver.resolve("@s/m", from)).toBe(path.join(m.real("1"), "n.js"));
+  m.reinstall();
+  expect(resolver.resolve("@s/m", from)).toBe(path.join(m.real("2"), "n.js"));
+  expect(nodeRealpath(installed)).toBe(path.join(m.real("2"), "n.js"));
 });
 
 it("drops nothing held when a package's export names a file it does not ship", () => {

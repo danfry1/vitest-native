@@ -546,7 +546,8 @@ const workerState = () =>
  * worker uses. Package directories come from the project context first
  * (recordedPackageDirOf). A package whose held answers are dropped (forgetHeldPackage: it
  * was removed or reinstalled during the run) is dropped here too, so the lookup and every
- * other caller agree on it.
+ * other caller agree on it; a directory recorded in the project context is fixed for the
+ * run and is not dropped.
  *
  * Every caller in a worker passes the worker's one project context; asking with another
  * (other recorded package directories) throws rather than answer from the first one's.

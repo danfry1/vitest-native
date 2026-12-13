@@ -210,7 +210,8 @@ export function dependencyDirOf(name, fromDir, realpath = fs.realpathSync) {
  *
  * A lookup that already holds its answers (one this returned, or one marked with
  * heldPackageDirOf) is returned as it is, so its owner stays the one place they are held
- * and dropped: a policy given a test worker's lookup keeps no second copy.
+ * and dropped: a policy given a test worker's lookup keeps no second copy. `dirs` is then
+ * unused: the answers are in the owner's maps.
  */
 export function memoizePackageDirOf(resolve = packageDirOf, dirs = new Map()) {
   if (resolve[HOLDS_ANSWERS] === true) return resolve;

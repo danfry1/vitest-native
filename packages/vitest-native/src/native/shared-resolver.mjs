@@ -305,10 +305,16 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
     return real;
   }
   const realDir = realPath;
-  // A held answer found gone: its package was removed or reinstalled. Drop it from the
-  // worker's held real paths (and the lookups built on them), so every caller in the worker
-  // works its files out afresh, and gets the same answer.
-  const forgetHeldAnswer = (file) => installed?.forget(file);
+  // A held answer found gone: its package was removed or reinstalled. Drop what led to it
+  // here (the package directories, manifests and real directories held), and drop its
+  // package from the worker's held real paths (and the lookups built on them), so every
+  // caller in the worker works its files out afresh, and gets the same answer.
+  const forgetHeldAnswer = (file) => {
+    dirs.clear();
+    manifests.clear();
+    realDirs.clear();
+    if (file !== undefined) installed?.forget(file);
+  };
   // A file is one more segment; it is held too, as Node's cache holds every path it saw.
   const realFile = realPath;
 
@@ -538,10 +544,7 @@ function createResolverCore(inputs, { viteAliasesApplied = false, installed = nu
       const key = `${globalFolders ? "g" : "-"}\0${fromDir}\0${request}`;
       const held = memo.get(key);
       memo.delete(key);
-      dirs.clear();
-      manifests.clear();
-      realDirs.clear();
-      if (held !== undefined) forgetHeldAnswer(held);
+      forgetHeldAnswer(held);
     }
 
     return {
