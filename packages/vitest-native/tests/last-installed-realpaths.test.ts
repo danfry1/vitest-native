@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
 import {
+  forgetHeldPackage,
   holdForThisWorker,
   nativeRealpath,
   nodeRealpath,
@@ -61,6 +62,19 @@ it("finds a library mock's directory from the worker's held real path", () => {
   pkg.relink();
   const mock = { pkg: "vn-1014-mocked", file: "mock.js", available: () => true };
   expect(libraryMockDir(mock as never, root)).toBe(pkg.real("1"));
+});
+
+it("finds a library mock's new directory once its held package is forgotten", () => {
+  const root = path.join(scratch, "mock-dir-forgotten");
+  const pkg = linkedPackage(root, "vn-1014-reinstalled");
+  const mock = { pkg: "vn-1014-reinstalled", file: "mock.js", available: () => true };
+  expect(libraryMockDir(mock as never, root)).toBe(pkg.real("1"));
+  // Reinstalled: the old copy is gone, and a worker that finds it gone forgets it.
+  const old = pkg.real("1");
+  pkg.relink();
+  fs.rmSync(old, { recursive: true });
+  forgetHeldPackage(old);
+  expect(libraryMockDir(mock as never, root)).toBe(pkg.real("2"));
 });
 
 it("spells a registry file Node's way from the worker's held real path", () => {
