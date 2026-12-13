@@ -1,0 +1,233 @@
+// The mock engine's package ledger (src/mock-package-ledger.mjs, #1011): one installed
+// package run by Vite and entered by Node's require from outside it is reported once.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  createMockPackageLedger,
+  installedPackageOf,
+  viteEvaluatedFiles,
+} from "../src/mock-package-ledger.mjs";
+
+const NM = "/w/node_modules";
+const SVG = `${NM}/.bun/react-native-svg@15.16.0/node_modules/react-native-svg`;
+const LIB = `${NM}/svg-dot-lib/index.js`;
+const FOLD = process.platform === "darwin" || process.platform === "win32";
+
+function ledger(mode: "warn" | "error" = "warn", exempt?: (file: string) => boolean) {
+  const warnings: string[] = [];
+  const l = createMockPackageLedger({ mode, exempt, warn: (m) => warnings.push(m) });
+  return { l, warnings };
+}
+
+describe("installedPackageOf", () => {
+  it("takes the last node_modules segment, scoped or not", () => {
+    expect(installedPackageOf(`${SVG}/src/index.ts`)).toMatchObject({
+      name: "react-native-svg",
+      root: SVG,
+    });
+    expect(installedPackageOf(`${NM}/@scope/x.y/lib/a.js`)).toMatchObject({
+      name: "@scope/x.y",
+      root: `${NM}/@scope/x.y`,
+    });
+    expect(installedPackageOf(`${NM}/a/node_modules/b/i.js`)?.name).toBe("b");
+  });
+
+  it("is one key for both spellings of a Windows path", () => {
+    const back = installedPackageOf("d:\\w\\node_modules\\pkg\\i.js");
+    const forward = installedPackageOf("D:/w/node_modules/pkg/i.js");
+    expect(back?.key).toBe(forward?.key);
+  });
+
+  it("is null outside node_modules, in a dot directory, and for a bare scope", () => {
+    expect(installedPackageOf("/w/src/app.ts")).toBeNull();
+    expect(installedPackageOf(`${NM}/.vite/deps/x.js`)).toBeNull();
+    expect(installedPackageOf(`${NM}/@scope`)).toBeNull();
+  });
+
+  it("folds case only where the file system ignores it", () => {
+    const key = installedPackageOf(`${NM}/Pkg/i.js`)?.key;
+    expect(key).toBe(FOLD ? `${NM}/pkg`.toLowerCase() : `${NM}/Pkg`);
+  });
+});
+
+describe("createMockPackageLedger", () => {
+  it("reports a package Vite runs that another package requires through Node, once", () => {
+    const { l, warnings } = ledger();
+    l.recordNode(`${SVG}/lib/commonjs/index.js`, LIB);
+    l.check([`${SVG}/src/index.ts`, `${SVG}/src/elements/Circle.tsx`]);
+    l.check([`${SVG}/src/index.ts`]);
+    expect(l.reports).toEqual([
+      {
+        name: "react-native-svg",
+        viteFile: `${SVG}/src/index.ts`,
+        nodeFile: `${SVG}/lib/commonjs/index.js`,
+        nodeEntry: "react-native-svg/lib/commonjs/index.js",
+        requiredBy: LIB,
+      },
+    ]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("'react-native-svg' is loaded twice");
+    expect(warnings[0]).toContain(
+      "resolve.alias [{ find: /^react-native-svg$/, replacement: 'react-native-svg/lib/commonjs/index.js' }]",
+    );
+    expect(warnings[0]).toContain("#PACKAGE_LOADED_TWICE");
+  });
+
+  it("reports a project file's require of a package Vite runs", () => {
+    const { l } = ledger();
+    l.recordNode(`${SVG}/lib/commonjs/index.js`, "/w/src/legacy.js");
+    l.check([`${SVG}/src/index.ts`]);
+    expect(l.reports).toHaveLength(1);
+  });
+
+  it("ignores files Node loads for Vite, or from inside their own package", () => {
+    const { l, warnings } = ledger();
+    // A plain .js file Vite handed to Node (no requiring module), and what it requires.
+    l.recordNode(`${SVG}/src/lib/extract/transform.js`, null);
+    l.recordNode(`${SVG}/src/lib/extract/transformToRn.js`, `${SVG}/src/lib/extract/transform.js`);
+    l.check([`${SVG}/src/index.ts`]);
+    expect(l.reports).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("counts two nested versions of a package as two packages", () => {
+    const { l } = ledger();
+    l.recordNode(`${NM}/lib/node_modules/pkg/index.js`, `${NM}/lib/index.js`);
+    l.check([`${NM}/pkg/src/index.ts`]);
+    expect(l.reports).toEqual([]);
+  });
+
+  it("ignores the test runtime and exempt files", () => {
+    const { l } = ledger("warn", (file) => file.includes("/allowed/"));
+    l.recordNode(`${NM}/vitest/dist/index.js`, LIB);
+    l.recordNode(`${NM}/allowed/index.js`, LIB);
+    l.check([`${NM}/vitest/dist/x.js`, `${NM}/allowed/src/index.ts`]);
+    expect(l.reports).toEqual([]);
+  });
+
+  it("throws PACKAGE_LOADED_TWICE in error mode", () => {
+    const { l, warnings } = ledger("error");
+    l.recordNode(`${SVG}/lib/commonjs/index.js`, LIB);
+    expect(() => l.check([`${SVG}/src/index.ts`])).toThrow(
+      expect.objectContaining({ code: "PACKAGE_LOADED_TWICE" }),
+    );
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe("viteEvaluatedFiles", () => {
+  it("lists the modules Vite ran, not those it handed to Node or has not started", () => {
+    const worker = (globalThis as { __vitest_worker__?: unknown }).__vitest_worker__ as {
+      evaluatedModules?: unknown;
+    };
+    const saved = worker.evaluatedModules;
+    const node = (meta: object | undefined, evaluated: boolean, promise?: Promise<void>) => ({
+      meta,
+      evaluated,
+      promise,
+    });
+    worker.evaluatedModules = {
+      fileToModulesMap: new Map([
+        [`${SVG}/src/index.ts`, new Set([node({ code: "" }, true)])],
+        [`${SVG}/src/loading.ts`, new Set([node({ code: "" }, false, Promise.resolve())])],
+        [`${NM}/react/index.js`, new Set([node({ externalize: "x", type: "commonjs" }, true)])],
+        [`${NM}/never/index.ts`, new Set([node(undefined, false)])],
+      ]),
+    };
+    try {
+      expect(viteEvaluatedFiles()).toEqual([`${SVG}/src/index.ts`, `${SVG}/src/loading.ts`]);
+    } finally {
+      worker.evaluatedModules = saved;
+    }
+  });
+});
+
+describe("installMockPackageLedger in Node", () => {
+  let dir = "";
+  afterEach(() => {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    dir = "";
+  });
+  const ledgerUrl = pathToFileURL(
+    path.resolve(import.meta.dirname, "../src/mock-package-ledger.mjs"),
+  ).href;
+  function node(script: string, args: string[] = []) {
+    const child = spawnSync(process.execPath, [...args, "--input-type=module", "-e", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, LEDGER: ledgerUrl },
+    });
+    expect(child.status, child.stderr).toBe(0);
+    return child.stdout.trim();
+  }
+  function write(rel: string, text: string) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
+
+  it("records a cross-package require with the file that required it", () => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-pkg-ledger-")));
+    write("node_modules/dual/lib/index.js", 'require("./inner.js"); exports.v = 1;\n');
+    write("node_modules/dual/lib/inner.js", "exports.v = 2;\n");
+    write("node_modules/lib/index.js", 'module.exports = require("dual");\n');
+    write("node_modules/dual/package.json", '{"name":"dual","main":"lib/index.js"}');
+    const out = node(`
+      import { createRequire } from "node:module";
+      const L = await import(process.env.LEDGER);
+      const ledger = L.installMockPackageLedger();
+      if (L.installMockPackageLedger() !== ledger) throw new Error("two ledgers");
+      createRequire(process.cwd() + "/x.js")("lib");
+      const warn = console.warn; const seen = []; console.warn = (m) => seen.push(m);
+      ledger.check([process.cwd() + "/node_modules/dual/src/index.ts"]);
+      console.warn = warn;
+      console.log(ledger.reports.map((r) => r.nodeEntry + "<" + r.requiredBy.slice(process.cwd().length)).join(), seen.length);
+    `);
+    expect(out).toBe("dual/lib/index.js</node_modules/lib/index.js 1");
+  });
+
+  /**
+   * The cost gate, in counts: 200 requires of 4 installed packages, each from another
+   * package, make the same resolutions and file-system calls with the ledger installed
+   * as without it, and checking 200 Vite files makes none.
+   */
+  it("adds no resolution or file-system call per evaluation or per check", () => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-pkg-ledger-cost-")));
+    const requires: string[] = [];
+    for (let p = 0; p < 4; p++) {
+      for (let i = 0; i < 50; i++) {
+        write(`node_modules/p${p}/m${i}.js`, `exports.v = ${i};\n`);
+        requires.push(`require("p${p}/m${i}.js");`);
+      }
+    }
+    write("node_modules/host/index.js", `${requires.join("\n")}\n`);
+    const counter = path.resolve(import.meta.dirname, "../validation/ownership-cost/counter.cjs");
+    const workload = (install: boolean) => `
+      import { createRequire } from "node:module";
+      const L = await import(process.env.LEDGER);
+      const counts = globalThis[Symbol.for("vn-cost-counts")];
+      const ledger = ${install ? "L.installMockPackageLedger()" : "null"};
+      const before = { ...counts };
+      createRequire(process.cwd() + "/x.js")("host");
+      const evaluation = Object.fromEntries(Object.keys(counts).map((k) => [k, counts[k] - before[k]]));
+      const vite = [];
+      for (let p = 0; p < 4; p++) for (let i = 0; i < 50; i++) vite.push(process.cwd() + "/node_modules/p" + p + "/src/m" + i + ".ts");
+      const atCheck = { ...counts };
+      console.warn = () => {};
+      ledger?.check(vite);
+      const check = Object.keys(counts).reduce((n, k) => n + counts[k] - atCheck[k], 0);
+      console.log(JSON.stringify({ evaluation, check, reports: ledger?.reports.length ?? 0 }));
+    `;
+    const run = (install: boolean) => JSON.parse(node(workload(install), ["--require", counter]));
+    const without = run(false);
+    const withLedger = run(true);
+    expect(withLedger.evaluation.compile).toBe(201);
+    expect(withLedger.evaluation).toEqual(without.evaluation);
+    expect(withLedger.check).toBe(0);
+    // Each package is reported once, not once per file.
+    expect(withLedger.reports).toBe(4);
+  });
+});
