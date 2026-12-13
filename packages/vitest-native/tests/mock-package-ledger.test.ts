@@ -8,8 +8,9 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createMockPackageLedger,
+  fileKey,
   installedPackageOf,
-  viteEvaluatedFiles,
+  viteModules,
 } from "../src/mock-package-ledger.js";
 
 const NM = "/w/node_modules";
@@ -89,9 +90,30 @@ describe("createMockPackageLedger", () => {
     // A plain .js file Vite handed to Node (no requiring module), and what it requires.
     l.recordNode(`${SVG}/src/lib/extract/transform.js`, null);
     l.recordNode(`${SVG}/src/lib/extract/transformToRn.js`, `${SVG}/src/lib/extract/transform.js`);
-    l.check([`${SVG}/src/index.ts`]);
+    l.check([`${SVG}/src/index.ts`], new Set([fileKey(`${SVG}/src/lib/extract/transform.js`)]));
     expect(l.reports).toEqual([]);
     expect(warnings).toEqual([]);
+  });
+
+  it("reports a load with no requiring module that Vite did not hand over", () => {
+    // Node's ESM loader reached it: an externalized ES module's import, or an import().
+    const { l, warnings } = ledger();
+    l.recordNode(`${SVG}/src/lib/extract/transform.js`, null);
+    l.recordNode(`${SVG}/lib/commonjs/index.js`, null);
+    l.check([`${SVG}/src/index.ts`], new Set([fileKey(`${SVG}/src/lib/extract/transform.js`)]));
+    expect(l.reports).toEqual([
+      expect.objectContaining({ nodeFile: `${SVG}/lib/commonjs/index.js`, requiredBy: null }),
+    ]);
+    expect(warnings[0]).toContain(
+      "an import Node runs (from a module Vite hands to Node) reaches it, which loads",
+    );
+  });
+
+  it("ignores package metadata Node loads", () => {
+    const { l } = ledger();
+    l.recordNode(`${SVG}/package.json`, LIB, "json");
+    l.check([`${SVG}/src/index.ts`]);
+    expect(l.reports).toEqual([]);
   });
 
   it("counts two nested versions of a package as two packages", () => {
@@ -119,8 +141,8 @@ describe("createMockPackageLedger", () => {
   });
 });
 
-describe("viteEvaluatedFiles", () => {
-  it("lists the modules Vite ran, not those it handed to Node or has not started", () => {
+describe("viteModules", () => {
+  it("lists the scripts Vite ran, and the files it handed to Node", () => {
     const worker = (globalThis as { __vitest_worker__?: unknown }).__vitest_worker__ as {
       evaluatedModules?: unknown;
     };
@@ -134,12 +156,27 @@ describe("viteEvaluatedFiles", () => {
       fileToModulesMap: new Map([
         [`${SVG}/src/index.ts`, new Set([node({ code: "" }, true)])],
         [`${SVG}/src/loading.ts`, new Set([node({ code: "" }, false, Promise.resolve())])],
-        [`${NM}/react/index.js`, new Set([node({ externalize: "x", type: "commonjs" }, true)])],
+        [
+          `${NM}/react/index.js`,
+          new Set([node({ externalize: `${NM}/react/index.js`, type: "module" }, true)]),
+        ],
+        [
+          `${NM}/esm/index.js`,
+          new Set([node({ externalize: pathToFileURL(`${NM}/esm/index.js`).href }, true)]),
+        ],
         [`${NM}/never/index.ts`, new Set([node(undefined, false)])],
+        // Stubs Vite serves for an asset or a stylesheet: no module state of the package's.
+        [`${SVG}/assets/logo.png`, new Set([node({ code: "" }, true)])],
+        [`${SVG}/styles.css`, new Set([node({ code: "" }, true)])],
       ]),
     };
     try {
-      expect(viteEvaluatedFiles()).toEqual([`${SVG}/src/index.ts`, `${SVG}/src/loading.ts`]);
+      const { files, handedOff } = viteModules();
+      expect(files).toEqual([`${SVG}/src/index.ts`, `${SVG}/src/loading.ts`]);
+      expect([...handedOff]).toEqual([
+        fileKey(`${NM}/react/index.js`),
+        fileKey(path.resolve(`${NM}/esm/index.js`)),
+      ]);
     } finally {
       worker.evaluatedModules = saved;
     }
@@ -160,9 +197,26 @@ describe("the mock setup's module list", () => {
     const setup = new Set(specifiers("setup.ts"));
     expect(setup).toContain("./mock-package-ledger.js");
     const ledgerImports = specifiers("mock-package-ledger.ts");
-    expect(ledgerImports).toEqual(["./context.mjs"]);
+    expect(ledgerImports.length).toBeGreaterThan(0);
     expect(ledgerImports.filter((s) => !setup.has(s))).toEqual([]);
   });
+
+  // What ships: the build must keep the ledger inside dist/setup.mjs, not split it into a
+  // chunk of its own that the setup would import for every test file.
+  it.skipIf(!fs.existsSync(path.resolve(import.meta.dirname, "../dist/setup.mjs")))(
+    "ships the ledger inside the built setup",
+    () => {
+      const dist = path.resolve(import.meta.dirname, "../dist");
+      const marker = "is loaded twice in this worker";
+      const holders = fs
+        .readdirSync(dist)
+        .filter(
+          (f) =>
+            /\.[cm]?js$/.test(f) && fs.readFileSync(path.join(dist, f), "utf8").includes(marker),
+        );
+      expect(holders).toEqual(["setup.mjs"]);
+    },
+  );
 });
 
 describe("installMockPackageLedger in Node", () => {

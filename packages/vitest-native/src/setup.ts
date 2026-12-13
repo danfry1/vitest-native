@@ -30,7 +30,7 @@ import { AUTO_DETECT_PRESETS, presetForInstalled } from "./preset-map.js";
 import { animatedMatchers } from "./matchers/animated.js";
 import { installRntlAutoCleanup, installRntlLoadTracking } from "./rntl-support.mjs";
 import { projectContext, type ProjectContextFields } from "./context.mjs";
-import { installMockPackageLedger, viteEvaluatedFiles } from "./mock-package-ledger.js";
+import { installMockPackageLedger, viteModules } from "./mock-package-ledger.js";
 
 // --- Read options from the project context ---
 
@@ -348,5 +348,6 @@ if (diagnostics) {
 
 afterAll(() => {
   uninstallCjsBridge();
-  packageLedger.check(viteEvaluatedFiles());
+  const vite = viteModules();
+  packageLedger.check(vite.files, vite.handedOff);
 });

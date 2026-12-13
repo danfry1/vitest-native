@@ -8,11 +8,14 @@
 // systems; here they load different files of one package, so this compares packages.
 // One package's files split between the two is not a second copy: Vite hands Node a
 // plain `.js` file inside a package it inlines, and Node then loads that file and what it
-// requires, once. A second copy is the package ENTERED by Node's require from outside it
-// (another package, or a project file's require) while Vite runs files of it. So Node's
-// side records a file only when a module of another package, or of the project, required
-// it; Vite's side is every module it ran itself. They are compared once each test file
-// has run. Both sides are real paths already (Node resolves to real paths, Vite's ids are
+// requires, once. A second copy is the package ENTERED by Node from outside it (another
+// package's or a project file's require, or an import Node's ESM loader runs) while Vite
+// runs files of it. So Node's side records a file a module of another package, or of the
+// project, required, and a file Node loaded with no requiring module that Vite did not
+// hand over (its graph names each file it gave Node): Node's ESM loader reached it, from
+// an externalized ES module or an `import()`. JSON holds no module state and is not
+// recorded. Vite's side is every script it ran itself, not an asset or stylesheet stub.
+// They are compared once each test file has run. Both sides are real paths already (Node resolves to real paths, Vite's ids are
 // real paths), so the package root comes from the path alone: a pnpm link and its target
 // are one package, two nested versions are two. No resolution or file-system call is
 // added.
@@ -31,7 +34,9 @@ import { projectContext } from "./context.mjs";
 /** The parts of the engine's Node dispatcher (node-dispatch.mjs) the ledger uses. */
 interface Dispatch {
   channel(name: string): { ledger?: MockPackageLedger };
-  onNodeEvaluation(listener: (event: { filename: string; parent: string | null }) => void): void;
+  onNodeEvaluation(
+    listener: (event: { filename: string; parent: string | null; via: string }) => void,
+  ): void;
 }
 
 export interface PackageReport {
@@ -39,13 +44,14 @@ export interface PackageReport {
   viteFile: string;
   nodeFile: string;
   nodeEntry: string;
-  requiredBy: string;
+  /** The requiring file, or null when Node's ESM loader reached the package. */
+  requiredBy: string | null;
 }
 
 export interface MockPackageLedger {
   reports: PackageReport[];
-  recordNode(file: string, parent: string | null): void;
-  check(viteFiles: Iterable<string>): void;
+  recordNode(file: string, parent: string | null, via?: string): void;
+  check(viteFiles: Iterable<string>, handedOff?: ReadonlySet<string>): void;
 }
 
 // The dispatcher, as the preload installed it; required (once) only where no preload ran.
@@ -64,9 +70,17 @@ const CHANNEL = "mock-packages";
 const NODE_MODULES = "/node_modules/";
 // Case-insensitive by default on macOS and Windows: keys are folded there.
 const FOLD_CASE = process.platform === "darwin" || process.platform === "win32";
+// A module Vite runs that can hold state: script, not an asset or stylesheet stub.
+const SCRIPT = /\.[cm]?[jt]sx?$/i;
 // The test runtime and this engine run in both module systems by design.
 const RESIDENT = new Set(["vitest", "chai", "vitest-native"]);
 const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/** A file's spelling for comparing Node's paths with Vite's. */
+export function fileKey(file: string): string {
+  const forward = file.replace(/\\/g, "/");
+  return FOLD_CASE ? forward.toLowerCase() : forward;
+}
 
 /**
  * The installed package a file belongs to, from its path alone: the last
@@ -97,10 +111,10 @@ export function installedPackageOf(
 }
 
 /**
- * The ledger: `recordNode(file, parent)` for each file Node evaluates, with the file of
- * the module that required it (null for none), and `check(viteFiles)`
- * with the files Vite has evaluated, which reports each package found on both sides
- * once. `mode` 'error' throws PACKAGE_LOADED_TWICE for the first such package.
+ * The ledger: `recordNode(file, parent, via)` for each file Node evaluates, with the file
+ * of the module that required it (null for none), and `check(viteFiles, handedOff)` with
+ * the files Vite has evaluated and those it handed to Node (fileKey spelling), which
+ * reports each package found on both sides once. `mode` 'error' throws PACKAGE_LOADED_TWICE for the first such package.
  */
 export function createMockPackageLedger({
   mode = "warn",
@@ -111,22 +125,33 @@ export function createMockPackageLedger({
   exempt?: (file: string) => boolean;
   warn?: (message: string) => void;
 } = {}): MockPackageLedger {
-  const node = new Map<string, { name: string; file: string; entry: string; parent: string }>();
+  const node = new Map<
+    string,
+    { name: string; file: string; entry: string; parent: string | null }
+  >();
   const reported = new Set<string>();
   const reports: PackageReport[] = [];
+  // Loads with no requiring module, sorted out at check: Vite's hand-offs, or Node's ESM loader's.
+  let parentless: string[] = [];
+  const enter = (file: string, parent: string | null) => {
+    const pkg = installedPackageOf(file);
+    if (pkg === null || node.has(pkg.key) || RESIDENT.has(pkg.name)) return;
+    // From inside its own package: no entry.
+    if ((parent !== null && installedPackageOf(parent)?.key === pkg.key) || exempt(file)) return;
+    // The file as the package's name and a subpath (`react-native-svg/lib/commonjs/index.js`).
+    const entry = pkg.name + file.replace(/\\/g, "/").slice(pkg.root.length);
+    node.set(pkg.key, { name: pkg.name, file, entry, parent });
+  };
   return {
     reports,
-    recordNode(file: string, parent: string | null) {
-      // Loaded for Vite (no requiring module), or from inside its own package: no entry.
-      if (typeof parent !== "string") return;
-      const pkg = installedPackageOf(file);
-      if (pkg === null || node.has(pkg.key) || RESIDENT.has(pkg.name)) return;
-      if (installedPackageOf(parent)?.key === pkg.key || exempt(file)) return;
-      // The file as the package's name and a subpath (`react-native-svg/lib/commonjs/index.js`).
-      const entry = pkg.name + file.replace(/\\/g, "/").slice(pkg.root.length);
-      node.set(pkg.key, { name: pkg.name, file, entry, parent });
+    recordNode(file: string, parent: string | null, via?: string) {
+      if (via === "json") return;
+      if (typeof parent === "string") enter(file, parent);
+      else parentless.push(file);
     },
-    check(viteFiles: Iterable<string>) {
+    check(viteFiles: Iterable<string>, handedOff: ReadonlySet<string> = new Set()) {
+      for (const file of parentless) if (!handedOff.has(fileKey(file))) enter(file, null);
+      parentless = [];
       for (const file of viteFiles) {
         const pkg = installedPackageOf(file);
         if (pkg === null) continue;
@@ -156,8 +181,11 @@ function packageLoadedTwice({ name, viteFile, nodeFile, nodeEntry, requiredBy }:
   const find = `/^${name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$/`;
   return new VitestNativeError(
     "PACKAGE_LOADED_TWICE",
-    `'${name}' is loaded twice in this worker: Vite runs ${viteFile}, and ${requiredBy} ` +
-      `requires it through Node, which loads ${nodeFile}. The two copies have separate ` +
+    `'${name}' is loaded twice in this worker: Vite runs ${viteFile}, and ` +
+      (requiredBy === null
+        ? `an import Node runs (from a module Vite hands to Node) reaches it, `
+        : `${requiredBy} requires it through Node, `) +
+      `which loads ${nodeFile}. The two copies have separate ` +
       `module state, so what that file gets from '${name}' is not what the test imports ` +
       `(Jest loads one copy). To give it one owner, point Vite at the build Node loads, ` +
       `so Node runs both: resolve.alias [{ find: ${find}, replacement: '${nodeEntry}' }]. ` +
@@ -182,14 +210,16 @@ export function installMockPackageLedger(): MockPackageLedger {
     mode,
     exempt: (file) => within(file, ENGINE_DIR) || allow.some((dir) => within(file, dir)),
   });
-  dispatch().onNodeEvaluation(({ filename, parent }) => ledger.recordNode(filename, parent));
+  dispatch().onNodeEvaluation(({ filename, parent, via }) =>
+    ledger.recordNode(filename, parent, via),
+  );
   channel.ledger = ledger;
   return ledger;
 }
 
 /**
- * The files Vite's module runner has evaluated in this worker (or started to): inlined
- * modules only, not the ones it handed to Node.
+ * Vite's module runner in this worker: `files`, the scripts it has evaluated (or started
+ * to) itself, and `handedOff`, the files it gave Node to load (fileKey spelling).
  */
 interface GraphNode {
   evaluated?: boolean;
@@ -197,20 +227,25 @@ interface GraphNode {
   meta?: object;
 }
 
-export function viteEvaluatedFiles(): string[] {
+export function viteModules(): { files: string[]; handedOff: Set<string> } {
   const graph = (
     globalThis as {
       __vitest_worker__?: { evaluatedModules?: { fileToModulesMap?: Map<string, Set<GraphNode>> } };
     }
   ).__vitest_worker__?.evaluatedModules;
   const files: string[] = [];
+  const handedOff = new Set<string>();
   for (const [file, nodes] of graph?.fileToModulesMap ?? []) {
+    let ran = false;
     for (const node of nodes) {
-      if ((node.evaluated || node.promise) && !(node.meta && "externalize" in node.meta)) {
+      const external = (node.meta as { externalize?: unknown } | undefined)?.externalize;
+      if (typeof external === "string") {
+        handedOff.add(fileKey(external.startsWith("file:") ? fileURLToPath(external) : external));
+      } else if (!ran && (node.evaluated || node.promise) && SCRIPT.test(file)) {
+        ran = true;
         files.push(file);
-        break;
       }
     }
   }
-  return files;
+  return { files, handedOff };
 }

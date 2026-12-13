@@ -22,6 +22,18 @@ function write(rel: string, text: string) {
   fs.writeFileSync(file, text);
 }
 
+// A test file that imports the package through Vite and `use`s what the library gives.
+function scenario(imports: string, use: string) {
+  return `import { Circle } from "react-native-svg";
+${imports}
+import { it, expect } from "vitest";
+it("loads", async () => {
+  expect(Circle).toBeDefined();
+  expect(${use}).toBeDefined();
+});
+`;
+}
+
 beforeAll(() => {
   if (!distExists) return;
   root = longTempDir("vn-mock-package-ledger-");
@@ -45,6 +57,56 @@ it("one react-native-svg", () => {
 });
 `,
   );
+  // Not a second instance: package metadata, and an asset stub beside a Node-loaded entry.
+  write(
+    "node_modules/svg-json-lib/package.json",
+    JSON.stringify({ name: "svg-json-lib", version: "1.0.0", main: "index.js" }),
+  );
+  write(
+    "node_modules/svg-json-lib/index.js",
+    'exports.version = require("react-native-svg/package.json").version;\n',
+  );
+  write("json.test.ts", scenario('import { version } from "svg-json-lib";', "version"));
+  write(
+    "node_modules/dual-assets/package.json",
+    JSON.stringify({ name: "dual-assets", version: "1.0.0", main: "index.js" }),
+  );
+  write("node_modules/dual-assets/index.js", "exports.name = 'dual-assets';\n");
+  write("node_modules/dual-assets/assets/logo.png", "png");
+  write(
+    "node_modules/dual-assets-lib/package.json",
+    JSON.stringify({ name: "dual-assets-lib", version: "1.0.0", main: "index.js" }),
+  );
+  write("node_modules/dual-assets-lib/index.js", 'exports.name = require("dual-assets").name;\n');
+  write(
+    "asset.test.ts",
+    scenario(
+      'import logo from "dual-assets/assets/logo.png";\nimport { name } from "dual-assets-lib";',
+      "[logo, name]",
+    ),
+  );
+  // A second instance that Node's ESM loader reaches, so its loads have no requiring module.
+  write(
+    "node_modules/svg-esm-lib/package.json",
+    JSON.stringify({ name: "svg-esm-lib", version: "1.0.0", type: "module", main: "index.js" }),
+  );
+  write("node_modules/svg-esm-lib/index.js", 'export { Circle } from "react-native-svg";\n');
+  write(
+    "esm.test.ts",
+    scenario('import { Circle as LibraryCircle } from "svg-esm-lib";', "LibraryCircle"),
+  );
+  write(
+    "node_modules/svg-import-lib/package.json",
+    JSON.stringify({ name: "svg-import-lib", version: "1.0.0", main: "index.js" }),
+  );
+  write(
+    "node_modules/svg-import-lib/index.js",
+    'exports.load = () => import("react-native-svg");\n',
+  );
+  write(
+    "dynamic.test.ts",
+    scenario('import { load } from "svg-import-lib";', "(await load()).Circle"),
+  );
   const plugin = JSON.stringify(path.join(packageRoot, "dist", "index.mjs"));
   write(
     "vitest.config.mts",
@@ -56,13 +118,18 @@ const alias = process.env.FIXTURE_ALIAS === "1"
 export default defineConfig({
   resolve: { alias },
   plugins: [reactNative({ engine: "mock", presets: { svg: false }, ownership: process.env.FIXTURE_MODE })],
-  test: { include: ["*.test.ts"], environment: "node" },
+  test: { include: [process.env.FIXTURE_FILES ?? "dual.test.ts"], environment: "node" },
 });
 `,
   );
 });
 
-function run(mode: "warn" | "error", alias: boolean, expectInstances: "one" | "two") {
+function run(
+  mode: "warn" | "error",
+  alias: boolean,
+  expectInstances: "one" | "two",
+  files = "dual.test.ts",
+) {
   const vitestBin = path.join(
     path.dirname(createRequire(import.meta.url).resolve("vitest/package.json")),
     "vitest.mjs",
@@ -75,6 +142,7 @@ function run(mode: "warn" | "error", alias: boolean, expectInstances: "one" | "t
   env.FIXTURE_MODE = mode;
   env.FIXTURE_ALIAS = alias ? "1" : "0";
   env.EXPECT_INSTANCES = expectInstances;
+  env.FIXTURE_FILES = files;
   // `verbose`: the default reporter, writing to a pipe, drops console output.
   const child = spawnSync(process.execPath, [vitestBin, "run", "--reporter=verbose"], {
     cwd: root,
@@ -116,6 +184,23 @@ it.skipIf(!distExists)(
     const { status, output } = run("error", true, "one");
     expect(status, output).toBe(0);
     expect(output).not.toContain("is loaded twice");
+  },
+  RUN_TIMEOUT,
+);
+
+it.skipIf(!distExists)(
+  "reports a split Node's ESM loader makes, and not package metadata or an asset stub",
+  () => {
+    // Each file runs in a worker of its own, so each passes or fails on its own report.
+    const { output } = run("error", false, "two", "{json,asset,esm,dynamic}.test.ts");
+    const failed = (file: string) => new RegExp(`FAIL\\s+${file}`).test(output);
+    // Metadata holds no module state; an asset stub is not the package's code.
+    expect(failed("json.test.ts"), output).toBe(false);
+    expect(failed("asset.test.ts"), output).toBe(false);
+    // An externalized ESM library's import, and a CommonJS library's import().
+    expect(failed("esm.test.ts"), output).toBe(true);
+    expect(failed("dynamic.test.ts"), output).toBe(true);
+    expect(output.match(/PACKAGE_LOADED_TWICE/g)?.length ?? 0, output).toBeGreaterThanOrEqual(2);
   },
   RUN_TIMEOUT,
 );
