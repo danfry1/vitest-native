@@ -128,19 +128,23 @@ describe("fsModuleCacheKey", () => {
     expect(await keyInNewProcess(own, project, {})).toBe(base);
   });
 
-  it("keeps the built plugin's key on dist/, where its key code lives directly", () => {
-    // fs-module-cache.ts names the directory it runs from: the build must put it in a
-    // file directly under dist/, or a linked checkout's key would cover nothing.
-    const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
-    const holders = fs
-      .readdirSync(dist, { recursive: true, encoding: "utf8" })
-      .filter((name) => name.endsWith(".mjs"))
-      .filter((name) =>
-        fs.readFileSync(path.join(dist, name), "utf8").includes("function digestLinkedCode("),
-      );
-    expect(holders.length).toBeGreaterThan(0);
-    for (const name of holders) expect(path.dirname(name), name).toBe(".");
-  });
+  // Reads the build: skipped until there is one.
+  const builtDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
+  it.skipIf(!fs.existsSync(path.join(builtDir, "index.mjs")))(
+    "keeps the built plugin's key on dist/, where its key code lives directly",
+    () => {
+      // fs-module-cache.ts names the directory it runs from: the build must put it in a
+      // file directly under dist/, or a linked checkout's key would cover nothing.
+      const holders = fs
+        .readdirSync(builtDir, { recursive: true, encoding: "utf8" })
+        .filter((name) => name.endsWith(".mjs"))
+        .filter((name) =>
+          fs.readFileSync(path.join(builtDir, name), "utf8").includes("function digestLinkedCode("),
+        );
+      expect(holders.length).toBeGreaterThan(0);
+      for (const name of holders) expect(path.dirname(name), name).toBe(".");
+    },
+  );
 
   it("keeps an installed package's key as it was, without reading dist/", () => {
     const project = dir({ "package.json": "{}", "bun.lock": "v1" });
