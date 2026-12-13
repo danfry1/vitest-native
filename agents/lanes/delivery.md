@@ -24,6 +24,7 @@ CI, scripts, dependencies, the build, changesets and releasing. This lane owns t
 ## Conventions
 - **Build with `bun run build`.** It runs `bun --bun tsdown`, then copies the static types and writes the build stamp.
 - **Pin npm through the setup action,** never with `npm install -g` in a workflow.
+- **A real app's code runs only in the containers `validation/corpus/host.sh` starts** (`corpus.yml`), with the flags and read-only mounts `tests/corpus-ci.test.ts` pins; its output comes back only through `corpus.mjs copy-out`. A workflow with `cache-mode: none` may try a cache save only to show it refused (`tests/ci-caches.test.ts`).
 - **Only `main` saves caches.** The setup action only restores them; a job that uses it passes its own `cache-scope` and ends with `./.github/actions/save-caches` (`tests/ci-caches.test.ts`).
 - **Changesets must pass `check-changeset`,** which decides when one is needed. `check-changeset.mjs --lint <file>` checks style; `check-changeset.mjs origin/main` checks the committed head, so run that after `git commit`.
 - **Build-file lists live in one place,** `scripts/verbatim-runtime.mjs`, shared by tsdown and the size check.

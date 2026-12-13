@@ -1,0 +1,239 @@
+name: Corpus compare
+
+# Runs `vitest-native compare` on a real app (Bluesky's social-app, pinned in
+# packages/vitest-native/validation/corpus/bluesky/app.json): the app's own Jest against
+# Vitest with a vitest-native build, per test, judged against the recorded baseline and
+# workload. Started by hand only:
+#
+#   gh workflow run corpus.yml -f candidate=<sha or tag> [-f baseline=<sha or tag>] \
+#     [-f mode=compare|swap-check|record] [-f fault=<fault>]
+#
+# The app's code never runs on the runner. host.sh builds the image and starts every
+# step that touches the app in a container with no capabilities, no credentials and a
+# named volume for the app; the network is on only to clone and install, behind a
+# firewall that drops the cloud's metadata and VM-agent endpoints. The results come back
+# as a tar stream read as data, and the summary job, which runs no app code, escapes
+# every name the app chose.
+#
+# Modes:
+#   compare     install the committed reference (the last release, frozen), swap each
+#               build in offline, and run compare; fails on compare exit 2, a touched
+#               .snap, a Jest pass count other than the recorded one, or a test Jest
+#               passes that is unconfirmed and not in the baseline
+#   swap-check  the candidate swapped in, and the candidate installed by pnpm itself:
+#               the two must give the same per-test buckets
+#   record      install the app's own lockfile and add the last release from npm, and
+#               upload the resulting package.json and lockfile for review; committed as
+#               bluesky/reference-package.json and reference-pnpm-lock.yaml
+# Faults (each must make the run fail): exit-2, snap, workload and unbaselined for the
+# four compare conditions; symlink and oversize for the copy-out.
+#
+# It never runs on pull_request or pull_request_target, and no job in it can read or
+# write the Actions cache.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Build to check, a full commit SHA or a release tag (an ancestor of main or a tag)
+        type: string
+        required: true
+      baseline:
+        description: A second build to compare the same way (optional)
+        type: string
+        default: ""
+      mode:
+        type: choice
+        options: [compare, swap-check, record]
+        default: compare
+      fault:
+        description: A fault to inject, to show the run failing on it
+        type: choice
+        options: [none, exit-2, snap, workload, unbaselined, symlink, oversize]
+        default: none
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: corpus
+  cancel-in-progress: false
+
+jobs:
+  bluesky:
+    name: Bluesky
+    runs-on: ubuntu-latest
+    # Longer than every step timeout together, so a step's own named timeout fires first.
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    outputs:
+      class: ${{ steps.judge.outputs.class }}
+    env:
+      APP: bluesky
+      MODE: ${{ inputs.mode }}
+      FAULT: ${{ inputs.fault }}
+      CORPUS: packages/vitest-native/validation/corpus
+    steps:
+      # Full history and tags, so the inputs can be checked for ancestry.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.22.3'
+
+      - name: Check the build inputs
+        id: inputs
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          BASELINE: ${{ inputs.baseline }}
+        run: node "$CORPUS/corpus.mjs" inputs
+
+      - name: Record the runner
+        run: bash "$CORPUS/host.sh" environment
+
+      - name: Build the candidate
+        if: inputs.mode != 'record'
+        timeout-minutes: 15
+        env:
+          SHA: ${{ steps.inputs.outputs.candidate }}
+        run: bash "$CORPUS/host.sh" build candidate "$SHA"
+
+      - name: Build the baseline
+        if: inputs.mode == 'compare' && steps.inputs.outputs.baseline != ''
+        timeout-minutes: 15
+        env:
+          SHA: ${{ steps.inputs.outputs.baseline }}
+        run: bash "$CORPUS/host.sh" build baseline "$SHA"
+
+      - name: Build the image
+        timeout-minutes: 10
+        run: bash "$CORPUS/host.sh" image
+
+      - name: Firewall the cloud's link-local services
+        run: bash "$CORPUS/host.sh" firewall
+
+      - name: Show them unreachable from a container
+        timeout-minutes: 5
+        env:
+          STEP_MINUTES: 5
+        run: bash "$CORPUS/host.sh" probe
+
+      # cache-mode: none must refuse this save; the summary job checks that no entry exists.
+      - name: Try to save a cache entry
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CORPUS }}/bluesky/app.json
+          key: corpus-cache-probe-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Install the app
+        timeout-minutes: 40
+        env:
+          STEP_MINUTES: 40
+        run: bash "$CORPUS/host.sh" install
+
+      - name: Wire the app
+        if: inputs.mode != 'record'
+        timeout-minutes: 10
+        env:
+          STEP_MINUTES: 10
+        run: bash "$CORPUS/host.sh" wire
+
+      - name: Compare the baseline
+        if: inputs.mode == 'compare' && steps.inputs.outputs.baseline != ''
+        timeout-minutes: 50
+        env:
+          STEP_MINUTES: 50
+        run: bash "$CORPUS/host.sh" compare baseline
+
+      - name: Compare the candidate
+        if: inputs.mode != 'record'
+        timeout-minutes: 50
+        env:
+          STEP_MINUTES: 50
+        run: bash "$CORPUS/host.sh" compare candidate
+
+      - name: Install the candidate itself and compare
+        if: inputs.mode == 'swap-check'
+        timeout-minutes: 60
+        env:
+          STEP_MINUTES: 60
+        run: bash "$CORPUS/host.sh" full-install
+
+      - name: Plant a copy-out fault
+        if: inputs.fault == 'symlink' || inputs.fault == 'oversize'
+        timeout-minutes: 5
+        env:
+          STEP_MINUTES: 5
+        run: bash "$CORPUS/host.sh" plant
+
+      - name: Copy the results out
+        if: always()
+        timeout-minutes: 10
+        run: bash "$CORPUS/host.sh" copy-out "$RUNNER_TEMP/corpus-report/out" "$RUNNER_TEMP/corpus-report/copy-out.json"
+
+      - name: Judge
+        id: judge
+        if: always()
+        env:
+          BUILDS: ${{ steps.inputs.outputs.baseline != '' && inputs.mode == 'compare' && 'baseline,candidate' || 'candidate' }}
+        run: node "$CORPUS/corpus.mjs" judge "$RUNNER_TEMP/corpus-report" "$CORPUS/$APP" "$BUILDS" "$MODE" "$FAULT"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corpus-bluesky
+          path: ${{ runner.temp }}/corpus-report
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Fail unless the verdict passed
+        if: always()
+        env:
+          CLASS: ${{ steps.judge.outputs.class }}
+        run: |
+          echo "class: ${CLASS:-none}"
+          [ "$CLASS" = verdict-pass ] || [ "$CLASS" = recorded ]
+
+  # Reads the app job's artifact as data and writes the step summary. It runs no app
+  # code; its token can read the run's artifacts and the cache list, nothing else.
+  summary:
+    needs: bluesky
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.22.3'
+
+      - name: Summarise
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          CACHE_KEY: corpus-cache-probe-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          gh run download "$RUN_ID" --repo "$REPO" --name corpus-bluesky --dir "$RUNNER_TEMP/corpus" || true
+          entries="$(gh api "repos/$REPO/actions/caches?key=$CACHE_KEY" --jq '.total_count')"
+          node packages/vitest-native/validation/corpus/corpus.mjs summary \
+            "$RUNNER_TEMP/corpus/verdict.json" "$entries" >> "$GITHUB_STEP_SUMMARY"
+          [ "$entries" = 0 ]
