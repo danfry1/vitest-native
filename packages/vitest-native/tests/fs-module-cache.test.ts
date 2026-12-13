@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   babelConfigFingerprint,
@@ -69,6 +70,7 @@ describe("fsModuleCacheKey", () => {
   // In a workspace or linked checkout the version stays put while dist/ is rebuilt, so the
   // key covers the built code there (#1006). An installed package keeps today's key. The
   // fingerprint is taken once per process: a fresh module instance stands for a new one.
+  // This suite runs the plugin from src/: "dist" stands for the built plugin.
   const keyInNewProcess = async (...args: Parameters<typeof fsModuleCacheKey>) => {
     vi.resetModules();
     const fresh = await import("../src/fs-module-cache.js");
@@ -78,23 +80,23 @@ describe("fsModuleCacheKey", () => {
   it("changes when a linked checkout's dist/ is rebuilt, from the next process", async () => {
     const own = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
     const project = dir({ "package.json": "{}", "bun.lock": "v1" });
-    const base = await keyInNewProcess(own, project, {});
+    const base = await keyInNewProcess(own, project, {}, "dist");
     fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
-    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+    expect(await keyInNewProcess(own, project, {}, "dist")).not.toBe(base);
     fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "a");
-    expect(await keyInNewProcess(own, project, {})).toBe(base);
+    expect(await keyInNewProcess(own, project, {}, "dist")).toBe(base);
     fs.mkdirSync(path.join(own, "dist/native"));
     fs.writeFileSync(path.join(own, "dist/native/hooks.mjs"), "c");
-    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+    expect(await keyInNewProcess(own, project, {}, "dist")).not.toBe(base);
   });
 
   it("keeps the key of the code this process loaded when dist/ is rebuilt mid-session", () => {
     // The old code still runs from the ESM cache: its entries must not take the new key.
     const own = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
     const project = dir({ "package.json": "{}", "bun.lock": "v1" });
-    const base = fsModuleCacheKey(own, project, {});
+    const base = fsModuleCacheKey(own, project, {}, "dist");
     fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
-    expect(fsModuleCacheKey(own, project, {})).toBe(base);
+    expect(fsModuleCacheKey(own, project, {}, "dist")).toBe(base);
   });
 
   it("covers dist/ when node_modules links to a checkout", async () => {
@@ -103,9 +105,41 @@ describe("fsModuleCacheKey", () => {
     const linked = path.join(project, "node_modules/vitest-native");
     fs.mkdirSync(path.dirname(linked), { recursive: true });
     fs.symlinkSync(checkout, linked, "junction");
-    const base = await keyInNewProcess(linked, project, {});
+    const base = await keyInNewProcess(linked, project, {}, "dist");
     fs.writeFileSync(path.join(checkout, "dist/plugin.mjs"), "b");
-    expect(await keyInNewProcess(linked, project, {})).not.toBe(base);
+    expect(await keyInNewProcess(linked, project, {}, "dist")).not.toBe(base);
+  });
+
+  it("covers src/ instead when this process runs the plugin from source (#1017)", async () => {
+    // This suite loads the plugin from src/, as the repository's own config does: an edit
+    // there changes what the transforms emit with no rebuild, and dist/ says nothing of it.
+    const own = dir({
+      "package.json": '{"version":"1.0.0"}',
+      "src/plugin.ts": "a",
+      "dist/plugin.mjs": "a",
+    });
+    const project = dir({ "package.json": "{}", "bun.lock": "v1" });
+    const base = await keyInNewProcess(own, project, {});
+    fs.writeFileSync(path.join(own, "src/plugin.ts"), "b");
+    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+    fs.writeFileSync(path.join(own, "src/plugin.ts"), "a");
+    expect(await keyInNewProcess(own, project, {})).toBe(base);
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
+    expect(await keyInNewProcess(own, project, {})).toBe(base);
+  });
+
+  it("keeps the built plugin's key on dist/, where its key code lives directly", () => {
+    // fs-module-cache.ts names the directory it runs from: the build must put it in a
+    // file directly under dist/, or a linked checkout's key would cover nothing.
+    const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
+    const holders = fs
+      .readdirSync(dist, { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.mjs$/.test(name))
+      .filter((name) =>
+        fs.readFileSync(path.join(dist, name), "utf8").includes("function digestLinkedCode("),
+      );
+    expect(holders.length).toBeGreaterThan(0);
+    for (const name of holders) expect(path.dirname(name), name).toBe(".");
   });
 
   it("keeps an installed package's key as it was, without reading dist/", () => {
@@ -132,7 +166,8 @@ describe("fsModuleCacheKey", () => {
       }) as never);
       onTestFinished(() => spy.mockRestore());
     }
-    expect(fsModuleCacheKey(own, project, state)).toBe(before);
+    expect(fsModuleCacheKey(own, project, state, "dist")).toBe(before);
+    expect(fsModuleCacheKey(own, project, state, "src")).toBe(before);
     expect(touched).toEqual([]);
     fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
     expect(fsModuleCacheKey(own, project, state)).toBe(before);

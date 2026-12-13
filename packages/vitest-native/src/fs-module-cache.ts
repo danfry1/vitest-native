@@ -10,8 +10,9 @@
  * both: its own version, and the installed packages (which presets are detected, which
  * packages compile). Vitest's official extension point, a cache key generator, carries
  * that part of the key:
- *   - the vitest-native version, and in a workspace or linked checkout, where `dist/`
- *     is rebuilt under one version, its built code (linkedCodeFingerprint);
+ *   - the vitest-native version, and in a workspace or linked checkout, where the code
+ *     changes under one version, the code it runs: `dist/`, or `src/` when the plugin
+ *     runs from source (linkedCodeFingerprint);
  *   - the plugin's resolved options and the environment it hands to workers,
  *   - the project's lockfile(s), so any dependency change invalidates the cache;
  *   - the project's root Babel config, which `projectBabel` compiles project source with.
@@ -20,6 +21,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const LOCKFILES = [
   "bun.lock",
@@ -62,29 +64,42 @@ export function packageVersionAt(packageDir: string): string {
   }
 }
 
-// linkedCodeFingerprint's answer for each package directory, taken once per process.
+// linkedCodeFingerprint's answer for each package and code directory, taken once per
+// process.
 const codeFingerprints = new Map<string, string | null>();
 
 /**
- * A digest of this package's built code (`dist/`) when it runs from a workspace or
- * linked checkout: its real path is outside node_modules, and a rebuild keeps the
- * version (#1006). Null for a package-manager install, whose version names its code:
- * there it costs one realpath and reads nothing in `dist/`.
+ * The package's directory this module runs from: `dist`, where the build puts it in a
+ * file directly under it, or `src` when the plugin runs from source, as the repository's
+ * own config loads it (#1017).
+ */
+const LOADED_FROM = path.basename(path.dirname(fileURLToPath(import.meta.url)));
+
+/**
+ * A digest of the code this package runs (`dist/`, or `src/` from source) when it runs
+ * from a workspace or linked checkout: its real path is outside node_modules, and a
+ * rebuild or an edit keeps the version (#1006, #1017). Null for a package-manager
+ * install, whose version names its code: there it costs one realpath and reads nothing
+ * in `dist/`.
  *
  * Taken once per process and kept, so it describes the code this process loaded: a
  * `dist/` rebuilt mid-session (watch mode, a config restart) is not what the ESM cache
  * still runs, and must not key the entries that code writes.
  */
-export function linkedCodeFingerprint(ownPackageDir: string): string | null {
-  let fingerprint = codeFingerprints.get(ownPackageDir);
+export function linkedCodeFingerprint(
+  ownPackageDir: string,
+  loadedFrom = LOADED_FROM,
+): string | null {
+  const id = `${ownPackageDir}\0${loadedFrom}`;
+  let fingerprint = codeFingerprints.get(id);
   if (fingerprint === undefined) {
-    fingerprint = digestLinkedCode(ownPackageDir);
-    codeFingerprints.set(ownPackageDir, fingerprint);
+    fingerprint = digestLinkedCode(ownPackageDir, loadedFrom);
+    codeFingerprints.set(id, fingerprint);
   }
   return fingerprint;
 }
 
-function digestLinkedCode(ownPackageDir: string): string | null {
+function digestLinkedCode(ownPackageDir: string, loadedFrom: string): string | null {
   // Either spelling serves: only whether a `node_modules` segment is in it is read.
   const real = fs.realpathSync(ownPackageDir);
   if (real.split(/[\\/]/).includes("node_modules")) return null;
@@ -101,8 +116,8 @@ function digestLinkedCode(ownPackageDir: string): string | null {
       else if (entry.isFile()) hash.update(name).update("\0").update(fs.readFileSync(file));
     }
   };
-  const dist = path.join(real, "dist");
-  if (fs.existsSync(dist)) walk(dist, "");
+  const code = path.join(real, loadedFrom);
+  if (fs.existsSync(code)) walk(code, "");
   return hash.digest("hex");
 }
 
@@ -111,16 +126,18 @@ export function fsModuleCacheKey(
   ownPackageDir: string,
   projectRoot: string,
   pluginState: unknown,
+  loadedFrom = LOADED_FROM,
 ): string {
   const state = JSON.stringify(pluginState, (_key, value) =>
     typeof value === "function" || value instanceof RegExp ? String(value) : value,
   );
-  // Appended only for a checkout, so an installed package's key is the one it always was.
-  const code = linkedCodeFingerprint(ownPackageDir);
+  // Appended only for a checkout, so an installed package's key is the one it always was;
+  // a checkout's built key is the one it was too (`dist:`).
+  const code = linkedCodeFingerprint(ownPackageDir, loadedFrom);
   return sha1(
     `vitest-native@${packageVersionAt(ownPackageDir)}\0${dependencyFingerprint(projectRoot)}\0` +
       `${babelConfigFingerprint(projectRoot)}\0${state}` +
-      (code === null ? "" : `\0dist:${code}`),
+      (code === null ? "" : `\0${loadedFrom}:${code}`),
   );
 }
 
