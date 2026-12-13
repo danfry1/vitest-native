@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
+  babelConfigFingerprint,
   dependencyFingerprint,
   fsModuleCacheKey,
   shouldDefaultFsModuleCache,
@@ -62,6 +64,78 @@ describe("fsModuleCacheKey", () => {
     fs.writeFileSync(path.join(own, "package.json"), '{"version":"1.0.0"}');
     fs.writeFileSync(path.join(project, "bun.lock"), "v2");
     expect(fsModuleCacheKey(own, project, { platform: "ios" })).not.toBe(base);
+  });
+
+  // In a workspace or linked checkout the version stays put while dist/ is rebuilt, so the
+  // key covers the built code there (#1006). An installed package keeps today's key. The
+  // fingerprint is taken once per process: a fresh module instance stands for a new one.
+  const keyInNewProcess = async (...args: Parameters<typeof fsModuleCacheKey>) => {
+    vi.resetModules();
+    const fresh = await import("../src/fs-module-cache.js");
+    return fresh.fsModuleCacheKey(...args);
+  };
+
+  it("changes when a linked checkout's dist/ is rebuilt, from the next process", async () => {
+    const own = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
+    const project = dir({ "package.json": "{}", "bun.lock": "v1" });
+    const base = await keyInNewProcess(own, project, {});
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
+    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "a");
+    expect(await keyInNewProcess(own, project, {})).toBe(base);
+    fs.mkdirSync(path.join(own, "dist/native"));
+    fs.writeFileSync(path.join(own, "dist/native/hooks.mjs"), "c");
+    expect(await keyInNewProcess(own, project, {})).not.toBe(base);
+  });
+
+  it("keeps the key of the code this process loaded when dist/ is rebuilt mid-session", () => {
+    // The old code still runs from the ESM cache: its entries must not take the new key.
+    const own = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
+    const project = dir({ "package.json": "{}", "bun.lock": "v1" });
+    const base = fsModuleCacheKey(own, project, {});
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
+    expect(fsModuleCacheKey(own, project, {})).toBe(base);
+  });
+
+  it("covers dist/ when node_modules links to a checkout", async () => {
+    const checkout = dir({ "package.json": '{"version":"1.0.0"}', "dist/plugin.mjs": "a" });
+    const project = dir({ "package.json": "{}", "bun.lock": "v1" });
+    const linked = path.join(project, "node_modules/vitest-native");
+    fs.mkdirSync(path.dirname(linked), { recursive: true });
+    fs.symlinkSync(checkout, linked, "junction");
+    const base = await keyInNewProcess(linked, project, {});
+    fs.writeFileSync(path.join(checkout, "dist/plugin.mjs"), "b");
+    expect(await keyInNewProcess(linked, project, {})).not.toBe(base);
+  });
+
+  it("keeps an installed package's key as it was, without reading dist/", () => {
+    const project = dir({ "package.json": "{}", "bun.lock": "v1" });
+    const own = path.join(project, "node_modules/vitest-native");
+    fs.mkdirSync(path.join(own, "dist"), { recursive: true });
+    fs.writeFileSync(path.join(own, "package.json"), '{"version":"1.0.0"}');
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "a");
+    const state = { platform: "ios" };
+    // The key as it was before #1006, byte for byte: no cache miss on upgrade.
+    const before = createHash("sha1")
+      .update(
+        `vitest-native@1.0.0\0${dependencyFingerprint(project)}\0` +
+          `${babelConfigFingerprint(project)}\0${JSON.stringify(state)}`,
+      )
+      .digest("hex");
+    const dist = path.join(own, "dist");
+    const touched: string[] = [];
+    for (const name of ["readFileSync", "readdirSync", "statSync", "openSync"] as const) {
+      const real = fs[name] as (...args: unknown[]) => unknown;
+      const spy = vi.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
+        if (String(args[0]).startsWith(dist)) touched.push(`${name} ${String(args[0])}`);
+        return real.apply(fs, args);
+      }) as never);
+      onTestFinished(() => spy.mockRestore());
+    }
+    expect(fsModuleCacheKey(own, project, state)).toBe(before);
+    expect(touched).toEqual([]);
+    fs.writeFileSync(path.join(own, "dist/plugin.mjs"), "b");
+    expect(fsModuleCacheKey(own, project, state)).toBe(before);
   });
 });
 
