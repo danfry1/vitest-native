@@ -119,6 +119,16 @@ describe("createMockPackageLedger", () => {
     expect(l.reports).toEqual([]);
   });
 
+  it("classes a hand-off Node loaded as CommonJS with a requiring module as CommonJS", () => {
+    // util.cjs was required by other.cjs first, then handed off: CommonJS, whatever the order.
+    const Y = `${NM}/dual-y`;
+    const { l } = ledger();
+    l.recordNode(`${Y}/lib/util.cjs`, `${Y}/lib/other.cjs`, "cjs");
+    l.recordNode(`${Y}/lib/index.cjs`, null, "cjs");
+    l.check([`${Y}/src/index.ts`], new Set([fileKey(`${Y}/lib/util.cjs`)]));
+    expect(l.reports).toHaveLength(1);
+  });
+
   it("still reports an import beside a package's CommonJS hand-off", () => {
     // `transform.js` was handed to Node and loaded as CommonJS: it cannot import the build.
     const { l } = ledger();
@@ -238,6 +248,38 @@ describe("the mock setup's module list", () => {
   );
 });
 
+describe("the package's entry beside an ES module hand-off", () => {
+  let dir = "";
+  afterEach(() => {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    dir = "";
+  });
+  function pkg(name: string, manifest: object) {
+    const root = path.join(dir, "node_modules", name);
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name, ...manifest }));
+    return root.replace(/\\/g, "/");
+  }
+
+  it("reports the entry reached with no requiring module, not the package's own files", () => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-pkg-ledger-entry-")));
+    const X = pkg("dual-x", { main: "lib/index.cjs" });
+    const M = pkg("rn-mixed", { main: "lib/index.cjs" });
+    const E = pkg("dual-e", {
+      exports: { ".": { import: "./esm/i.mjs", require: "./cjs/i.cjs" } },
+    });
+    const { l } = ledger();
+    l.recordNode(`${X}/lib/index.cjs`, null, "cjs");
+    l.recordNode(`${M}/lib/inner.cjs`, null, "cjs");
+    l.recordNode(`${E}/cjs/i.cjs`, null, "cjs");
+    const handedOff = new Set(
+      [`${X}/lib/helper.mjs`, `${M}/lib/bridge.mjs`, `${E}/src/h.mjs`].map(fileKey),
+    );
+    l.check([`${X}/src/index.ts`, `${M}/src/index.ts`, `${E}/src/index.ts`], handedOff);
+    expect(l.reports.map((r) => r.name).sort()).toEqual(["dual-e", "dual-x"]);
+  });
+});
+
 describe("installMockPackageLedger in Node", () => {
   let dir = "";
   afterEach(() => {
@@ -251,7 +293,8 @@ describe("installMockPackageLedger in Node", () => {
     const child = spawnSync(process.execPath, [...args, "--input-type=module", "-e", script], {
       cwd: dir,
       encoding: "utf8",
-      env: { ...process.env, LEDGER: ledgerUrl },
+      // The assertions read its output, which forced colour would wrap in escapes.
+      env: { ...process.env, LEDGER: ledgerUrl, FORCE_COLOR: undefined, NO_COLOR: "1" },
     });
     expect(child.status, child.stderr).toBe(0);
     return child.stdout.trim();
@@ -318,7 +361,13 @@ describe("installMockPackageLedger in Node", () => {
       for (let p = 0; p < 4; p++) for (let i = 0; i < 50; i++) vite.push(process.cwd() + "/node_modules/p" + p + "/src/m" + i + ".ts");
       console.warn = () => {};
       ledger?.check(vite);
-      console.log(JSON.stringify({ evaluation, check, reports: ledger?.reports.length ?? 0 }));
+      // Parentless loads in a package with an ES module hand-off: one read, its manifest.
+      ledger?.recordNode(process.cwd() + "/node_modules/mixed/lib/a.cjs", null, "cjs");
+      ledger?.recordNode(process.cwd() + "/node_modules/mixed/lib/b.cjs", null, "cjs");
+      const atSkip = { ...counts };
+      ledger?.check([process.cwd() + "/node_modules/mixed/src/index.ts"], new Set([process.cwd() + "/node_modules/mixed/lib/h.mjs"].map(L.fileKey)));
+      const skip = Object.fromEntries(Object.keys(counts).map((k) => [k, counts[k] - atSkip[k]]).filter(([, n]) => n > 0));
+      console.log(JSON.stringify({ evaluation, check, skip, reports: ledger?.reports.length ?? 0 }));
     `;
     const run = (install: boolean) => JSON.parse(node(workload(install), ["--require", counter]));
     const without = run(false);
@@ -328,5 +377,6 @@ describe("installMockPackageLedger in Node", () => {
     expect(withLedger.check).toBe(0);
     // Each package is reported once, not once per file.
     expect(withLedger.reports).toBe(4);
+    expect(withLedger.skip).toEqual({ read: 1 });
   });
 });

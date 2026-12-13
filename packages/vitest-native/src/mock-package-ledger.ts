@@ -26,6 +26,7 @@
 // imports only what the setup already does (context.mjs); the error types are required
 // when there is something to report, and the dispatcher is the one the worker's preload
 // installed (native/export-condition-recovery-preload.mjs), reached by its global.
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,6 +83,34 @@ export function fileKey(file: string): string {
   return FOLD_CASE ? forward.toLowerCase() : forward;
 }
 
+// The files a package's manifest names as its entry, for require or import: every path
+// its root `exports` lists under any condition, and `main` as Node would complete it
+// (fileKey spelling). One read, of the manifest, only for a package the ESM-hand-off skip
+// would otherwise cover.
+function entryFiles(root: string): Set<string> {
+  const files = new Set<string>();
+  let manifest: { main?: unknown; exports?: unknown };
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  } catch {
+    return files;
+  }
+  const add = (rel: string) => files.add(fileKey(path.join(root, rel)));
+  const walk = (value: unknown) => {
+    if (typeof value === "string") add(value);
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (value !== null && typeof value === "object") Object.values(value).forEach(walk);
+  };
+  const { exports } = manifest;
+  if (exports !== null && typeof exports === "object" && !Array.isArray(exports)) {
+    const keys = Object.keys(exports);
+    walk(keys.some((k) => k.startsWith(".")) ? (exports as Record<string, unknown>)["."] : exports);
+  } else walk(exports);
+  const main = typeof manifest.main === "string" ? manifest.main : "index.js";
+  for (const rel of [main, `${main}.js`, `${main}.json`, `${main}/index.js`, "index.js"]) add(rel);
+  return files;
+}
+
 // The installed package a file belongs to, from its path alone: the last
 // `node_modules/<name>` (or `node_modules/@scope/<name>`) segment. Null for a file
 // outside `node_modules`, or in a dot directory there (`.vite`, `.cache`).
@@ -128,8 +157,9 @@ export function createMockPackageLedger({
   const reported = new Set<string>();
   const reports: PackageReport[] = [];
   // Loads with no requiring module, sorted out at check: Vite's hand-offs, or Node's ESM
-  // loader's. `loadedAsCommonJs` keeps every one this worker has seen (fileKey spelling):
-  // a hand-off among them is CommonJS, and any other is an ES module Node imported.
+  // loader's. `loadedAsCommonJs` keeps every file this worker's Node loaded as CommonJS,
+  // whatever loaded it (fileKey spelling): a hand-off among them is CommonJS, and any
+  // other is an ES module Node imported.
   let parentless: string[] = [];
   const loadedAsCommonJs = new Set<string>();
   const enter = (file: string, parent: string | null) => {
@@ -145,25 +175,30 @@ export function createMockPackageLedger({
     reports,
     recordNode(file: string, parent: string | null, via?: string) {
       if (via === "json") return;
+      if (via !== "require-esm") loadedAsCommonJs.add(fileKey(file));
       if (typeof parent === "string") enter(file, parent);
-      else {
-        parentless.push(file);
-        loadedAsCommonJs.add(fileKey(file));
-      }
+      else parentless.push(file);
     },
     check(viteFiles: Iterable<string>, handedOff: ReadonlySet<string> = new Set()) {
       if (parentless.length > 0) {
         // A package's ES module that Vite handed to Node imports the package's own files
         // through Node's ESM loader, with no requiring module: its own code, not an entry.
+        // The package's entry (its `exports` or `main`) is never that: reached with no
+        // requiring module, it is a second copy, as from a library's import().
         const esmHandedOff = new Set<string>();
         for (const file of handedOff) {
           const pkg = loadedAsCommonJs.has(file) ? null : installedPackageOf(file);
           if (pkg !== null) esmHandedOff.add(pkg.key);
         }
+        const entries = new Map<string, Set<string>>();
         for (const file of parentless) {
           if (handedOff.has(fileKey(file))) continue;
           const pkg = installedPackageOf(file);
-          if (pkg !== null && esmHandedOff.has(pkg.key)) continue;
+          if (pkg !== null && esmHandedOff.has(pkg.key)) {
+            let entry = entries.get(pkg.key);
+            if (entry === undefined) entries.set(pkg.key, (entry = entryFiles(pkg.root)));
+            if (!entry.has(fileKey(file))) continue;
+          }
           enter(file, null);
         }
         parentless = [];

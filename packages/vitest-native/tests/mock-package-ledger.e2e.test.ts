@@ -104,6 +104,50 @@ it("one react-native-svg", () => {
   write("node_modules/rn-mixed/lib/inner.cjs", "exports.value = 1;\n");
   write("node_modules/rn-mixed/lib/index.cjs", 'module.exports = require("./inner.cjs");\n');
   write("mixed.test.ts", scenario('import { value } from "rn-mixed";', "value"));
+  // A second build reached by a CommonJS library's import(), in a package that also hands
+  // Node an ES module of its own (dual-x), or whose CommonJS file another one required
+  // first (dual-y): still two copies.
+  const dual = (name: string, source: string, files: Record<string, string>) => {
+    write(
+      `node_modules/${name}/package.json`,
+      JSON.stringify({
+        name,
+        version: "1.0.0",
+        main: "lib/index.cjs",
+        "react-native": "src/index.ts",
+      }),
+    );
+    write(`node_modules/${name}/src/index.ts`, source);
+    write(`node_modules/${name}/lib/index.cjs`, "exports.value = 1;\n");
+    for (const [rel, text] of Object.entries(files)) write(`node_modules/${name}/${rel}`, text);
+    write(
+      `node_modules/${name}-lib/package.json`,
+      JSON.stringify({ name: `${name}-lib`, version: "1.0.0", main: "index.js" }),
+    );
+    write(`node_modules/${name}-lib/index.js`, `exports.load = () => import("${name}");\n`);
+    write(
+      `${name}.test.ts`,
+      `import { value } from "${name}";
+import { load } from "${name}-lib";
+import { it, expect } from "vitest";
+it("loads", async () => {
+  expect(value).toBeDefined();
+  expect((await load()).value).toBeDefined();
+});
+`,
+    );
+  };
+  dual("dual-x", 'export { value } from "../lib/helper.mjs";\n', {
+    "lib/helper.mjs": "export const value = 1;\n",
+  });
+  dual(
+    "dual-y",
+    'import other from "../lib/other.cjs";\nimport util from "../lib/util.cjs";\nexport const value = other.value + util.value;\n',
+    {
+      "lib/other.cjs": 'exports.value = require("./util.cjs").value;\n',
+      "lib/util.cjs": "exports.value = 1;\n",
+    },
+  );
   // The base case in a file that resets modules after each test, which empties Vite's graph.
   write(
     "reset.test.ts",
@@ -224,7 +268,12 @@ it.skipIf(!distExists)(
   "reports a split Node's ESM loader makes, and not package metadata or an asset stub",
   () => {
     // Each file runs in a worker of its own, so each passes or fails on its own report.
-    const { output } = run("error", false, "two", "{json,asset,mixed,esm,dynamic,reset}.test.ts");
+    const { output } = run(
+      "error",
+      false,
+      "two",
+      "{json,asset,mixed,esm,dynamic,reset,dual-x,dual-y}.test.ts",
+    );
     const failed = (file: string) => new RegExp(`FAIL\\s+${file}`).test(output);
     // Metadata holds no module state; an asset stub is not the package's code.
     expect(failed("json.test.ts"), output).toBe(false);
@@ -236,6 +285,9 @@ it.skipIf(!distExists)(
     expect(failed("dynamic.test.ts"), output).toBe(true);
     // Still seen when the file's tests reset modules, which empties Vite's graph.
     expect(failed("reset.test.ts"), output).toBe(true);
+    // A package's second build, beside its own ES module hand-off or after a require.
+    expect(failed("dual-x.test.ts"), output).toBe(true);
+    expect(failed("dual-y.test.ts"), output).toBe(true);
     // Vitest prints identical errors from several files once.
     expect(output.match(THROWN)?.length ?? 0, output).toBeGreaterThanOrEqual(1);
   },
