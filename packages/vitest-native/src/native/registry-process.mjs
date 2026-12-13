@@ -132,6 +132,21 @@ function builtLocations(result, location, { platform = "ios" }) {
   };
 }
 
+/**
+ * Tell this run's workers where a background build is (activeRegistry, context.mjs): the
+ * file is written whole (a rename), and only once the build is validated.
+ */
+function handOver(handoff, registry, libraryRegistry) {
+  handoffs.add(handoff);
+  try {
+    const temp = `${handoff}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({ registry, libraryRegistry }));
+    fs.renameSync(temp, handoff);
+  } catch (error) {
+    _warnRegistryUnavailable(error?.message ?? error);
+  }
+}
+
 function compilerInput(options) {
   return seams.compilerDelayMs > 0 ? { ...options, testDelayMs: seams.compilerDelayMs } : options;
 }
@@ -148,6 +163,9 @@ const BACKGROUND_PRIORITY = 19;
  */
 const inFlight = new Map();
 let exitHookInstalled = false;
+// This process's hand-off files (startRegistryBuild), removed when it exits.
+const handoffs = new Set();
+let handoffCount = 0;
 
 /**
  * Registries whose compile already failed in this process, by registry file. A failure
@@ -237,6 +255,8 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
     if (warm.registry) return { wait: true };
     if (failed.has(registryFile)) return {};
 
+    // Where a build stored under another key than this one is handed to the workers.
+    const handoff = `${registryFile}.run-${process.pid}-${++handoffCount}.json`;
     const controller = new AbortController();
     const started = performance.now();
     const done = (async () => {
@@ -260,6 +280,9 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
           }
         }
         if (built.registry) {
+          if (at.location.registryFile !== registryFile) {
+            handOver(handoff, built.registry, built.complete ? built.libraryRegistry : null);
+          }
           if (options.diagnostics) {
             console.log(
               `[vitest-native] (native) precompiled RN registry in the background ` +
@@ -291,7 +314,7 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
       }
     })();
     const build = {
-      pending: { file: registryFile, since },
+      pending: { file: registryFile, since, handoff },
       done,
       cancel: () => controller.abort(),
     };
@@ -303,6 +326,7 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
       // uncaught error) takes the compiler with it: nothing outlives the run.
       process.once("exit", () => {
         for (const running of inFlight.values()) running.cancel();
+        for (const file of handoffs) fs.rmSync(file, { force: true });
       });
     }
     if (options.diagnostics) {

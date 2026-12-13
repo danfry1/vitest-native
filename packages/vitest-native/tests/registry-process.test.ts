@@ -1138,6 +1138,24 @@ describe("a parent that resolves React Native differently from the child (#542)"
     }
   }, 60_000);
 
+  it("reads the child's location for the platform it builds (android)", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    const warn = warnings();
+    try {
+      const built = await patched(() =>
+        buildRegistryFor({ ...p.options, platform: "android" }, child),
+      );
+      expect(built?.registry, "a usable registry").toBeTruthy();
+      expect(path.basename(built!.registry)).toMatch(/^rn-android-[0-9a-f]+\.cjs$/);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
   it("builds again when React Native resolves to another file under the patch", async () => {
     const p = project();
     vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
