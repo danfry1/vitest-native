@@ -30,6 +30,7 @@ import { AUTO_DETECT_PRESETS, presetForInstalled } from "./preset-map.js";
 import { animatedMatchers } from "./matchers/animated.js";
 import { installRntlAutoCleanup, installRntlLoadTracking } from "./rntl-support.mjs";
 import { projectContext, type ProjectContextFields } from "./context.mjs";
+import { installMockPackageLedger, viteEvaluatedFiles } from "./mock-package-ledger.mjs";
 
 // --- Read options from the project context ---
 
@@ -123,6 +124,10 @@ if (Object.keys(customMocks).length > 0) {
 g.__vitest_native_mock = rnMock;
 
 installCjsBridge(rnMock);
+
+// One installed package run by both Vite and Node's require has two instances (#1011):
+// recorded from here on, checked once the file's tests have run.
+const packageLedger = installMockPackageLedger();
 
 // --- 3. Register vi.mock('react-native') ---
 
@@ -343,4 +348,5 @@ if (diagnostics) {
 
 afterAll(() => {
   uninstallCjsBridge();
+  packageLedger.check(viteEvaluatedFiles());
 });

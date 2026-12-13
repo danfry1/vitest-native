@@ -276,12 +276,12 @@ reactNative({ hangTimeout: 180_000 })
 
 ## `ownership`
 
-**Type:** `'warn' | 'error' | { mode?: 'warn' | 'error'; allow?: { path: string; reason: string }[] }` · **Default:** `'warn'` · **Engine:** native
+**Type:** `'warn' | 'error' | { mode?: 'warn' | 'error'; allow?: { path: string; reason: string }[] }` · **Default:** `'warn'` · **Engine:** both
 
-What happens when one file runs twice in a worker: once loaded by Vite, through your test's imports, and once by Node, through a `require()` or a package Node loads. The two copies don't share state, so a store or cache written through one is not seen by the other. Nothing else reports it.
+What happens when code runs twice in a worker: once loaded by Vite, through your test's imports, and once by Node, through a `require()` or a package Node loads. The two copies don't share state, so a store or cache written through one is not seen by the other. Nothing else reports it. Under the native engine the check is per file. Under the mock engine it is per installed package: Vite runs a package's source, and a library's `require()` loads its compiled build through Node.
 
-- `'warn'`: print a warning once per worker for each such file. It names the file, how each side reached it, and the fix.
-- `'error'`: fail the test file with [`SOURCE_EVALUATED_TWICE`](/guide/errors#SOURCE_EVALUATED_TWICE).
+- `'warn'`: print a warning once per worker for each such file or package. It names the files, how each side reached them, and the fix.
+- `'error'`: fail the test file with [`SOURCE_EVALUATED_TWICE`](/guide/errors#SOURCE_EVALUATED_TWICE) (native) or [`PACKAGE_LOADED_TWICE`](/guide/errors#PACKAGE_LOADED_TWICE) (mock).
 - The object form also takes `allow`: files or directories, resolved against the Vitest root, that may run twice, each with the reason. It is the only exemption; the check cannot be turned off.
 
 ## `metroConfig`

@@ -558,15 +558,18 @@ export interface VitestNativeOptions {
   hangTimeout?: number | false;
 
   /**
-   * `engine: 'native'` only. What happens when one file is evaluated by both Node and
-   * Vite in a worker. Such a file exists twice, and module state written through one
-   * copy is not seen by the other; nothing else reports it.
+   * What happens when code is evaluated by both Node and Vite in a worker. It then
+   * exists twice, and module state written through one copy is not seen by the other;
+   * nothing else reports it. The native engine checks each file. The mock engine checks
+   * each installed package: Vite runs its source while a library's `require()` loads its
+   * compiled build through Node (`PACKAGE_LOADED_TWICE`).
    *
-   * - `'warn'`: report each such file once per worker, naming both sides, the route
-   *   and the fix.
-   * - `'error'`: throw `SOURCE_EVALUATED_TWICE` at the second evaluation and fail the
-   *   test file. A second Node copy never runs; a second Vite copy has run its top level
-   *   when it is seen, and its import throws.
+   * - `'warn'`: report each such file or package once per worker, naming both sides,
+   *   the route and the fix.
+   * - `'error'`: native: throw `SOURCE_EVALUATED_TWICE` at the second evaluation and fail
+   *   the test file. A second Node copy never runs; a second Vite copy has run its top
+   *   level when it is seen, and its import throws. Mock: fail the test file with
+   *   `PACKAGE_LOADED_TWICE` once its tests have run.
    *
    * The object form adds `allow`, the only exemption: a file or directory (resolved
    * against the Vitest root) and the reason it is deliberate. Detection cannot be turned
