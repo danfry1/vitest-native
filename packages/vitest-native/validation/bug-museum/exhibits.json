@@ -174,8 +174,8 @@
       "class": "ownership",
       "title": "A workspace library regex-aliased to source cannot be loaded",
       "source": "migration testing (2026-10)",
-      "fixedBy": "open (#344 fixed it on its branch and closed unmerged)",
-      "fixRef": "origin/fix/source-aliased-workspace-ownership",
+      "fixedBy": "#1015",
+      "fixRef": "077ce294",
       "links": {
         "@m/feature": "packages/feature",
         "@m/validator": "packages/validator"
@@ -195,7 +195,7 @@
         "main": "FAIL (bug)",
         "control": "PASS",
         "fix": "PASS",
-        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "measuredOn": "6268ecafa168b5cff91ab259df62454abd1b311b",
         "mainSignature": "split.test.ts: Cannot find module '@m/validator/store'",
         "proof": "fix proven"
       }
@@ -205,8 +205,8 @@
       "class": "ownership",
       "title": "One regex alias covering every workspace package cannot be loaded",
       "source": "#344 review (#344 still fails it)",
-      "fixedBy": "open (outside #344's scope by design; #344 closed unmerged)",
-      "fixRef": "origin/fix/source-aliased-workspace-ownership",
+      "fixedBy": "#1015",
+      "fixRef": "077ce294",
       "links": {
         "@m/feature": "packages/feature",
         "@m/validator": "packages/validator"
@@ -225,10 +225,10 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "fix": "FAIL (bug)",
-        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "fix": "PASS",
+        "measuredOn": "6268ecafa168b5cff91ab259df62454abd1b311b",
         "mainSignature": "split.test.ts: Cannot find module '@m/validator/store'",
-        "proof": "open (control passes)"
+        "proof": "fix proven"
       }
     },
     {
@@ -2561,6 +2561,26 @@
         "preFix": "FAIL (bug)",
         "measuredOn": "3620bf063294b1a8195a6e94a783521451015bda",
         "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-workspace-nodenext-js",
+      "class": "ownership",
+      "title": "A Node-owned workspace library's NodeNext `./x.js` import of its own TypeScript ignores the project's alias",
+      "source": "#978: a TypeScript workspace library written for NodeNext, and the Jest project's `.js` moduleNameMapper as a resolve.alias",
+      "fixedBy": "#1015",
+      "fixRef": "077ce294",
+      "links": {
+        "@m/feature": "packages/feature",
+        "@m/lib": "packages/lib"
+      },
+      "bugSignature": "^shared-store\\.test\\.ts: .*Cannot find module .\\./store\\.js",
+      "status": {
+        "main": "FAIL (bug)",
+        "fix": "PASS",
+        "measuredOn": "6268ecafa168b5cff91ab259df62454abd1b311b",
+        "mainSignature": "shared-store.test.ts: Cannot find module './store.js'",
+        "proof": "fix proven"
       }
     }
   ]

@@ -1,0 +1,13 @@
+{
+  "name": "museum-own-workspace-nodenext-js",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "dependencies": {
+    "@m/feature": "*",
+    "@m/lib": "*",
+    "react-native": "*"
+  }
+}

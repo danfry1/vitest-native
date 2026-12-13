@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { expandAlias } from "../src/jest-compat/aliases.mjs";
+import { expandResolutionAlias } from "../src/native/shared-resolver.mjs";
 import { stripJsonc, tsconfigPathAliases } from "../src/native/tsconfig-paths.mjs";
 import { contextOf } from "./project-context-helpers.js";
 
@@ -58,7 +58,14 @@ describe("tsconfigPathAliases", () => {
       ["crypto", path.join(root, "src/platform/crypto.ts")],
     ]);
     expect(skipped).toEqual([]);
-    expect(expandAlias("#/lib/appState", entries)).toBe(`${path.join(root, "src")}/lib/appState`);
+    // As the plugin hands them on: a wildcard as a prefix, the rest exact.
+    const asResolution = entries.map(([find, target]) => [
+      find.endsWith("/") ? { prefix: find } : { exact: find },
+      target,
+    ]) as Parameters<typeof expandResolutionAlias>[1];
+    expect(expandResolutionAlias("#/lib/appState", asResolution)).toBe(
+      `${path.join(root, "src")}/lib/appState`,
+    );
   });
 
   it("resolves targets against baseUrl when set", () => {
@@ -157,8 +164,9 @@ describe("the plugin hands tsconfig paths to Node-side resolution", () => {
       "package.json": "{}",
       "tsconfig.json": `{ "compilerOptions": { "paths": { "#/*": ["./src/*"] } } }`,
     });
+    // A wildcard as a prefix, after the Vite aliases (none here).
     expect(await configFor(root, { tsconfigPaths: true })).toEqual([
-      ["#/", `${path.join(root, "src")}/`],
+      [{ prefix: "#/" }, `${path.join(root, "src")}/`],
     ]);
   });
 

@@ -169,7 +169,17 @@ A module that Node loads called an export that a `jest.mock` it was given does n
 
 ### `REQUIRE_ACTUAL_ALIAS_UNSUPPORTED` {#REQUIRE_ACTUAL_ALIAS_UNSUPPORTED}
 
-`jest.requireActual()` could not resolve a path that depends on a `resolve.alias` entry it cannot apply: only string-to-string aliases work there. Use a string `find` for that alias, or a relative path.
+`jest.requireActual()` could not resolve a path that depends on a `resolve.alias` entry it cannot apply: a custom resolver, or a replacement that is not a string. String and RegExp aliases apply there as they do to imports. Rewrite that alias as one, or use a relative path.
+
+### `JS_SPECIFIER_FOR_TS_SOURCE` {#JS_SPECIFIER_FOR_TS_SOURCE}
+
+A file that Node loads, such as a workspace library's source, imports `./x.js` where only `./x.ts` exists. This is TypeScript's spelling under `"moduleResolution": "NodeNext"`. Node resolves only files that exist, and Jest and Metro don't resolve it either. Jest projects map the extension away with `moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' }`. Add the same rule as a `resolve.alias`, which applies to the files Node loads as it does to imports:
+
+```ts
+resolve: { alias: [{ find: /^(\.{1,2}\/.*)\.js$/, replacement: "$1" }] }
+```
+
+Or import the file without its extension.
 
 ### `MOCK_NOT_SEEN_BY_NODE` {#MOCK_NOT_SEEN_BY_NODE}
 

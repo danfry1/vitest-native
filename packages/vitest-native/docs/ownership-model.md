@@ -29,8 +29,10 @@ and ADR-0005; `'resolution'`, with the ownership predicate, comes later.
   loads it too, instead of `main`.
 - **An alias a worker cannot apply is refused** at startup, by name (a custom resolver,
   a function replacement), instead of applying in Vite only.
-- **RegExp aliases and tsconfig `paths` apply on Node's side too**, including in
-  `jest.requireActual`: the resolver's record is the only alias record the workers get.
+- **The aliases apply to installed libraries' requests too**, as Jest's `moduleNameMapper`
+  does. With the flag off, Node applies them (string, RegExp and tsconfig `paths`, in Vite's
+  order) only to what project and workspace files require. Under the flag, the resolver's
+  record is the only alias record the workers get.
 - **React Native's own requires of installed packages** (`react`, `invariant`, ...) are
   resolved by the same resolver when the precompiled registry is built, from the React
   Native file that asks, and baked in: a worker resolves none of them at run time. The
