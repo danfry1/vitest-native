@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { createRequire } from "node:module";
+import Module, { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -23,6 +23,7 @@ import { runPluginConfig } from "./plugin-config.js";
 import { contextOf } from "./project-context-helpers.js";
 // @ts-expect-error — internal runtime .mjs, intentionally not public API
 import { lowerPriority, runBoundedProcess } from "../src/native/bounded-process.mjs";
+import { installCjsBridge, uninstallCjsBridge } from "../src/cjs-bridge.js";
 // @ts-expect-error — internal runtime .mjs, intentionally not public API
 import { registryKey } from "../src/native/registry.mjs";
 
@@ -995,6 +996,265 @@ describe("the plugin on a cold cache", () => {
       vi.unstubAllEnvs();
       _setRegistryBuildOptions({ wait: true });
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+/**
+ * #542: the registry's key has one owner, the process that builds it. A parent that
+ * resolves React Native differently from a fresh Node (a resolver patch, here the mock
+ * engine's bridge in a worker that drives the plugin) used to look for the build under
+ * its own key while the child wrote it under the child's: every run compiled and fell
+ * back to per-file loading. The parent now reads the build where the child says it put
+ * it, and the content stays under the key of the inputs it was built from.
+ */
+describe("a parent that resolves React Native differently from the child (#542)", () => {
+  const registryUrl = new URL("../src/native/registry.mjs", import.meta.url).href;
+  // The child's contract, without compiling React Native: compute its own location, build
+  // there unless that entry exists (one line in the compile log per build), say where.
+  const childCompiler = compiler(
+    "own-key-child",
+    `
+    import fs from "node:fs";
+    const { registryLocation, libraryRegistryLocation } = await import(${JSON.stringify(registryUrl)});
+    const options = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+    const publish = ({ key, registryFile }) => {
+      if (fs.existsSync(registryFile + ".json")) return registryFile;
+      fs.mkdirSync(registryFile.slice(0, registryFile.lastIndexOf("/")), { recursive: true });
+      fs.writeFileSync(registryFile, "module.exports = {};\\n");
+      const manifestFile = options.projectRoot + "/package.json";
+      const stat = fs.statSync(manifestFile);
+      fs.writeFileSync(registryFile + ".json", JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }));
+      fs.appendFileSync(process.env.VN_542_COMPILES, registryFile + "\\n");
+      return registryFile;
+    };
+    const location = registryLocation(options);
+    const registryFile = publish(location);
+    const libraryLocation = (options.libraryEntries?.length ?? 0) > 0 ? libraryRegistryLocation(options) : null;
+    const libraryRegistryFile = libraryLocation && publish(libraryLocation);
+    fs.writeSync(3, JSON.stringify({ ok: true, registryFile, location, libraryRegistryFile, libraryLocation }));
+    `,
+  );
+  const child = (_file: string, input: unknown, opts?: object) =>
+    compileRegistryInChild(childCompiler, input, opts);
+
+  function project() {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(fixtureRoot, "own-key-")));
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), text);
+    };
+    write("package.json", JSON.stringify({ name: "own-key" }));
+    write(
+      "node_modules/react-native/package.json",
+      JSON.stringify({ name: "react-native", version: "0.88.0", main: "index.js" }),
+    );
+    write("node_modules/react-native/index.js", "module.exports = {};\n");
+    write("node_modules/react-native/index2.js", "module.exports = {};\n");
+    write(
+      "node_modules/fake-lib/package.json",
+      JSON.stringify({ name: "fake-lib", main: "index.js" }),
+    );
+    write("node_modules/fake-lib/index.js", "module.exports = {};\n");
+    const compiles = path.join(root, "compiles.log");
+    fs.writeFileSync(compiles, "");
+    return {
+      root,
+      options: {
+        projectRoot: root,
+        platform: "ios",
+        reactNativeVersion: "0.88.0",
+        assetExts: [],
+        diagnostics: false,
+      },
+      compiles: () => fs.readFileSync(compiles, "utf8").split("\n").filter(Boolean),
+      env: { VN_542_COMPILES: compiles },
+      moveReactNative: () =>
+        write(
+          "node_modules/react-native/package.json",
+          JSON.stringify({ name: "react-native", version: "0.88.0", main: "index2.js" }),
+        ),
+    };
+  }
+
+  // What the mock engine's bridge does to Node's resolver in the process that runs it.
+  async function patched<T>(body: () => Promise<T>): Promise<T> {
+    const M = Module as unknown as { _resolveFilename: (...args: unknown[]) => string };
+    const original = M._resolveFilename;
+    M._resolveFilename = function (request: unknown, ...rest: unknown[]) {
+      if (request === "react-native" || String(request).startsWith("react-native/")) {
+        return "\0vitest-native:react-native";
+      }
+      return original.call(this, request, ...rest);
+    };
+    try {
+      return await body();
+    } finally {
+      M._resolveFilename = original;
+    }
+  }
+
+  // This file runs under the mock engine, whose bridge is that patch: a parent that
+  // resolves as a fresh Node does runs with the bridge taken out.
+  async function unpatched<T>(body: () => Promise<T>): Promise<T> {
+    uninstallCjsBridge();
+    try {
+      return await body();
+    } finally {
+      installCjsBridge(
+        (globalThis as { __vitest_native_mock?: Record<string, unknown> }).__vitest_native_mock ??
+          {},
+      );
+    }
+  }
+
+  const warnings = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  it("gives a patched parent the registry the child built, and does not compile it again", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    const warn = warnings();
+    let spawns = 0;
+    const counted = (file: string, input: unknown, opts?: object) => {
+      spawns++;
+      return child(file, input, opts);
+    };
+    try {
+      const first = await patched(() => buildRegistryFor(p.options, counted));
+      expect(first?.registry, "a usable registry").toBeTruthy();
+      expect(fs.existsSync(first!.registry)).toBe(true);
+      expect(p.compiles()).toEqual([first!.registry]);
+      // Each later lookup misses here again, so one child runs. It recomputes the key from
+      // the files it would build from, which only it can see, and finds its entry built.
+      const again = await patched(() => buildRegistryFor(p.options, counted));
+      expect(again?.registry).toBe(first!.registry);
+      expect(spawns).toBe(2);
+      expect(p.compiles()).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
+  it("builds again when React Native resolves to another file under the patch", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    try {
+      const before = await patched(() => buildRegistryFor(p.options, child));
+      p.moveReactNative();
+      const after = await patched(() => buildRegistryFor(p.options, child));
+      // The patched parent's key inputs did not move; the child's did, so it built anew
+      // rather than the parent being served what was built from the old file.
+      expect(after?.registry).toBeTruthy();
+      expect(after!.registry).not.toBe(before!.registry);
+      expect(p.compiles()).toEqual([before!.registry, after!.registry]);
+    } finally {
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
+  it("does the same with the real compiler: reuses its own entry, and rebuilds when React Native moves", async () => {
+    const p = project();
+    const warn = warnings();
+    try {
+      const first = await patched(() => buildRegistryFor(p.options));
+      expect(first?.registry, "a usable registry").toBeTruthy();
+      const builtAt = fs.statSync(`${first!.registry}.json`).mtimeMs;
+      const second = await patched(() => buildRegistryFor(p.options));
+      expect(second?.registry).toBe(first!.registry);
+      expect(fs.statSync(`${first!.registry}.json`).mtimeMs, "compiled again").toBe(builtAt);
+      p.moveReactNative();
+      const third = await patched(() => buildRegistryFor(p.options));
+      expect(third?.registry).toBeTruthy();
+      expect(third!.registry).not.toBe(first!.registry);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      _resetFailedRegistries();
+    }
+  }, 120_000);
+
+  it("reads a returned location only inside its registry directory, under the expected name", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    const warn = warnings();
+    try {
+      const built = await patched(() => buildRegistryFor(p.options, child));
+      const outside = path.join(p.root, "elsewhere.cjs");
+      fs.copyFileSync(built!.registry, outside);
+      fs.copyFileSync(`${built!.registry}.json`, `${outside}.json`);
+      const key = path.basename(built!.registry).replace(/^rn-ios-|\.cjs$/g, "");
+      _resetFailedRegistries();
+      const misled = await patched(() =>
+        buildRegistryFor(p.options, async () => ({
+          ok: true,
+          registryFile: outside,
+          location: { key, registryFile: outside, metaFile: `${outside}.json` },
+        })),
+      );
+      expect(misled).toBeNull();
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
+  it("leaves an unpatched parent's warm run spawn-free", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    try {
+      const built = await unpatched(() => buildRegistryFor(p.options, child));
+      let spawned = 0;
+      const warm = await unpatched(() =>
+        buildRegistryFor(p.options, async () => {
+          spawned++;
+          throw new Error("a warm unpatched run launched the compiler");
+        }),
+      );
+      expect(warm?.registry).toBe(built!.registry);
+      expect(spawned).toBe(0);
+      expect(p.compiles()).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
+  it("gives a patched parent the library registry the child built", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    const options = { ...p.options, libraryEntries: ["fake-lib"] };
+    try {
+      const first = await patched(() => buildRegistryFor(options, child));
+      expect(first?.libraryRegistry, "a usable library registry").toBeTruthy();
+      expect(p.compiles()).toEqual([first!.registry, first!.libraryRegistry]);
+      const second = await patched(() => buildRegistryFor(options, child));
+      expect(second).toEqual(first);
+      expect(p.compiles()).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
+    }
+  }, 60_000);
+
+  it("hands a patched parent's background build the child's registry", async () => {
+    const p = project();
+    vi.stubEnv("VN_542_COMPILES", p.env.VN_542_COMPILES);
+    try {
+      const started = await patched(async () => startRegistryBuild(p.options, child));
+      expect(started.pending).toBeTruthy();
+      await settleRegistryBuilds(30_000);
+      expect(p.compiles()).toHaveLength(1);
+      const again = await patched(() => buildRegistryFor(p.options, child));
+      expect(again?.registry).toBe(p.compiles()[0]);
+      expect(p.compiles()).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+      _resetFailedRegistries();
     }
   }, 60_000);
 });

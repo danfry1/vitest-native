@@ -1,5 +1,6 @@
 // Parent-side controller for bounded cold registry compilation.
 import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   _warnRegistryUnavailable,
@@ -104,6 +105,33 @@ export function _setRegistryBuildOptions(options = {}) {
 export function registryWaitForced() {
   return seams.wait === true;
 }
+/**
+ * Where the compiler says it built React Native's registry and the library registry,
+ * when it computed them from its own inputs: those may differ from this process's when
+ * this process resolves React Native differently (a resolver patch, #542), and the build
+ * is stored under the key of the inputs it was built from. Taken only for files of this
+ * process's registry directory with the expected names; otherwise this process's own
+ * locations. Either way the cache contract every reader uses validates the entry.
+ */
+function builtLocations(result, location, { platform = "ios" }) {
+  const dir = path.dirname(location.registryFile);
+  const take = (returned, prefix) =>
+    returned &&
+    typeof returned.key === "string" &&
+    /^[0-9a-f]+$/.test(returned.key) &&
+    returned.registryFile === path.join(dir, `${prefix}-${returned.key}.cjs`)
+      ? {
+          key: returned.key,
+          registryFile: returned.registryFile,
+          metaFile: `${returned.registryFile}.json`,
+        }
+      : undefined;
+  return {
+    location: take(result?.location, `rn-${platform}`) ?? location,
+    libraryLocation: take(result?.libraryLocation, `lib-${platform}`),
+  };
+}
+
 function compilerInput(options) {
   return seams.compilerDelayMs > 0 ? { ...options, testDelayMs: seams.compilerDelayMs } : options;
 }
@@ -222,11 +250,12 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
         });
         // A concurrent run's compiler may have published it instead, visible a moment
         // later where rename cannot replace a file (Windows), as in buildRegistryFor.
-        let built = cachedRegistries(options, location);
+        const at = builtLocations(result, location, options);
+        let built = cachedRegistries(options, at.location, at.libraryLocation);
         if (!built.complete && !result.ok && !result.cancelled) {
           for (const delayMs of [10, 20, 40, 80]) {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
-            built = cachedRegistries(options, location);
+            built = cachedRegistries(options, at.location, at.libraryLocation);
             if (built.complete) break;
           }
         }
@@ -349,7 +378,7 @@ export function isCI(env = process.env) {
  * reader uses (key + manifest), without building anything. `complete` is false when
  * React Native's registry or a requested library registry is missing.
  */
-function cachedRegistries(options, location) {
+function cachedRegistries(options, location, libraryLocation) {
   const registry = buildRegistry({
     ...options,
     location,
@@ -363,6 +392,7 @@ function cachedRegistries(options, location) {
   try {
     const libraryRegistry = buildLibraryRegistry({
       ...options,
+      location: libraryLocation,
       cacheOnly: true,
       failOnError: true,
       diagnostics: false,
@@ -466,11 +496,13 @@ async function compileForWait(options, location, compiler) {
     // compiler in a concurrent cold-cache race into success once the winner's
     // atomic metadata write becomes visible (notably on Windows, where rename
     // cannot replace an existing target).
-    let built = cachedRegistries(options, location);
+    // Where the compiler built it, keyed by the inputs it built from (builtLocations).
+    const at = builtLocations(result, location, options);
+    let built = cachedRegistries(options, at.location, at.libraryLocation);
     if (!built.complete && !result.ok) {
       for (const delayMs of [10, 20, 40, 80]) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        built = cachedRegistries(options, location);
+        built = cachedRegistries(options, at.location, at.libraryLocation);
         if (built.complete) break;
       }
     }

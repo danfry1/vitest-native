@@ -991,6 +991,72 @@ export function libraryRegistryKey(base, entries, roots) {
     .slice(0, 16);
 }
 
+/**
+ * The library registry's key and the files its entries resolve to.
+ *
+ * Its base is React Native's key without `resolverInputs`, by design: the library walk
+ * resolves with Node's resolution (layerOptions, no shared resolver), so the resolver
+ * inputs are not among what it is built from, and the key holds only what the build reads.
+ */
+function libraryKeyAndRoots({
+  projectRoot,
+  platform,
+  reactNativeVersion,
+  assetExts,
+  sourceExts,
+  additionalEntries,
+  entries,
+}) {
+  const req = createRequire(path.join(projectRoot, "package.json"));
+  const roots = entries.map(
+    (request) =>
+      (isWholePackageRequest(request) &&
+        resolvePackageMainField(request, projectRoot, platform, sourceExts)) ||
+      req.resolve(request),
+  );
+  const key = libraryRegistryKey(
+    registryKey({
+      projectRoot,
+      platform,
+      reactNativeVersion,
+      assetExts,
+      sourceExts,
+      additionalEntries,
+    }),
+    entries,
+    roots,
+  );
+  return { key, roots };
+}
+
+/** Where the library registry for these options is stored, as registryLocation is for React Native's. */
+export function libraryRegistryLocation({
+  projectRoot,
+  platform = "ios",
+  reactNativeVersion = "0.0.0",
+  assetExts = [],
+  sourceExts = ["js", "jsx", "json", "ts", "tsx"],
+  additionalEntries = [],
+  libraryEntries = [],
+}) {
+  const entries = canonicalAdditionalEntries(libraryEntries);
+  const { key } = libraryKeyAndRoots({
+    projectRoot,
+    platform,
+    reactNativeVersion,
+    assetExts,
+    sourceExts,
+    additionalEntries,
+    entries,
+  });
+  const registryFile = path.join(
+    cacheRootFor(projectRoot),
+    "registry",
+    `lib-${platform}-${key}.cjs`,
+  );
+  return { key, registryFile, metaFile: `${registryFile}.json` };
+}
+
 export function buildLibraryRegistry({
   projectRoot,
   platform = "ios",
@@ -1002,31 +1068,18 @@ export function buildLibraryRegistry({
   libraryEntries = [],
   cacheOnly = false,
   failOnError = false,
+  // libraryRegistryLocation's result, when the caller has it: the bounded compiler's
+  // (registry-process.mjs), so the parent reads the entry where the child built it.
+  location,
 }) {
   const entries = canonicalAdditionalEntries(libraryEntries);
   if (entries.length === 0 || process.env.VITEST_NATIVE_NO_REGISTRY === "1") return null;
+  const options = { projectRoot, platform, reactNativeVersion, assetExts, sourceExts };
   let key;
   let roots;
   try {
-    const req = createRequire(path.join(projectRoot, "package.json"));
-    roots = entries.map(
-      (request) =>
-        (isWholePackageRequest(request) &&
-          resolvePackageMainField(request, projectRoot, platform, sourceExts)) ||
-        req.resolve(request),
-    );
-    key = libraryRegistryKey(
-      registryKey({
-        projectRoot,
-        platform,
-        reactNativeVersion,
-        assetExts,
-        sourceExts,
-        additionalEntries,
-      }),
-      entries,
-      roots,
-    );
+    if (location) key = location.key;
+    else ({ key, roots } = libraryKeyAndRoots({ ...options, additionalEntries, entries }));
   } catch (error) {
     if (failOnError) throw error;
     warnRegistryUnavailable(error?.message ?? "library entries unavailable");
@@ -1035,7 +1088,7 @@ export function buildLibraryRegistry({
   const dir = registryDir(projectRoot, failOnError);
   if (dir === null) return null;
 
-  const registryFile = path.join(dir, `lib-${platform}-${key}.cjs`);
+  const registryFile = location?.registryFile ?? path.join(dir, `lib-${platform}-${key}.cjs`);
   const failureFile = `${registryFile}.failed.json`;
   const meta = cachedLayer(registryFile, key);
   if (meta !== null) {
@@ -1056,10 +1109,11 @@ export function buildLibraryRegistry({
     return null;
   }
   if (cacheOnly) return null;
+  roots ??= libraryKeyAndRoots({ ...options, additionalEntries, entries }).roots;
 
   const started = Date.now();
   try {
-    const options = layerOptions({
+    const layer = layerOptions({
       projectRoot,
       platform,
       reactNativeVersion,
@@ -1076,7 +1130,7 @@ export function buildLibraryRegistry({
       // own (`dependencies`, not peers, which it shares with the app). React Native's
       // files belong to React Native's registry.
       inline: (target, from) => {
-        if (options.ownership.isReactNativeFile(target)) return false;
+        if (layer.ownership.isReactNativeFile(target)) return false;
         const pkg = owningPackageOfFile(target);
         return (
           pkg !== null &&
@@ -1085,7 +1139,7 @@ export function buildLibraryRegistry({
             privateDependencies(from).has(pkg))
         );
       },
-      options,
+      options: layer,
       library: true,
       // The libraries' own Jest resolvers chose the files this graph holds.
       pinned: libraryResolverFiles(projectRoot),
