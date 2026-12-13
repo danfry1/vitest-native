@@ -1,4 +1,4 @@
-// The mock engine's package ledger (src/mock-package-ledger.mjs, #1011): one installed
+// The mock engine's package ledger (src/mock-package-ledger.ts, #1011): one installed
 // package run by Vite and entered by Node's require from outside it is reported once.
 import fs from "node:fs";
 import os from "node:os";
@@ -10,7 +10,7 @@ import {
   createMockPackageLedger,
   installedPackageOf,
   viteEvaluatedFiles,
-} from "../src/mock-package-ledger.mjs";
+} from "../src/mock-package-ledger.js";
 
 const NM = "/w/node_modules";
 const SVG = `${NM}/.bun/react-native-svg@15.16.0/node_modules/react-native-svg`;
@@ -146,6 +146,25 @@ describe("viteEvaluatedFiles", () => {
   });
 });
 
+describe("the mock setup's module list", () => {
+  // The setup runs again for every test file, and each module it imports that it did not
+  // import before costs a resolution and realpaths per file in an installed package. The
+  // ledger is bundled into it, so its own relative imports must be ones the setup has.
+  it("gains no module from the ledger", () => {
+    const specifiers = (file: string) =>
+      [
+        ...fs
+          .readFileSync(path.resolve(import.meta.dirname, "../src", file), "utf8")
+          .matchAll(/^import\s+(?:[^;]*?\sfrom\s+)?"(\.[^"]+)";/gms),
+      ].map((m) => m[1]);
+    const setup = new Set(specifiers("setup.ts"));
+    expect(setup).toContain("./mock-package-ledger.js");
+    const ledgerImports = specifiers("mock-package-ledger.ts");
+    expect(ledgerImports).toEqual(["./context.mjs"]);
+    expect(ledgerImports.filter((s) => !setup.has(s))).toEqual([]);
+  });
+});
+
 describe("installMockPackageLedger in Node", () => {
   let dir = "";
   afterEach(() => {
@@ -153,7 +172,7 @@ describe("installMockPackageLedger in Node", () => {
     dir = "";
   });
   const ledgerUrl = pathToFileURL(
-    path.resolve(import.meta.dirname, "../src/mock-package-ledger.mjs"),
+    path.resolve(import.meta.dirname, "../src/mock-package-ledger.ts"),
   ).href;
   function node(script: string, args: string[] = []) {
     const child = spawnSync(process.execPath, [...args, "--input-type=module", "-e", script], {
@@ -192,7 +211,8 @@ describe("installMockPackageLedger in Node", () => {
   /**
    * The cost gate, in counts: 200 requires of 4 installed packages, each from another
    * package, make the same resolutions and file-system calls with the ledger installed
-   * as without it, and checking 200 Vite files makes none.
+   * as without it, and checking 200 Vite files with nothing to report makes none. The error
+   * types are required only to report (the setup does not import them).
    */
   it("adds no resolution or file-system call per evaluation or per check", () => {
     dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-pkg-ledger-cost-")));
@@ -213,12 +233,17 @@ describe("installMockPackageLedger in Node", () => {
       const before = { ...counts };
       createRequire(process.cwd() + "/x.js")("host");
       const evaluation = Object.fromEntries(Object.keys(counts).map((k) => [k, counts[k] - before[k]]));
+      // 200 Vite files of packages Node did not load: nothing to report, nothing read.
+      const others = [];
+      for (let p = 0; p < 4; p++) for (let i = 0; i < 50; i++) others.push(process.cwd() + "/node_modules/q" + p + "/src/m" + i + ".ts");
+      const atCheck = { ...counts };
+      ledger?.check(others);
+      const check = Object.keys(counts).reduce((n, k) => n + counts[k] - atCheck[k], 0);
+      // Then the packages Node did load: reported (the error types load for the first).
       const vite = [];
       for (let p = 0; p < 4; p++) for (let i = 0; i < 50; i++) vite.push(process.cwd() + "/node_modules/p" + p + "/src/m" + i + ".ts");
-      const atCheck = { ...counts };
       console.warn = () => {};
       ledger?.check(vite);
-      const check = Object.keys(counts).reduce((n, k) => n + counts[k] - atCheck[k], 0);
       console.log(JSON.stringify({ evaluation, check, reports: ledger?.reports.length ?? 0 }));
     `;
     const run = (install: boolean) => JSON.parse(node(workload(install), ["--require", counter]));

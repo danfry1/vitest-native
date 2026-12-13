@@ -16,12 +16,49 @@
 // real paths), so the package root comes from the path alone: a pnpm link and its target
 // are one package, two nested versions are two. No resolution or file-system call is
 // added.
+//
+// Bundled into the mock setup, which runs again for every test file: a module of its own
+// would be fetched (a read and five realpaths) or compiled once per file, and each module
+// the setup imports that it did not import before costs a resolution per file. So it
+// imports only what the setup already does (context.mjs); the error types are required
+// when there is something to report, and the dispatcher is the one the worker's preload
+// installed (native/export-condition-recovery-preload.mjs), reached by its global.
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { nodeDispatch } from "./node-dispatch.mjs";
-import { VitestNativeError } from "./errors.mjs";
-import { docsUrl } from "./docs-url.mjs";
 import { projectContext } from "./context.mjs";
+
+/** The parts of the engine's Node dispatcher (node-dispatch.mjs) the ledger uses. */
+interface Dispatch {
+  channel(name: string): { ledger?: MockPackageLedger };
+  onNodeEvaluation(listener: (event: { filename: string; parent: string | null }) => void): void;
+}
+
+export interface PackageReport {
+  name: string;
+  viteFile: string;
+  nodeFile: string;
+  nodeEntry: string;
+  requiredBy: string;
+}
+
+export interface MockPackageLedger {
+  reports: PackageReport[];
+  recordNode(file: string, parent: string | null): void;
+  check(viteFiles: Iterable<string>): void;
+}
+
+// The dispatcher, as the preload installed it; required (once) only where no preload ran.
+function dispatch(): Dispatch {
+  const installed = (globalThis as Record<symbol, Dispatch | undefined>)[
+    Symbol.for("vitest-native.node-dispatch")
+  ];
+  if (installed) return installed;
+  const { nodeDispatch } = createRequire(import.meta.url)("./node-dispatch.mjs") as {
+    nodeDispatch: () => Dispatch;
+  };
+  return nodeDispatch();
+}
 
 const CHANNEL = "mock-packages";
 const NODE_MODULES = "/node_modules/";
@@ -36,10 +73,11 @@ const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
  * `node_modules/<name>` (or `node_modules/@scope/<name>`) segment. Null for a file
  * outside `node_modules`, or in a dot directory there (`.vite`, `.cache`).
  *
- * @param {string} file  a real path
- * @returns {{ key: string, name: string, root: string } | null}
+ * `file` is a real path.
  */
-export function installedPackageOf(file) {
+export function installedPackageOf(
+  file: unknown,
+): { key: string; name: string; root: string } | null {
   if (typeof file !== "string") return null;
   let forward = file.replace(/\\/g, "/");
   if (/^[a-z]:\//.test(forward)) forward = forward[0].toUpperCase() + forward.slice(1);
@@ -63,21 +101,22 @@ export function installedPackageOf(file) {
  * the module that required it (null for none), and `check(viteFiles)`
  * with the files Vite has evaluated, which reports each package found on both sides
  * once. `mode` 'error' throws PACKAGE_LOADED_TWICE for the first such package.
- *
- * @param {{ mode?: "warn" | "error", exempt?: (file: string) => boolean,
- *   warn?: (message: string) => void }} [options]
  */
 export function createMockPackageLedger({
   mode = "warn",
   exempt = () => false,
   warn = (message) => console.warn(message),
-} = {}) {
-  const node = new Map();
-  const reported = new Set();
-  const reports = [];
+}: {
+  mode?: "warn" | "error";
+  exempt?: (file: string) => boolean;
+  warn?: (message: string) => void;
+} = {}): MockPackageLedger {
+  const node = new Map<string, { name: string; file: string; entry: string; parent: string }>();
+  const reported = new Set<string>();
+  const reports: PackageReport[] = [];
   return {
     reports,
-    recordNode(file, parent) {
+    recordNode(file: string, parent: string | null) {
       // Loaded for Vite (no requiring module), or from inside its own package: no entry.
       if (typeof parent !== "string") return;
       const pkg = installedPackageOf(file);
@@ -87,7 +126,7 @@ export function createMockPackageLedger({
       const entry = pkg.name + file.replace(/\\/g, "/").slice(pkg.root.length);
       node.set(pkg.key, { name: pkg.name, file, entry, parent });
     },
-    check(viteFiles) {
+    check(viteFiles: Iterable<string>) {
       for (const file of viteFiles) {
         const pkg = installedPackageOf(file);
         if (pkg === null) continue;
@@ -110,7 +149,10 @@ export function createMockPackageLedger({
   };
 }
 
-function packageLoadedTwice({ name, viteFile, nodeFile, nodeEntry, requiredBy }) {
+function packageLoadedTwice({ name, viteFile, nodeFile, nodeEntry, requiredBy }: PackageReport) {
+  const require = createRequire(import.meta.url);
+  const { VitestNativeError } = require("./errors.mjs") as typeof import("./errors.mjs");
+  const { docsUrl } = require("./docs-url.mjs") as typeof import("./docs-url.mjs");
   const find = `/^${name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$/`;
   return new VitestNativeError(
     "PACKAGE_LOADED_TWICE",
@@ -128,18 +170,19 @@ function packageLoadedTwice({ name, viteFile, nodeFile, nodeEntry, requiredBy })
  * The worker's ledger, installed once (its state lives on the dispatcher's channel, so a
  * second instance of this module shares it). Records what Node evaluates from now on.
  */
-export function installMockPackageLedger() {
-  const channel = nodeDispatch().channel(CHANNEL);
+export function installMockPackageLedger(): MockPackageLedger {
+  const channel = dispatch().channel(CHANNEL);
   if (channel.ledger) return channel.ledger;
   const guard = projectContext()?.ownershipGuard;
   const mode = guard?.mode === "error" ? "error" : "warn";
   const allow = (guard?.allow ?? []).map((entry) => path.resolve(entry.path));
-  const within = (file, dir) => file === dir || file.startsWith(`${dir}${path.sep}`);
+  const within = (file: string, dir: string) =>
+    file === dir || file.startsWith(`${dir}${path.sep}`);
   const ledger = createMockPackageLedger({
     mode,
     exempt: (file) => within(file, ENGINE_DIR) || allow.some((dir) => within(file, dir)),
   });
-  nodeDispatch().onNodeEvaluation(({ filename, parent }) => ledger.recordNode(filename, parent));
+  dispatch().onNodeEvaluation(({ filename, parent }) => ledger.recordNode(filename, parent));
   channel.ledger = ledger;
   return ledger;
 }
@@ -148,9 +191,19 @@ export function installMockPackageLedger() {
  * The files Vite's module runner has evaluated in this worker (or started to): inlined
  * modules only, not the ones it handed to Node.
  */
-export function viteEvaluatedFiles() {
-  const graph = globalThis.__vitest_worker__?.evaluatedModules;
-  const files = [];
+interface GraphNode {
+  evaluated?: boolean;
+  promise?: unknown;
+  meta?: object;
+}
+
+export function viteEvaluatedFiles(): string[] {
+  const graph = (
+    globalThis as {
+      __vitest_worker__?: { evaluatedModules?: { fileToModulesMap?: Map<string, Set<GraphNode>> } };
+    }
+  ).__vitest_worker__?.evaluatedModules;
+  const files: string[] = [];
   for (const [file, nodes] of graph?.fileToModulesMap ?? []) {
     for (const node of nodes) {
       if ((node.evaluated || node.promise) && !(node.meta && "externalize" in node.meta)) {

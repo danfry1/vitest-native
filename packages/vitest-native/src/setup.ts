@@ -30,7 +30,7 @@ import { AUTO_DETECT_PRESETS, presetForInstalled } from "./preset-map.js";
 import { animatedMatchers } from "./matchers/animated.js";
 import { installRntlAutoCleanup, installRntlLoadTracking } from "./rntl-support.mjs";
 import { projectContext, type ProjectContextFields } from "./context.mjs";
-import { installMockPackageLedger, viteEvaluatedFiles } from "./mock-package-ledger.mjs";
+import { installMockPackageLedger, viteEvaluatedFiles } from "./mock-package-ledger.js";
 
 // --- Read options from the project context ---
 
