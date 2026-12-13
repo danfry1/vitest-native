@@ -10,7 +10,8 @@
  * both: its own version, and the installed packages (which presets are detected, which
  * packages compile). Vitest's official extension point, a cache key generator, carries
  * that part of the key:
- *   - the vitest-native version,
+ *   - the vitest-native version, and in a workspace or linked checkout, where `dist/`
+ *     is rebuilt under one version, its built code (linkedCodeFingerprint);
  *   - the plugin's resolved options and the environment it hands to workers,
  *   - the project's lockfile(s), so any dependency change invalidates the cache;
  *   - the project's root Babel config, which `projectBabel` compiles project source with.
@@ -61,6 +62,32 @@ export function packageVersionAt(packageDir: string): string {
   }
 }
 
+/**
+ * A digest of this package's built code (`dist/`) when it runs from a workspace or
+ * linked checkout: its real path is outside node_modules, and a rebuild keeps the
+ * version (#1006). Null for a package-manager install, whose version names its code:
+ * there it costs one realpath and reads nothing in `dist/`.
+ */
+export function linkedCodeFingerprint(ownPackageDir: string): string | null {
+  // Either spelling serves: only whether a `node_modules` segment is in it is read.
+  const real = fs.realpathSync(ownPackageDir);
+  if (real.split(/[\\/]/).includes("node_modules")) return null;
+  const hash = createHash("sha1");
+  const walk = (dir: string, rel: string): void => {
+    for (const entry of fs
+      .readdirSync(dir, { withFileTypes: true })
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const file = path.join(dir, entry.name);
+      const name = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(file, name);
+      else if (entry.isFile()) hash.update(name).update("\0").update(fs.readFileSync(file));
+    }
+  };
+  const dist = path.join(real, "dist");
+  if (fs.existsSync(dist)) walk(dist, "");
+  return hash.digest("hex");
+}
+
 /** This plugin's contribution to a module's cache key in one project. */
 export function fsModuleCacheKey(
   ownPackageDir: string,
@@ -70,9 +97,12 @@ export function fsModuleCacheKey(
   const state = JSON.stringify(pluginState, (_key, value) =>
     typeof value === "function" || value instanceof RegExp ? String(value) : value,
   );
+  // Appended only for a checkout, so a registry install's key is the one it always was.
+  const code = linkedCodeFingerprint(ownPackageDir);
   return sha1(
     `vitest-native@${packageVersionAt(ownPackageDir)}\0${dependencyFingerprint(projectRoot)}\0` +
-      `${babelConfigFingerprint(projectRoot)}\0${state}`,
+      `${babelConfigFingerprint(projectRoot)}\0${state}` +
+      (code === null ? "" : `\0dist:${code}`),
   );
 }
 
