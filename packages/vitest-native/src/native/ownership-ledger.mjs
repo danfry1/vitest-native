@@ -12,6 +12,7 @@ import {
   TEST_RUNTIME_RESIDENT_PATH,
   createNativeOwnershipPolicy,
   parseNativeOwnershipManifest,
+  workerPackageLookup,
 } from "./ownership.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { projectContext } from "../context.mjs";
@@ -493,6 +494,7 @@ export function installOwnershipLedger({ projectRoot = process.cwd() } = {}) {
             projectDirs: manifest.projectDirs,
             reactNativeRoots: manifest.reactNativeRoots,
             runtimeTransforms: manifest.nodeTransformPackages,
+            ...workerPackageLookup(context),
           })
         : null;
     }

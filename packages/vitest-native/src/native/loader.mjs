@@ -39,6 +39,7 @@ import {
 import {
   createNativeOwnershipPolicy,
   workerOwnershipPolicy,
+  workerPackageLookup,
   isResidentPackageName,
   isRuntimeResidentFile,
   isTestRuntimeResidentFile,
@@ -102,7 +103,10 @@ let SOURCE_EXTS = ["js", "jsx", "json", "ts", "tsx"];
 let HAS_SOURCE_PROFILE = false;
 let DIAGNOSTICS = false;
 let isExtra = () => false;
-let ownership = createNativeOwnershipPolicy({ projectRoot: PROJECT_ROOT });
+let ownership = createNativeOwnershipPolicy({
+  projectRoot: PROJECT_ROOT,
+  ...workerPackageLookup(),
+});
 // Preset package name → its mock's named-export list (from the preset definition).
 let presetExports = {};
 // Asset file extensions (without leading dot, lower-cased) the loader serves as Metro asset modules.

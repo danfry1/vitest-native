@@ -20,6 +20,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { threadId } from "node:worker_threads";
 import expoModuleTables from "./expo-module-tables.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
 
 // Per module instance: once per worker under the hot runtime, once per test file with
 // isolation (about 15 ms there, with the on-disk scan cache warm).
@@ -108,7 +109,11 @@ export function expoAbsentModules(projectRoot, cacheDir) {
   const packages = expoModulePackages(projectRoot);
   const absent = new Set();
   if (packages.length > 0) {
-    const installed = packages.filter((pkgDir) => isInstalled(projectRoot, pkgDir));
+    // The project's real path once per scan, not once per package: a project path is
+    // not held (installed-realpath.mjs), so each ask reaches the filesystem.
+    let real;
+    const realProject = () => (real ??= realpath(projectRoot));
+    const installed = packages.filter((pkgDir) => isInstalled(realProject, pkgDir));
     const local = packages.filter((pkgDir) => !installed.includes(pkgDir));
     const key = crypto
       .createHash("sha1")
@@ -137,9 +142,9 @@ const STRING_LITERAL = /"([A-Za-z][A-Za-z0-9_]{2,})"/g;
 const OPTIONAL_PROBE = /requireOptionalNativeModule\s*(?:<[^>]*>)?\s*\(\s*['"]([A-Za-z0-9_]+)['"]/g;
 
 // Installed: inside a node_modules, relative to the project (a project whose own path
-// passes through a node_modules directory still has local modules).
-function isInstalled(projectRoot, pkgDir) {
-  const relative = path.relative(realpath(projectRoot), realpath(pkgDir));
+// passes through a node_modules directory still has local modules). Both real paths.
+function isInstalled(realProject, pkgDir) {
+  const relative = path.relative(realProject(), realpath(pkgDir));
   return relative.split(path.sep).includes("node_modules");
 }
 
@@ -219,7 +224,8 @@ function writeCachedScan(file, scan) {
 function realpath(dir) {
   try {
     // Node's spelling (fs.realpathSync): the directory require() records the mocks under.
-    return fs.realpathSync(dir);
+    // Held for the worker when it is under node_modules (installed-realpath.mjs).
+    return nodeRealpath(dir);
   } catch {
     return dir;
   }
@@ -291,7 +297,7 @@ function addMocks(pkgDir, index) {
     if (!match || file.endsWith(".d.ts")) continue;
     // The first copy found wins (see the order in expoModuleMockIndex).
     // Node's spelling (fs.realpathSync) of the mock file, the one require() records.
-    if (!index.has(match[1])) index.set(match[1], fs.realpathSync(path.join(mocks, file)));
+    if (!index.has(match[1])) index.set(match[1], nodeRealpath(path.join(mocks, file)));
   }
 }
 
