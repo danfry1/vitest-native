@@ -16,7 +16,7 @@
  * does NOT survive that boundary.
  */
 
-import { vi, afterAll, afterEach, expect as vitestExpect } from "vitest";
+import { vi, afterAll, afterEach, beforeEach, expect as vitestExpect } from "vitest";
 import { buildReactNativeMock } from "./mocks/registry.js";
 import { installCjsBridge, uninstallCjsBridge, installPresetCjsBridge } from "./cjs-bridge.js";
 import * as presetFactories from "./presets/index.js";
@@ -128,6 +128,12 @@ installCjsBridge(rnMock);
 // One installed package run by both Vite and Node's require has two instances (#1011):
 // recorded from here on, checked once the file's tests have run.
 const packageLedger = installMockPackageLedger();
+// vi.resetModules() empties Vite's graph, so what the file imported is also read before
+// its first test runs; a module a test imports and a reset drops is not compared.
+let viteAtFirstTest: ReturnType<typeof viteModules> | undefined;
+beforeEach(() => {
+  viteAtFirstTest ??= viteModules();
+});
 
 // --- 3. Register vi.mock('react-native') ---
 
@@ -349,5 +355,9 @@ if (diagnostics) {
 afterAll(() => {
   uninstallCjsBridge();
   const vite = viteModules();
-  packageLedger.check(vite.files, vite.handedOff);
+  const first = viteAtFirstTest ?? { files: [], handedOff: new Set<string>() };
+  packageLedger.check(
+    [...first.files, ...vite.files],
+    new Set([...first.handedOff, ...vite.handedOff]),
+  );
 });

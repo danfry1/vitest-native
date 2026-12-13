@@ -31,7 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectContext } from "./context.mjs";
 
-/** The parts of the engine's Node dispatcher (node-dispatch.mjs) the ledger uses. */
+// The parts of the engine's Node dispatcher (node-dispatch.mjs) the ledger uses.
 interface Dispatch {
   channel(name: string): { ledger?: MockPackageLedger };
   onNodeEvaluation(
@@ -44,7 +44,7 @@ export interface PackageReport {
   viteFile: string;
   nodeFile: string;
   nodeEntry: string;
-  /** The requiring file, or null when Node's ESM loader reached the package. */
+  // The requiring file, or null when Node's ESM loader reached the package.
   requiredBy: string | null;
 }
 
@@ -76,19 +76,17 @@ const SCRIPT = /\.[cm]?[jt]sx?$/i;
 const RESIDENT = new Set(["vitest", "chai", "vitest-native"]);
 const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** A file's spelling for comparing Node's paths with Vite's. */
+// A file's spelling for comparing Node's paths with Vite's.
 export function fileKey(file: string): string {
   const forward = file.replace(/\\/g, "/");
   return FOLD_CASE ? forward.toLowerCase() : forward;
 }
 
-/**
- * The installed package a file belongs to, from its path alone: the last
- * `node_modules/<name>` (or `node_modules/@scope/<name>`) segment. Null for a file
- * outside `node_modules`, or in a dot directory there (`.vite`, `.cache`).
- *
- * `file` is a real path.
- */
+// The installed package a file belongs to, from its path alone: the last
+// `node_modules/<name>` (or `node_modules/@scope/<name>`) segment. Null for a file
+// outside `node_modules`, or in a dot directory there (`.vite`, `.cache`).
+//
+// `file` is a real path.
 export function installedPackageOf(
   file: unknown,
 ): { key: string; name: string; root: string } | null {
@@ -110,12 +108,10 @@ export function installedPackageOf(
   return { key: FOLD_CASE ? root.toLowerCase() : root, name, root };
 }
 
-/**
- * The ledger: `recordNode(file, parent, via)` for each file Node evaluates, with the file
- * of the module that required it (null for none), and `check(viteFiles, handedOff)` with
- * the files Vite has evaluated and those it handed to Node (fileKey spelling), which
- * reports each package found on both sides once. `mode` 'error' throws PACKAGE_LOADED_TWICE for the first such package.
- */
+// The ledger: `recordNode(file, parent, via)` for each file Node evaluates, with the file
+// of the module that required it (null for none), and `check(viteFiles, handedOff)` with
+// the files Vite has evaluated and those it handed to Node (fileKey spelling), which
+// reports each package found on both sides once. `mode` 'error' throws PACKAGE_LOADED_TWICE for the first such package.
 export function createMockPackageLedger({
   mode = "warn",
   exempt = () => false,
@@ -131,8 +127,11 @@ export function createMockPackageLedger({
   >();
   const reported = new Set<string>();
   const reports: PackageReport[] = [];
-  // Loads with no requiring module, sorted out at check: Vite's hand-offs, or Node's ESM loader's.
+  // Loads with no requiring module, sorted out at check: Vite's hand-offs, or Node's ESM
+  // loader's. `loadedAsCommonJs` keeps every one this worker has seen (fileKey spelling):
+  // a hand-off among them is CommonJS, and any other is an ES module Node imported.
   let parentless: string[] = [];
+  const loadedAsCommonJs = new Set<string>();
   const enter = (file: string, parent: string | null) => {
     const pkg = installedPackageOf(file);
     if (pkg === null || node.has(pkg.key) || RESIDENT.has(pkg.name)) return;
@@ -147,11 +146,28 @@ export function createMockPackageLedger({
     recordNode(file: string, parent: string | null, via?: string) {
       if (via === "json") return;
       if (typeof parent === "string") enter(file, parent);
-      else parentless.push(file);
+      else {
+        parentless.push(file);
+        loadedAsCommonJs.add(fileKey(file));
+      }
     },
     check(viteFiles: Iterable<string>, handedOff: ReadonlySet<string> = new Set()) {
-      for (const file of parentless) if (!handedOff.has(fileKey(file))) enter(file, null);
-      parentless = [];
+      if (parentless.length > 0) {
+        // A package's ES module that Vite handed to Node imports the package's own files
+        // through Node's ESM loader, with no requiring module: its own code, not an entry.
+        const esmHandedOff = new Set<string>();
+        for (const file of handedOff) {
+          const pkg = loadedAsCommonJs.has(file) ? null : installedPackageOf(file);
+          if (pkg !== null) esmHandedOff.add(pkg.key);
+        }
+        for (const file of parentless) {
+          if (handedOff.has(fileKey(file))) continue;
+          const pkg = installedPackageOf(file);
+          if (pkg !== null && esmHandedOff.has(pkg.key)) continue;
+          enter(file, null);
+        }
+        parentless = [];
+      }
       for (const file of viteFiles) {
         const pkg = installedPackageOf(file);
         if (pkg === null) continue;
@@ -194,10 +210,8 @@ function packageLoadedTwice({ name, viteFile, nodeFile, nodeEntry, requiredBy }:
   );
 }
 
-/**
- * The worker's ledger, installed once (its state lives on the dispatcher's channel, so a
- * second instance of this module shares it). Records what Node evaluates from now on.
- */
+// The worker's ledger, installed once (its state lives on the dispatcher's channel, so a
+// second instance of this module shares it). Records what Node evaluates from now on.
 export function installMockPackageLedger(): MockPackageLedger {
   const channel = dispatch().channel(CHANNEL);
   if (channel.ledger) return channel.ledger;
@@ -217,10 +231,8 @@ export function installMockPackageLedger(): MockPackageLedger {
   return ledger;
 }
 
-/**
- * Vite's module runner in this worker: `files`, the scripts it has evaluated (or started
- * to) itself, and `handedOff`, the files it gave Node to load (fileKey spelling).
- */
+// Vite's module runner in this worker: `files`, the scripts it has evaluated (or started
+// to) itself, and `handedOff`, the files it gave Node to load (fileKey spelling).
 interface GraphNode {
   evaluated?: boolean;
   promise?: unknown;

@@ -85,6 +85,32 @@ it("one react-native-svg", () => {
       "[logo, name]",
     ),
   );
+  // A package Vite inlines whose ES module, handed to Node, imports its own CommonJS file:
+  // one package's files split between the two, not a second copy.
+  write(
+    "node_modules/rn-mixed/package.json",
+    JSON.stringify({
+      name: "rn-mixed",
+      version: "1.0.0",
+      main: "lib/index.cjs",
+      "react-native": "src/index.ts",
+    }),
+  );
+  write("node_modules/rn-mixed/src/index.ts", 'export { value } from "../lib/bridge.mjs";\n');
+  write(
+    "node_modules/rn-mixed/lib/bridge.mjs",
+    'import inner from "./inner.cjs";\nexport const value = inner.value;\n',
+  );
+  write("node_modules/rn-mixed/lib/inner.cjs", "exports.value = 1;\n");
+  write("node_modules/rn-mixed/lib/index.cjs", 'module.exports = require("./inner.cjs");\n');
+  write("mixed.test.ts", scenario('import { value } from "rn-mixed";', "value"));
+  // The base case in a file that resets modules after each test, which empties Vite's graph.
+  write(
+    "reset.test.ts",
+    `import { afterEach, vi } from "vitest";
+afterEach(() => vi.resetModules());
+${scenario('import { Circle as LibraryCircle } from "svg-dot-lib";', "LibraryCircle")}`,
+  );
   // A second instance that Node's ESM loader reaches, so its loads have no requiring module.
   write(
     "node_modules/svg-esm-lib/package.json",
@@ -143,6 +169,9 @@ function run(
   env.FIXTURE_ALIAS = alias ? "1" : "0";
   env.EXPECT_INSTANCES = expectInstances;
   env.FIXTURE_FILES = files;
+  // The assertions read the run's text; CI forces colour, which puts escapes inside it.
+  delete env.FORCE_COLOR;
+  env.NO_COLOR = "1";
   // `verbose`: the default reporter, writing to a pipe, drops console output.
   const child = spawnSync(process.execPath, [vitestBin, "run", "--reporter=verbose"], {
     cwd: root,
@@ -152,6 +181,9 @@ function run(
   });
   return { status: child.status, output: `${child.stdout}\n${child.stderr}` };
 }
+
+// The thrown error as the run prints it (the docs link repeats the bare code).
+const THROWN = /Serialized Error: \{ code: 'PACKAGE_LOADED_TWICE' \}/g;
 
 // Each test starts a Vitest run of its own: about 6-10 s, more on Windows runners.
 const RUN_TIMEOUT = 120_000;
@@ -173,7 +205,7 @@ it.skipIf(!distExists)(
   () => {
     const { status, output } = run("error", false, "two");
     expect(status, output).toBe(1);
-    expect(output).toContain("PACKAGE_LOADED_TWICE");
+    expect(output.match(THROWN), output).toHaveLength(1);
   },
   RUN_TIMEOUT,
 );
@@ -192,15 +224,20 @@ it.skipIf(!distExists)(
   "reports a split Node's ESM loader makes, and not package metadata or an asset stub",
   () => {
     // Each file runs in a worker of its own, so each passes or fails on its own report.
-    const { output } = run("error", false, "two", "{json,asset,esm,dynamic}.test.ts");
+    const { output } = run("error", false, "two", "{json,asset,mixed,esm,dynamic,reset}.test.ts");
     const failed = (file: string) => new RegExp(`FAIL\\s+${file}`).test(output);
     // Metadata holds no module state; an asset stub is not the package's code.
     expect(failed("json.test.ts"), output).toBe(false);
     expect(failed("asset.test.ts"), output).toBe(false);
+    // A package's own ES module importing its own CommonJS file, both through Node.
+    expect(failed("mixed.test.ts"), output).toBe(false);
     // An externalized ESM library's import, and a CommonJS library's import().
     expect(failed("esm.test.ts"), output).toBe(true);
     expect(failed("dynamic.test.ts"), output).toBe(true);
-    expect(output.match(/PACKAGE_LOADED_TWICE/g)?.length ?? 0, output).toBeGreaterThanOrEqual(2);
+    // Still seen when the file's tests reset modules, which empties Vite's graph.
+    expect(failed("reset.test.ts"), output).toBe(true);
+    // Vitest prints identical errors from several files once.
+    expect(output.match(THROWN)?.length ?? 0, output).toBeGreaterThanOrEqual(1);
   },
   RUN_TIMEOUT,
 );

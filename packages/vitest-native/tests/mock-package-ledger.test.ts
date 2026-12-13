@@ -109,6 +109,25 @@ describe("createMockPackageLedger", () => {
     );
   });
 
+  it("ignores a package's own files its handed-off ES module imports", () => {
+    // Vite handed `bridge.mjs` to Node as an ES module (Node never loaded it as CommonJS);
+    // Node's ESM loader then loads the package's own `inner.cjs`, with no requiring module.
+    const MIXED = `${NM}/rn-mixed`;
+    const { l } = ledger();
+    l.recordNode(`${MIXED}/lib/inner.cjs`, null);
+    l.check([`${MIXED}/src/index.ts`], new Set([fileKey(`${MIXED}/lib/bridge.mjs`)]));
+    expect(l.reports).toEqual([]);
+  });
+
+  it("still reports an import beside a package's CommonJS hand-off", () => {
+    // `transform.js` was handed to Node and loaded as CommonJS: it cannot import the build.
+    const { l } = ledger();
+    l.recordNode(`${SVG}/src/lib/extract/transform.js`, null);
+    l.recordNode(`${SVG}/lib/commonjs/index.js`, null);
+    l.check([`${SVG}/src/index.ts`], new Set([fileKey(`${SVG}/src/lib/extract/transform.js`)]));
+    expect(l.reports).toHaveLength(1);
+  });
+
   it("ignores package metadata Node loads", () => {
     const { l } = ledger();
     l.recordNode(`${SVG}/package.json`, LIB, "json");
@@ -257,7 +276,8 @@ describe("installMockPackageLedger in Node", () => {
       const warn = console.warn; const seen = []; console.warn = (m) => seen.push(m);
       ledger.check([process.cwd() + "/node_modules/dual/src/index.ts"]);
       console.warn = warn;
-      console.log(ledger.reports.map((r) => r.nodeEntry + "<" + r.requiredBy.slice(process.cwd().length)).join(), seen.length);
+      const forward = (file) => file.replace(/\\\\/g, "/");
+      console.log(ledger.reports.map((r) => r.nodeEntry + "<" + forward(r.requiredBy.slice(process.cwd().length))).join(), seen.length);
     `);
     expect(out).toBe("dual/lib/index.js</node_modules/lib/index.js 1");
   });
