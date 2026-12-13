@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { METRO_ASSET_EXTS } from "./native/assets.mjs";
+import { nodeRealpath } from "./native/installed-realpath.mjs";
 import type * as Presets from "./presets/index.js";
 import type { PresetFactoryContext } from "./types.js";
 
@@ -225,8 +226,8 @@ export function libraryMockDir(mock: LibraryMock, root: string): string | null {
       const candidate = path.join(at, "node_modules", mock.pkg);
       if (fs.existsSync(path.join(candidate, "package.json"))) {
         // Node's spelling (fs.realpathSync): the directory require() loads the preset's
-        // package from.
-        const real = fs.realpathSync(candidate);
+        // package from, the test worker's held answer.
+        const real = nodeRealpath(candidate);
         const available =
           mock.available ??
           ((d: string) => fs.existsSync(path.join(d, mock.file)) && entryResolves(mock, root));

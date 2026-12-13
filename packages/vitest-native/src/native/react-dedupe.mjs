@@ -25,11 +25,11 @@
 // install (pnpm, bun) react-test-renderer and test-renderer are usually React Native
 // Testing Library's and not visible from react-native's directory, so those two are
 // deduped only where the anchor sees them.
-import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { nodeDispatch } from "../node-dispatch.mjs";
+import { nativeRealpath } from "./installed-realpath.mjs";
 import { projectContext } from "../context.mjs";
 import { assertOneReact } from "../preset-react.mjs";
 
@@ -67,10 +67,13 @@ function asNode(fn) {
   }
 }
 
-/** A file in Vite's spelling (realpathSync.native), or as given when it is not on disk. */
+/**
+ * A file in Vite's spelling (realpathSync.native), or as given when it is not on disk. In a
+ * test worker, an installed file's is the worker's held answer.
+ */
 export function inViteSpelling(file) {
   try {
-    return fs.realpathSync.native(file);
+    return nativeRealpath(file);
   } catch {
     return file;
   }
