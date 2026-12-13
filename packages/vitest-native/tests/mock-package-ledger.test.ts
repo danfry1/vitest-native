@@ -248,35 +248,19 @@ describe("the mock setup's module list", () => {
   );
 });
 
-describe("the package's entry beside an ES module hand-off", () => {
-  let dir = "";
-  afterEach(() => {
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-    dir = "";
-  });
-  function pkg(name: string, manifest: object) {
-    const root = path.join(dir, "node_modules", name);
-    fs.mkdirSync(root, { recursive: true });
-    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ name, ...manifest }));
-    return root.replace(/\\/g, "/");
-  }
-
-  it("reports the entry reached with no requiring module, not the package's own files", () => {
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-pkg-ledger-entry-")));
-    const X = pkg("dual-x", { main: "lib/index.cjs" });
-    const M = pkg("rn-mixed", { main: "lib/index.cjs" });
-    const E = pkg("dual-e", {
-      exports: { ".": { import: "./esm/i.mjs", require: "./cjs/i.cjs" } },
-    });
-    const { l } = ledger();
-    l.recordNode(`${X}/lib/index.cjs`, null, "cjs");
+describe("a package that hands Node an ES module of its own", () => {
+  it("takes every load with no requiring module in it as its own code, its entry included", () => {
+    // rn-mixed's bridge.mjs imports its inner.cjs; dual-x's index.cjs is a second build a
+    // library's import() reached. Without the importer they cannot be told apart, and a
+    // miss (dual-x, documented) fails nothing; a false report would fail a passing suite.
+    const M = `${NM}/rn-mixed`;
+    const X = `${NM}/dual-x`;
+    const { l } = ledger("error");
     l.recordNode(`${M}/lib/inner.cjs`, null, "cjs");
-    l.recordNode(`${E}/cjs/i.cjs`, null, "cjs");
-    const handedOff = new Set(
-      [`${X}/lib/helper.mjs`, `${M}/lib/bridge.mjs`, `${E}/src/h.mjs`].map(fileKey),
-    );
-    l.check([`${X}/src/index.ts`, `${M}/src/index.ts`, `${E}/src/index.ts`], handedOff);
-    expect(l.reports.map((r) => r.name).sort()).toEqual(["dual-e", "dual-x"]);
+    l.recordNode(`${X}/lib/index.cjs`, null, "cjs");
+    const handedOff = new Set([`${M}/lib/bridge.mjs`, `${X}/lib/helper.mjs`].map(fileKey));
+    expect(() => l.check([`${M}/src/index.ts`, `${X}/src/index.ts`], handedOff)).not.toThrow();
+    expect(l.reports).toEqual([]);
   });
 });
 
@@ -361,7 +345,7 @@ describe("installMockPackageLedger in Node", () => {
       for (let p = 0; p < 4; p++) for (let i = 0; i < 50; i++) vite.push(process.cwd() + "/node_modules/p" + p + "/src/m" + i + ".ts");
       console.warn = () => {};
       ledger?.check(vite);
-      // Parentless loads in a package with an ES module hand-off: one read, its manifest.
+      // Parentless loads in a package with an ES module hand-off: nothing read.
       ledger?.recordNode(process.cwd() + "/node_modules/mixed/lib/a.cjs", null, "cjs");
       ledger?.recordNode(process.cwd() + "/node_modules/mixed/lib/b.cjs", null, "cjs");
       const atSkip = { ...counts };
@@ -377,6 +361,6 @@ describe("installMockPackageLedger in Node", () => {
     expect(withLedger.check).toBe(0);
     // Each package is reported once, not once per file.
     expect(withLedger.reports).toBe(4);
-    expect(withLedger.skip).toEqual({ read: 1 });
+    expect(withLedger.skip).toEqual({});
   });
 });

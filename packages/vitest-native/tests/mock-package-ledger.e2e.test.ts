@@ -148,6 +148,19 @@ it("loads", async () => {
       "lib/util.cjs": "exports.value = 1;\n",
     },
   );
+  // An ES module wrapper Vite hands to Node over the package's own CommonJS: its main
+  // (fp-main), or a root index.js beside another main (fp-root). One copy each.
+  dual("fp-main", 'export { value } from "../lib/bridge.mjs";\n', {
+    "lib/bridge.mjs": 'import main from "./index.cjs";\nexport const value = main.value;\n',
+  });
+  dual("fp-root", 'export { value } from "../lib/bridge.mjs";\n', {
+    "lib/bridge.mjs": 'import root from "../index.js";\nexport const value = root.value;\n',
+    "index.js": "exports.value = 1;\n",
+  });
+  // No library imports these: Vite's copy is the only one the test sees.
+  for (const name of ["fp-main", "fp-root"]) {
+    write(`${name}.test.ts`, scenario(`import { value } from "${name}";`, "value"));
+  }
   // The base case in a file that resets modules after each test, which empties Vite's graph.
   write(
     "reset.test.ts",
@@ -272,7 +285,7 @@ it.skipIf(!distExists)(
       "error",
       false,
       "two",
-      "{json,asset,mixed,esm,dynamic,reset,dual-x,dual-y}.test.ts",
+      "{json,asset,mixed,fp-main,fp-root,esm,dynamic,reset,dual-x,dual-y}.test.ts",
     );
     const failed = (file: string) => new RegExp(`FAIL\\s+${file}`).test(output);
     // Metadata holds no module state; an asset stub is not the package's code.
@@ -285,9 +298,13 @@ it.skipIf(!distExists)(
     expect(failed("dynamic.test.ts"), output).toBe(true);
     // Still seen when the file's tests reset modules, which empties Vite's graph.
     expect(failed("reset.test.ts"), output).toBe(true);
-    // A package's second build, beside its own ES module hand-off or after a require.
-    expect(failed("dual-x.test.ts"), output).toBe(true);
+    // One copy: a package's ES module wrapper over its own CommonJS, main or not.
+    expect(failed("fp-main.test.ts"), output).toBe(false);
+    expect(failed("fp-root.test.ts"), output).toBe(false);
+    // A second build after one CommonJS file of the package required another.
     expect(failed("dual-y.test.ts"), output).toBe(true);
+    // Not covered: a second build in a package that hands Node an ES module of its own.
+    expect(failed("dual-x.test.ts"), output).toBe(false);
     // Vitest prints identical errors from several files once.
     expect(output.match(THROWN)?.length ?? 0, output).toBeGreaterThanOrEqual(1);
   },

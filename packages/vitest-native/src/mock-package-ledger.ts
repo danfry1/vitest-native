@@ -26,7 +26,6 @@
 // imports only what the setup already does (context.mjs); the error types are required
 // when there is something to report, and the dispatcher is the one the worker's preload
 // installed (native/export-condition-recovery-preload.mjs), reached by its global.
-import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,34 +80,6 @@ const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 export function fileKey(file: string): string {
   const forward = file.replace(/\\/g, "/");
   return FOLD_CASE ? forward.toLowerCase() : forward;
-}
-
-// The files a package's manifest names as its entry, for require or import: every path
-// its root `exports` lists under any condition, and `main` as Node would complete it
-// (fileKey spelling). One read, of the manifest, only for a package the ESM-hand-off skip
-// would otherwise cover.
-function entryFiles(root: string): Set<string> {
-  const files = new Set<string>();
-  let manifest: { main?: unknown; exports?: unknown };
-  try {
-    manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  } catch {
-    return files;
-  }
-  const add = (rel: string) => files.add(fileKey(path.join(root, rel)));
-  const walk = (value: unknown) => {
-    if (typeof value === "string") add(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (value !== null && typeof value === "object") Object.values(value).forEach(walk);
-  };
-  const { exports } = manifest;
-  if (exports !== null && typeof exports === "object" && !Array.isArray(exports)) {
-    const keys = Object.keys(exports);
-    walk(keys.some((k) => k.startsWith(".")) ? (exports as Record<string, unknown>)["."] : exports);
-  } else walk(exports);
-  const main = typeof manifest.main === "string" ? manifest.main : "index.js";
-  for (const rel of [main, `${main}.js`, `${main}.json`, `${main}/index.js`, "index.js"]) add(rel);
-  return files;
 }
 
 // The installed package a file belongs to, from its path alone: the last
@@ -182,23 +153,19 @@ export function createMockPackageLedger({
     check(viteFiles: Iterable<string>, handedOff: ReadonlySet<string> = new Set()) {
       if (parentless.length > 0) {
         // A package's ES module that Vite handed to Node imports the package's own files
-        // through Node's ESM loader, with no requiring module: its own code, not an entry.
-        // The package's entry (its `exports` or `main`) is never that: reached with no
-        // requiring module, it is a second copy, as from a library's import().
+        // through Node's ESM loader, with no requiring module, so every such load in that
+        // package is taken as its own code. A second build reached from outside it, as by
+        // a library's import(), is then missed too: without the importer, the two cannot
+        // be told apart, and a miss fails nothing that passes today.
         const esmHandedOff = new Set<string>();
         for (const file of handedOff) {
           const pkg = loadedAsCommonJs.has(file) ? null : installedPackageOf(file);
           if (pkg !== null) esmHandedOff.add(pkg.key);
         }
-        const entries = new Map<string, Set<string>>();
         for (const file of parentless) {
           if (handedOff.has(fileKey(file))) continue;
           const pkg = installedPackageOf(file);
-          if (pkg !== null && esmHandedOff.has(pkg.key)) {
-            let entry = entries.get(pkg.key);
-            if (entry === undefined) entries.set(pkg.key, (entry = entryFiles(pkg.root)));
-            if (!entry.has(fileKey(file))) continue;
-          }
+          if (pkg !== null && esmHandedOff.has(pkg.key)) continue;
           enter(file, null);
         }
         parentless = [];
