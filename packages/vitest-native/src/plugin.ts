@@ -2814,15 +2814,18 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       }
       const reactNativeVersion = resolvePackageVersion("react-native", resolvedRoot);
       if (reactNativeVersion) fields.reactNativeVersion = reactNativeVersion;
-      // The native modules a device would have registered, read once here from the
-      // installed React Native rather than by every worker (see native-modules.mjs).
+      // Both engines guard ownership: the native engine per file (native/ownership-ledger.mjs),
+      // the mock engine per installed package (mock-package-ledger.mjs).
+      const guard = ownershipGuardConfig(options, resolvedRoot);
+      fields.ownershipGuard = guard;
       if (engine === "native") {
+        // The native guard's allow list, summarised after the run (OwnershipSummaryReporter).
+        ownershipAllow.set(resolvedRoot, guard.allow);
+        // The native modules a device would have registered, read once here from the
+        // installed React Native rather than by every worker (see native-modules.mjs).
         fields.knownNativeModules = knownNativeModulesFor(resolvedRoot);
         fields.nativeModuleSpecs = nativeModuleSpecsFor(resolvedRoot);
         if (options?.nativeModules === "permissive") fields.nativeModules = "permissive";
-        const guard = ownershipGuardConfig(options, resolvedRoot);
-        ownershipAllow.set(resolvedRoot, guard.allow);
-        fields.ownershipGuard = guard;
         fields.expoSdks = [SUPPORTED_EXPO_SDKS.minimum, SUPPORTED_EXPO_SDKS.maximum];
       }
       // Asset extensions for the Node require hook (matches the Vite graph): a CJS
