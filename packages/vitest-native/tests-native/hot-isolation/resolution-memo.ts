@@ -29,14 +29,14 @@ const LIBRARY = "rn-condition-lib"; // resolved through its `exports` map
 const marker = path.join(os.tmpdir(), "vn-resolution-memo-pair");
 
 /** The worker that ran first, or null when this file is first (and has said so). */
-export function claimFirst(at = marker): string | null {
+function claimFirst(): string | null {
   try {
     // Exclusive create: of two files that start at once, exactly one is first.
-    fs.writeFileSync(at, String(threadId), { flag: "wx" });
+    fs.writeFileSync(marker, String(threadId), { flag: "wx" });
     return null;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    return fs.readFileSync(at, "utf8");
+    return fs.readFileSync(marker, "utf8");
   }
 }
 
