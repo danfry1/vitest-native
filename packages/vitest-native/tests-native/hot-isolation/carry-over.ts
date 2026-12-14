@@ -47,6 +47,9 @@ export async function carryOver({ fresh = false } = {}) {
   const importKept = importedFn[seen] === true;
 
   configure({ defaultIncludeHiddenElements: true });
+  // The setting takes effect in this file, so not finding the element in the next one
+  // means the setting did not carry, not that the element cannot be found.
+  const hiddenFoundAfterConfigure = screen.queryByText("hidden") !== null;
   expect.extend({ toBeCarriedOver: () => ({ pass: true, message: () => "" }) });
   required.fn[seen] = true;
   importedFn[seen] = true;
@@ -54,8 +57,9 @@ export async function carryOver({ fresh = false } = {}) {
   const second = previous !== null;
   if (second) {
     fs.rmSync(marker, { force: true });
-    // Undo what can be undone for later files on the worker; Vitest has no way to
-    // remove a matcher.
+    // Undo what can be undone for later files on the worker. resetToDefaults() matters
+    // only under hot, where RNTL stays loaded; Vitest has no public way to remove a
+    // matcher.
     afterAll(() => {
       resetToDefaults();
       delete required.fn[seen];
@@ -63,8 +67,21 @@ export async function carryOver({ fresh = false } = {}) {
     });
   }
 
-  it("runs both files of the pair in one worker", () => {
+  // Exactly one file of the pair takes each path. A file that took the first path finds
+  // nothing left behind, so if both did, the later one fails here: it sees the earlier
+  // file's required mark and matcher, which both modes keep.
+  it("runs as one file of a pair in one worker", () => {
     if (second) expect(previous).toBe(String(threadId));
+    else expect({ hiddenFound, matcherKept, requiredKept, importKept }).toEqual({
+      hiddenFound: false,
+      matcherKept: false,
+      requiredKept: false,
+      importKept: false,
+    });
+  });
+
+  it("finds the hidden element once this file calls configure()", () => {
+    expect(hiddenFoundAfterConfigure).toBe(true);
   });
 
   it("an import and a require() of one ES package are two instances (#722)", () => {
