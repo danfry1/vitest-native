@@ -30,7 +30,12 @@ import { residentProblems } from "./resident-health.mjs";
 import { installOwnershipLedger } from "./ownership-ledger.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { hotDiagnostic } from "./hot-diagnostic.mjs";
-import { activeRegistry, markBootContext, requireProjectContext } from "../context.mjs";
+import {
+  activeLibraryRegistry,
+  activeRegistry,
+  markBootContext,
+  requireProjectContext,
+} from "../context.mjs";
 import { holdForThisWorker } from "./installed-realpath.mjs";
 
 if (isMainThread || !parentPort) {
@@ -73,7 +78,7 @@ installKnownNativeModules(projectRoot);
 // test file sees.
 const registryFile = activeRegistry(context);
 if (registryFile) {
-  installRegistry(registryFile, projectRoot, sourceExts, context.libraryRegistry);
+  installRegistry(registryFile, projectRoot, sourceExts, activeLibraryRegistry(context));
 }
 installRequireHooks(
   projectRoot,
