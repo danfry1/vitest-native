@@ -60,10 +60,10 @@ function packageDir(name: string, root: string): string | null {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, "node_modules", name);
     if (fs.existsSync(path.join(candidate, "package.json"))) {
-      const dir = nodeRealpath(candidate);
-      if (fs.existsSync(path.join(dir, "package.json"))) return dir;
+      const real = nodeRealpath(candidate);
+      if (fs.existsSync(path.join(real, "package.json"))) return real;
       // The held copy is gone: the package was reinstalled during the run. Asked afresh.
-      forgetHeldPackage(dir);
+      forgetHeldPackage(real);
       return nodeRealpath(candidate);
     }
     if (dir === path.dirname(dir)) break;
