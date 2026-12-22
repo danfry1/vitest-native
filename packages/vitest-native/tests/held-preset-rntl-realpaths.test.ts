@@ -150,7 +150,10 @@ it("RNTL's hooks find the resident entry by its held real path", async () => {
 
 it("RNTL's cleanup finds the entry in a file's module graph by its held real path", async () => {
   const { entry, cleanup } = relinkedRntl("rntl-graph");
+  // The rest of the worker's state stays: Vitest reports the test's hooks through its `rpc`
+  // before `afterEach` puts the global back.
   vi.stubGlobal("__vitest_worker__", {
+    ...(globalThis as { __vitest_worker__?: object }).__vitest_worker__,
     filepath: "/a.test.ts",
     evaluatedModules: {
       getModuleById: () => undefined,
