@@ -1,5 +1,89 @@
 # vitest-native
 
+## 0.17.0
+
+### Upgrading from 0.16
+
+- **The navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` throw outside a
+  render**, as React Navigation's own hooks do. Call them inside a component or through
+  `renderHook` from `@testing-library/react-native`.
+- **Under the native engine, files Node loads for the project take its `resolve.alias` and
+  `test.alias` by Vite's rules.** `Cannot find module './x.js'` for a file that is `x.ts` is now
+  `JS_SPECIFIER_FOR_TS_SOURCE`, which names the alias to add.
+- **Overlapping and relative aliases can resolve differently**, in those files and, under either
+  engine, in a path passed to a jest-compat call such as `jest.requireActual`.
+  - The first matching alias applies, not the longest. Where two overlap, list the longer `find`
+    first.
+  - A relative replacement resolves against the requiring file, not the project root. Use an
+    absolute path to keep the old result.
+- **Under the native engine, a React Native package listed only in `peerDependencies` is compiled
+  by Node when your source, tests or setup files load it**, like a declared dependency. No action
+  needed.
+- **The mock engine reports a package loaded twice**, naming the `resolve.alias` to add. It warns
+  by default. If you set `ownership: 'error'`, which the mock engine used to ignore, the test file
+  now fails with `PACKAGE_LOADED_TWICE`.
+- Each entry below that starts with "Behaviour change:" has the details.
+
+### Minor Changes
+
+- 8978b1a: **Mock engine: a package loaded twice, its source by your test and its compiled build by a library's `require` or `import`, is now reported by name.** The copies share no state, so the library's component is not the one your test imports; Jest loads one. To load it once, add the `resolve.alias` the warning prints, so Node loads the build for both. `server.deps.inline` does not help.
+
+  - One warning per package per worker, naming both files. `reactNative({ ownership: 'error' })` fails the file with `PACKAGE_LOADED_TWICE`.
+  - Not covered: `resolve.preserveSymlinks: true`, modules `vi.resetModules()` drops, and a second build reached from a package that also hands Node an ES module of its own ([details](https://vitest-native.danfry.dev/guide/errors#PACKAGE_LOADED_TWICE)).
+
+- 3cf3cf2: **Behaviour change: the navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` now throw outside a render, as React Navigation's own hooks do, instead of returning a default.** Change a test that calls one as a plain function to call it inside a component or through `renderHook` from `@testing-library/react-native`: `const { result } = await renderHook(() => useNavigation())`.
+
+  - An error from React inside a render now propagates. The default used to hide it: with a second copy of React, `useTheme()` returned `DefaultTheme`, and the test failed later with `Unable to find an element`.
+
+- 85a661f: **Behaviour change: under the native engine, files Node loads for the project take its `resolve.alias` and `test.alias` as imports do, RegExp and relative entries included.** A Jest project's NodeNext mapper `'^(\\.{1,2}/.*)\\.js$': '$1'`, migrated to a RegExp alias, now reaches TypeScript workspace libraries Node loads. Without it, `Cannot find module './x.js'` for `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`, naming that remedy. To keep the old match for overlapping aliases, list the longer `find` first.
+
+  - Vite's rules, `jest.requireActual` included: the first matching alias applies, not the longest; a relative replacement resolves against the requiring file, not the root; `{ "~/": "/src/" }` matches `~/a`.
+  - Under the mock engine, only a path passed to a jest-compat call such as `jest.requireActual` takes aliases, and only when it is not relative or absolute and Node cannot resolve it. The first-match and relative-replacement rules apply there too.
+  - Not covered: aliases with a custom resolver or a function replacement.
+
+- 0f5e961: **Behaviour change: a React Native package your project lists only in `peerDependencies` is compiled by Node, like a declared dependency, when your source, tests or setup files load it.** Before, Vite evaluated a peer-only `expo`, so Expo's runtime ran mid-test and replaced `URL`. No action needed.
+
+  - A test loads a peer by importing it (also `jest.requireActual`, `vi.importActual`, and their mock forms), or through an installed package whose code imports it: `react-native-gesture-handler` loads `react-native`.
+  - This also applies to a run rooted in the library's example app.
+  - Not covered: a workspace sibling's peers, a peer another package lists but never imports, and peers only `vi.mock`, a config plugin or `metro.config.js` names.
+
+### Patch Changes
+
+- 9563f26: **Tests that use fixtures (`test.extend`) run again when `hangTimeout` is on, as it is by default under the hot runtime.** Each one failed before it started, with `FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern`. No action needed; `hangTimeout: false` is no longer needed as a workaround.
+
+  Thanks @ycfreeman for reporting this (#1042).
+
+- cd6c814: **Native engine: requiring an installed package again from the same directory no longer checks its file on disk while the module is still in `require.cache`.** Node answers that require from its cache too. No action needed.
+
+  - A require from another directory, and `require.resolve`, still check the file, as in Node.
+  - A file removed while cached now loads from cache when the directory that first loaded it requires it again, as in Node. A `require.resolve` from that directory first, or a reload from another directory, still checks the disk, as before.
+  - A module deleted from `require.cache` is checked again, so a rewritten file loads its new version.
+
+- 3d0497b: **Native engine: a test file looks up each installed file's real path and package, and each package's directory, once, not once per part of the engine that asks.** This mostly helps per-file isolation (`hotRuntime: false`). No action needed.
+
+  - A newly seen installed file costs one filesystem check instead of one per path segment, library mocks included.
+  - Only `node_modules` paths are held, and only by a test worker, for its life. The process running Vitest holds none, so watch mode sees a reinstalled package.
+  - A real-path lookup that fails is never held, so a file installed later in the run is still found.
+
+- a48f29c: **Fixed: with vitest-native linked or in a workspace, a rebuilt `dist/` no longer gets transforms cached by the earlier build.** Vitest's module cache key now covers the code the plugin runs when the package is outside `node_modules`, where a rebuild keeps the version: `dist/`, or `src/` when a config loads the plugin from source. No action needed. A package-manager install keeps the same key, so reinstalling the same version reuses its cache.
+- eedf946: **Native engine: a module that binds a global's name, such as react-native-svg's `class Symbol` or its own `globalThis`, now loads.** Before, code the engine adds to each module read globals by name in the module's own scope, and threw `Symbol.for is not a function` there. That code now gets what it needs from modules vitest-native serves, and the module's own bindings stay exactly as written. No action needed.
+- 3cf3cf2: **Reanimated preset: the corrected hooks, such as `useSharedValue`, no longer catch an error from React inside a render.** They still answer outside a render, as Reanimated's own Jest mock does. No action needed.
+
+  - Outside a render now means only where React cannot run a hook: before any render, between renders, or in an effect, event handler or class component.
+  - Not covered: a second copy of React still gets a fresh value on each call. The native engine refuses one resolved from another path with `PRESET_REACT_MISMATCH`.
+
+- 72dc950: **Native engine: a run whose Vitest process resolves `react-native` differently from plain Node now reuses React Native's precompiled modules instead of loading React Native file by file.** Before, they were saved where that process never looked, so every run compiled them again and warned `bounded compiler completed without a usable cache entry`. No action needed.
+
+  - React Native's and the libraries' precompiled modules are saved under the key of the files they were built from, and the run reads them there.
+  - Not covered: such a run still starts one short compiler process (about 40 ms) each time it looks them up; it compiles nothing when they are current.
+
+- bb4e50c: **A workspace library that a React Native workspace package requires from CommonJS without listing it in its dependencies is now one module, not two.** The scan that finds such a library missed forms such as `module.exports = { a: require(…) }`, `__importDefault(require(…))` and `import x = require(…)`, so `SOURCE_EVALUATED_TWICE` reported its files. No action needed.
+
+  - **Counted:** a `require()` in call or `new` arguments, assignments, member accesses, object values, computed keys and spreads, array elements, unary and binary operands, template literals, tagged templates, and a function called on the spot.
+  - **Not counted:** one inside `if`, `?:`, `&&`, `||`, `??` or their `=` forms, an optional call, any other function or getter, an async or generator function, or `import type`.
+
+Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
+
 ## 0.16.1
 
 ### Patch Changes
