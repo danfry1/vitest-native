@@ -60,9 +60,10 @@ beforeEach(() => {
   git(root, "clone", "-q", "--depth=1", `file://${origin}`, clone);
   git(clone, "config", "user.name", "test");
   git(clone, "config", "user.email", "test@example.com");
-});
+}, 60_000);
 
-describe("the public docs' branch", () => {
+// Each runs dozens of git commands, which a busy machine can take many seconds over.
+describe("the public docs' branch", { timeout: 60_000 }, () => {
   it("has the release's files, and not its workflows or main's later ones", () => {
     commit("1.1.0-rc.1", "unreleased");
     publish("1.0.0");
