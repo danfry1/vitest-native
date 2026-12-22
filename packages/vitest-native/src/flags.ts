@@ -15,8 +15,9 @@ export interface ExperimentalFlag {
   decideBy: string;
 }
 
-// Both dates moved from mid-December 2026: the timed comparison that decides them (#874)
-// failed on a load error, since fixed (#896), and has to be repeated first.
+// Both dates moved from mid-December 2026. The timed comparison that decides them (#874)
+// failed on a load error, since fixed (#896), and on speed (3-5% slower in the largest
+// app), and has to be repeated first.
 export const EXPERIMENTAL_FLAGS: readonly ExperimentalFlag[] = [
   {
     name: "experimental.ownershipModel",
