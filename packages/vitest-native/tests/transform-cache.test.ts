@@ -106,7 +106,7 @@ describe("transform disk cache", () => {
       .update(file)
       .update("\0")
       .update(src);
-    if (carriesSourceMap(file)) hash.update("\0inline-source-map-1");
+    if (carriesSourceMap(file)) hash.update("\0inline-source-map-2");
     return hash.digest("hex");
   };
 

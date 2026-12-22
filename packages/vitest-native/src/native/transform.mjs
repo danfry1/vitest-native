@@ -962,7 +962,10 @@ function transformFailure(err, file, platform) {
 // workers, and the provider calls enableSourceMaps() in the main process. A map costs
 // about half again Babel's time and several times the output's size, which a run
 // without coverage would pay for nothing.
-const SOURCE_MAP_TOKEN = "inline-source-map-1";
+//
+// Revision 2: an entry's last line (entryEnd) follows the map. An earlier version expects
+// the map at the very end, so sharing these entries would drop their files from its report.
+const SOURCE_MAP_TOKEN = "inline-source-map-2";
 let sourceMapsEnabled = false;
 
 /** The main process's coverage provider compiles for the report as the workers did. */

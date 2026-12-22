@@ -69,6 +69,10 @@ function writesIn(file: string, code: string): string[] {
     )
       for (const s of node.specifiers)
         if (s.type === "ImportSpecifier") fsNames.set(s.local.name, s.imported.name);
+    if (node.type === "VariableDeclarator" && node.id.type === "ObjectPattern")
+      for (const p of node.id.properties)
+        if (p.type === "Property" && p.value.type === "Identifier")
+          fsNames.set(p.value.name, p.key.name);
     if (node.type === "CallExpression") {
       const { callee } = node;
       const name =
@@ -116,6 +120,7 @@ describe("the search for writes", () => {
     ],
     ["imported by name", `import { writeFile } from "node:fs/promises"; writeFile(a, b);`],
     ["imported under another name", `import { renameSync as mv } from "fs"; mv(a, b);`],
+    ["taken from fs", `const { writeFileSync: w } = fs; w(a, b);`],
     ["opened for writing", `fs.openSync(path.join(a, b), "w");`],
   ])("finds one %s", (_, code) => {
     expect(writesIn("a.ts", code)).toHaveLength(1);
