@@ -113,7 +113,7 @@ through the jest-compat layer. See [migrating from Jest](https://vitest-native.d
 | Vitest | 5.x (5.1.0 or later recommended) |
 | Vite | ^8.0.5 |
 | React | 19 or later |
-| React Native | 0.86–0.88 |
+| React Native | 0.86–0.89 |
 | Expo SDK | 57 and 58 |
 | React Native Testing Library | 13.x or 14.x (optional) |
 
