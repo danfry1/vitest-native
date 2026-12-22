@@ -6,6 +6,7 @@ import { VitestNativeError } from "../errors.mjs";
 import { esmExportNames } from "./esm-export-names.js";
 import { builtInPreset } from "./built-in.js";
 import { projectContext } from "../context.mjs";
+import { forgetHeldPackage, nodeRealpath } from "../native/installed-realpath.mjs";
 
 // Skia draws through a JSI binding to its C++, which throws at import in Node
 // ("Native Skia Module failed to correctly install JSI Bindings"). Skia supports tests
@@ -53,12 +54,18 @@ const OPT_OUT =
  * through require(): under the mock engine, once a preset module's require() bridge is
  * installed, a request for the package resolves to the module's virtual id
  * (cjs-bridge.ts), and an `exports` map may not expose `./package.json`. Returned in
- * Node's spelling (fs.realpathSync), the directory require() is given.
+ * Node's spelling (nodeRealpath), the directory require() is given.
  */
 function packageDir(name: string, root: string): string | null {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, "node_modules", name);
-    if (fs.existsSync(path.join(candidate, "package.json"))) return fs.realpathSync(candidate);
+    if (fs.existsSync(path.join(candidate, "package.json"))) {
+      const real = nodeRealpath(candidate);
+      if (fs.existsSync(path.join(real, "package.json"))) return real;
+      // The held copy is gone: the package was reinstalled during the run. Asked afresh.
+      forgetHeldPackage(real);
+      return nodeRealpath(candidate);
+    }
     if (dir === path.dirname(dir)) break;
   }
   // A layout without node_modules directories (Yarn Plug'n'Play) resolves only
