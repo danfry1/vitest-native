@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error — runtime .mjs outside the package, no types
 import { classify, GROUPS, RULES } from "../../../.github/scripts/classify-change.mjs";
 // @ts-expect-error — runtime .mjs, no types
 import { HERO_RUN, SNIPPET_FILES, SNIPPET_PAGES } from "../scripts/doc-snippets.mjs";
+import { gitFixture } from "./git-fixture";
 
 // .github/scripts/classify-change.mjs decides which gate jobs a change runs. Only a pull
 // request is narrowed; a merge-queue group is classified as docs-only like a pull
@@ -166,37 +166,38 @@ describe("change-based selection", () => {
   });
 });
 
-function repoWith(changed: Record<string, string>) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vn-classify-"));
-  roots.push(root);
-  const git = (...args: string[]) =>
-    spawnSync("git", args, { cwd: root, encoding: "utf8" }).stdout.trim();
-  const write = (files: Record<string, string>) => {
-    for (const [file, text] of Object.entries(files)) {
-      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      fs.writeFileSync(path.join(root, file), text);
-    }
-    git("add", "-A");
-  };
-  git("init", "-q", "-b", "main");
-  git("config", "user.email", "ci@example.invalid");
-  git("config", "user.name", "ci");
-  write({ "README.md": "base\n" });
-  git("commit", "-qm", "base");
-  git("checkout", "-qb", "topic");
-  write(changed);
-  git("commit", "-qm", "change");
-  const head = git("rev-parse", "HEAD");
-  // main moves on after the branch point; its files are not the pull request's.
-  git("checkout", "-q", "main");
-  write({ [`${P}src/native/loader.mjs`]: "// main moved\n" });
-  git("commit", "-qm", "main moved");
-  return { root, base: git("rev-parse", "HEAD"), head };
-}
+// One repository for every test below (#943). Each pull request is a branch from `base`;
+// main moves on after the branch point, and its files are not the pull request's.
+const CORE = "export const a = 1;\n".repeat(20);
+let repo: ReturnType<typeof gitFixture>;
+beforeAll(() => {
+  const topic = (name: string, files: Record<string, string | null>, parent = "base") => ({
+    name,
+    branch: name,
+    parent,
+    files,
+  });
+  repo = gitFixture("vn-classify-", [
+    { name: "base", branch: "main", files: { "README.md": "base\n" } },
+    topic("unit-test", { [`${P}tests/a.test.ts`]: "\n" }),
+    topic("docs", { "README.md": "edited\n", ".changeset/x.md": "---\n---\n" }),
+    topic("readme", { "README.md": "edited\n" }),
+    topic("core", { [`${P}src/native/core.mjs`]: CORE }),
+    topic("move", { [`${P}src/native/core.mjs`]: null, [`${P}src/cli/core.mjs`]: CORE }, "core"),
+    {
+      name: "main moved",
+      branch: "main",
+      files: { [`${P}src/native/loader.mjs`]: "// main moved\n" },
+    },
+  ]);
+  roots.push(repo.root);
+});
 
-function cli(event: string, repo: ReturnType<typeof repoWith>) {
-  const output = path.join(repo.root, "github-output");
-  const run = spawnSync(process.execPath, [script, event, repo.base, repo.head], {
+let outputs = 0;
+/** The outputs the script writes for a pull request from `base` to `head`. */
+function cli(event: string, head: string, base = "main moved") {
+  const output = path.join(repo.root, `github-output-${++outputs}`);
+  const run = spawnSync(process.execPath, [script, event, repo.sha[base], repo.sha[head]], {
     cwd: repo.root,
     encoding: "utf8",
     env: { ...process.env, GITHUB_OUTPUT: output },
@@ -213,7 +214,7 @@ function cli(event: string, repo: ReturnType<typeof repoWith>) {
 
 describe("classify-change.mjs", () => {
   it("classifies the pull request's own files, against its merge base", () => {
-    const out = cli("pull_request", repoWith({ [`${P}tests/a.test.ts`]: "\n" }));
+    const out = cli("pull_request", "unit-test");
     expect(out).toEqual({
       "docs-only": "false",
       full: "true",
@@ -227,29 +228,20 @@ describe("classify-change.mjs", () => {
   });
 
   it("treats a docs-only merge-queue group like a docs-only pull request", () => {
-    const repo = repoWith({ "README.md": "edited\n", ".changeset/x.md": "---\n---\n" });
-    expect(cli("pull_request", repo)["docs-only"]).toBe("true");
-    expect(cli("merge_group", repo)["docs-only"]).toBe("true");
+    expect(cli("pull_request", "docs")["docs-only"]).toBe("true");
+    expect(cli("merge_group", "docs")["docs-only"]).toBe("true");
   });
 
   it("runs everything for a push to main", () => {
-    const out = cli("push", repoWith({ "README.md": "edited\n" }));
+    const out = cli("push", "readme");
     expect(out).toMatchObject({ "docs-only": "false", full: "true", rn: "true", unit: "false" });
   });
 });
 
 describe("classify-change.mjs renames", () => {
   it("counts a moved file's old path, so moving code out of a gated path still runs it", () => {
-    const repo = repoWith({ [`${P}src/native/core.mjs`]: "export const a = 1;\n".repeat(20) });
-    const git = (...args: string[]) =>
-      spawnSync("git", args, { cwd: repo.root, encoding: "utf8" }).stdout.trim();
-    git("checkout", "-q", repo.head);
-    const base = git("rev-parse", "HEAD");
-    git("checkout", "-qb", "move");
-    fs.mkdirSync(path.join(repo.root, `${P}src/cli`), { recursive: true });
-    git("mv", `${P}src/native/core.mjs`, `${P}src/cli/core.mjs`);
-    git("commit", "-qm", "move");
-    const out = cli("pull_request", { root: repo.root, base, head: git("rev-parse", "HEAD") });
+    // The move keeps the file's text, so git would pair the two paths as a rename.
+    const out = cli("pull_request", "move", "core");
     expect(out).toMatchObject({
       full: "true",
       native: "true",

@@ -24,6 +24,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { projectContext } from "../context.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
 
 /** Where React Native's JavaScript lives, relative to the package root. */
 export const REACT_NATIVE_SOURCE_DIRS = ["Libraries", "src"];
@@ -176,9 +177,9 @@ export function scanReactNativeModuleRequests(reactNativeRoot) {
 export function reactNativeRootFor(projectRoot) {
   try {
     const req = createRequire(path.join(projectRoot, "package.json"));
-    // Node's spelling (fs.realpathSync), as Node reports React Native's files; the ownership
+    // Node's spelling (nodeRealpath), as Node reports React Native's files; the ownership
     // policy matches this root in its other spellings too (root-spelling.mjs).
-    return path.dirname(fs.realpathSync(req.resolve("react-native/package.json")));
+    return path.dirname(nodeRealpath(req.resolve("react-native/package.json")));
   } catch {
     return null;
   }

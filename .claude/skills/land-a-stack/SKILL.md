@@ -5,11 +5,9 @@ description: Merge a pull request or a stack of dependent ones into main without
 
 # Land a stack
 
-1. **Check the squash commit's text for closing keywords** (`fixes`, `closes`, `resolves`
-   and their forms). Each one closes its issue or pull request when the commit reaches main;
-   keep them for the issue this PR fixes and write "see #N" for the rest.
-2. **Squash-merge each PR** once its own CI is green and it has been reviewed. Merge one PR at
-   a time: merging two at once leaves each behind the other.
+1. **Check the squash commit's text for closing keywords** (AGENTS.md, "Conventions").
+2. **Squash-merge each PR, one at a time, when AGENTS.md's "Merging" conditions hold.**
+   Merging two at once leaves each behind the other.
 3. **After a base PR is squash-merged, merge in two steps.** First merge the base PR's final
    branch tip into the next PR, then merge `origin/main`. Merging main alone uses an old
    merge base, and the stack's stale copy of the base wins silently in hunks that do not
@@ -36,13 +34,11 @@ description: Merge a pull request or a stack of dependent ones into main without
 8. **Reinstall before trusting a failure:** `bun install --frozen-lockfile` after merging
    main, because fixtures are copied at install time.
 9. **Get an independent merge review.** Someone who did not write the branch reads the
-   merge result's diff against main before it is pushed.
+   merge result's diff against main before it is pushed (AGENTS.md, "Merging").
 10. **Never check main out into a branch worktree.** `git checkout origin/main -- .`
    overwrites every tracked file. Read main with `git show origin/main:<path>`, or work in a
    fresh worktree.
-11. **Don't use `git stash`.** Every worktree of the repository shares one stash, so `git stash
-   pop` can apply another worktree's changes. Commit work in progress to your branch, or make a
-   scratch copy with `git worktree add`.
+11. **Don't use `git stash`** (AGENTS.md, "Traps").
 12. **When main turns red after a merge, rerun the last green run of the old commit** before
     blaming the merge. An unpinned upstream or a freshly published package (a registry 404
     on a minutes-old tarball) looks exactly like a bad merge.

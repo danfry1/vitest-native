@@ -29,8 +29,10 @@ and ADR-0005; `'resolution'`, with the ownership predicate, comes later.
   loads it too, instead of `main`.
 - **An alias a worker cannot apply is refused** at startup, by name (a custom resolver,
   a function replacement), instead of applying in Vite only.
-- **RegExp aliases and tsconfig `paths` apply on Node's side too**, including in
-  `jest.requireActual`: the resolver's record is the only alias record the workers get.
+- **The aliases apply to installed libraries' requests too**, as Jest's `moduleNameMapper`
+  does. With the flag off, Node applies them (string, RegExp and tsconfig `paths`, in Vite's
+  order) only to what project and workspace files require. Under the flag, the resolver's
+  record is the only alias record the workers get.
 - **React Native's own requires of installed packages** (`react`, `invariant`, ...) are
   resolved by the same resolver when the precompiled registry is built, from the React
   Native file that asks, and baked in: a worker resolves none of them at run time. The
@@ -115,6 +117,58 @@ distinct request, and write each request answered differently as one JSON line t
 
 The ESM loader writes none. Without `diagnostics` the second resolution is not made.
 
+## Which installed packages Node compiles
+
+These rules apply with the flag on or off. Node owns, and compiles where needed, every
+installed package that depends on React Native, whether or not the project declares it
+(ADR-0004 rule 5). Two rules decide which other packages join that set:
+
+- **Dependencies are walked from what the run declares.** The packages the project
+  declares, the peers its own source imports, packages named in `transform`, and the
+  workspace members it reaches seed a walk through runtime `dependencies`, and every
+  package the walk reaches is compiled. A project's peer counts as declared only when its
+  source imports it (#977: a library listing `expo` only as a peer, whose import Vite
+  loaded while Node loaded the files expo requires), so a peer-only `expo` the source never
+  imports does not install Expo's runtime (#432). As for declared dependencies, the run's
+  own manifests and those above it count: a run rooted in a library's example app reads
+  the library's peers, since the example loads the library's source. A workspace
+  sibling's peers do not. Each
+  installed copy is walked: a package installed twice (hoisted, and nested where another
+  version is needed) loads each copy's own dependencies.
+- **A detected package the run does not declare is not walked:** one found only because it
+  is installed, or one only a sibling declares. Walking them added each such package's
+  whole closure, which grew projects that declare little and share `node_modules` with an
+  app: a project that declares only React Native beside an Expo app went from 17 packages
+  to 137, and a library root with its example app from 24 to 140. Instead, when Node cannot
+  run a file of one of their dependencies as published (untranspiled JSX, Flow or
+  TypeScript, or an ES module with a relative import that leaves out `.js` or `/index.js`), the run fails with
+  `UNDECLARED_DEPENDENCY_UNCOMPILED` before any of the file runs. The error names the
+  dependency, the package that pulled it in, and `transform: ['<dependency>']`.
+- **A peer is followed when the package loads it,** optional or required: installed where
+  the package resolves it, React Native, and imported or required by the files its runtime
+  entries reach. Optional decides only whether a peer is installed; once it resolves, the
+  package's import loads it, as under Metro and Jest (#975: a workspace library listing
+  `expo` as an optional peer, whose import left expo's dependencies uncompiled). A required
+  peer that is detected in its own right is followed too. A workspace member's own optional
+  React Native peer is followed without reading its imports: workspace source is TypeScript
+  of any shape (`./thing.js` naming `thing.ts`, a `main` naming an unbuilt `dist/`), and an
+  import the scan misses would leave the peer's dependencies uncompiled. The scan maps a
+  `.js`, `.mjs` or `.cjs` import to its TypeScript source. An installed package's optional
+  peer it never loads (expo's web peers) is not followed: it is detected like any installed
+  package, and its dependencies are walked only when some other edge reaches it.
+
+Measured with these rules (packages Node compiles, before and after):
+
+| Project                                                  | Before | After |
+| -------------------------------------------------------- | ------ | ----- |
+| An installed Expo SDK 54 app with expo-router            | 332    | 333   |
+| A second Expo app                                        | 142    | 142   |
+| A project that declares only React Native, beside an app | 17     | 17    |
+| A library root with its example app                      | 24     | 24    |
+
+The one package added on the Expo app is the dependency of a second installed copy of a
+package, which the walk, keyed by name, used to skip.
+
 ## Precedence
 
 Unchanged from the flag off, in order: a test's `vi.mock`, a preset's shadow (virtual
@@ -142,7 +196,8 @@ ADR-0001 allows two behaviour-change flags at a time.
 
 | Flag                          | Since  | Decide by  |
 | ----------------------------- | ------ | ---------- |
-| `experimental.ownershipModel` | 0.15.0 | 2026-12-15 |
+| `experimental.ownershipModel` | 0.15.0 | 2027-01-31 |
+| `experimental.nodeMocks`      | 0.15.0 | 2027-01-31 |
 
 Library-mock re-lands ship as ordinary releases on `next`, one library at a time, not
 as flags. The table in `src/flags.ts` is the source of truth; `tests/flags.test.ts`

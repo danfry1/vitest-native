@@ -17,7 +17,11 @@ async function configure(ownershipModel: "resolver" | "resolution") {
   const root = process.cwd();
   const plugin = reactNative({ engine: "native", experimental: { ownershipModel } }) as any;
   const config = await runPluginConfig(plugin, { root });
-  const viteConfig = await resolveConfig({ root, configFile: false }, "serve");
+  // The project's resolved Vite config carries what config() returned, its ownership
+  // holder included.
+  const viteConfig = Object.assign(await resolveConfig({ root, configFile: false }, "serve"), {
+    vitestNativeOwnership: config.vitestNativeOwnership,
+  });
   const provided = new Map<string, any>();
   const closers: (() => unknown)[] = [];
   const fetched: string[] = [];

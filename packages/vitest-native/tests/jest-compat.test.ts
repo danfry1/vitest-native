@@ -33,11 +33,16 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     const t = plugin.transform as (this: any, c: string, i: string) => unknown;
     return t.call({ parse, resolve }, code, id);
   };
-  /** The output after the setup accessor, which a file using a factory starts with. */
+  /**
+   * The output between the setup accessor, which a file using a factory starts with, and
+   * the import of `vi` a file that does not import it ends with (#818).
+   */
   const body = (code: string) => {
     expect(code.startsWith(SETUP_ACCESSOR)).toBe(true);
-    return code.slice(SETUP_ACCESSOR.length);
+    expect(code.endsWith(IMPORT_VI)).toBe(true);
+    return code.slice(SETUP_ACCESSOR.length, -IMPORT_VI.length);
   };
+  const IMPORT_VI = '\nimport { vi } from "vitest";\n';
   const hoistRe = /\b(?:vi|vitest)\s*\.\s*(?:mock|unmock|hoisted|doMock|doUnmock)\s*\(/;
 
   it("turns a jest.mock / jest.unmock inside a function into vi.doMock / vi.doUnmock (#573)", () => {
@@ -96,6 +101,215 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].expression.arguments[1].type).toBe("ArrowFunctionExpression");
     expect(calls[0].expression.arguments[1].params).toHaveLength(0);
+  });
+
+  // babel-plugin-jest-hoist follows `jest` imported from @jest/globals under any local
+  // name; `import { jest as mockJest }` was not hoisted or registered (#833).
+  describe("the jest object under another name", () => {
+    const registered = (out: string, spec: string) =>
+      expect(body(out)).toContain(
+        `vi.hoisted(() => globalThis.__vnJestMock?.(import.meta.url, '${spec}'`,
+      );
+
+    it.each([
+      ["a renamed import", "import { jest as mockJest } from '@jest/globals';", "mockJest"],
+      ["a namespace import", "import * as globals from '@jest/globals';", "globals.jest"],
+      ["a string-named import", "import { 'jest' as mockJest } from '@jest/globals';", "mockJest"],
+      [
+        "the jest-compat shim",
+        "import { jest as j } from 'vitest-native/jest-compat/jest-globals';",
+        "j",
+      ],
+      [
+        "a destructured require",
+        "const { jest: mockJest } = require('@jest/globals');",
+        "mockJest",
+      ],
+      ["a required namespace", "const globals = require('@jest/globals');", "globals.jest"],
+      ["a require's jest member", "const mockJest = require('@jest/globals').jest;", "mockJest"],
+    ])("hoists and registers a mock made through %s", (_form, binding, ref) => {
+      const out = run(
+        [binding, `${ref}.mock('./a', () => ({ a: ${ref}.fn() }));`, `${ref}.unmock('b');`].join(
+          "\n",
+        ),
+      ).code;
+      registered(out, "./a");
+      expect(out).toContain("vi.mock('./a', () => __vn_jest_compat__(\"__vnJestMocked\")");
+      expect(out).toContain("vi.unmock((globalThis.__vnJestUnmock?.(import.meta.url, 'b'), 'b'));");
+      expect(out).not.toContain(`${ref}.mock(`);
+      // The factory still reads the binding it was written with.
+      expect(out).toContain(`({ a: ${ref}.fn() })`);
+    });
+
+    it("makes a renamed jest.mock inside a function a doMock", () => {
+      const out = run(
+        [
+          "import { jest as mockJest } from '@jest/globals';",
+          "const setup = () => { mockJest.mock('./a', () => ({ a: 1 })); };",
+        ].join("\n"),
+      ).code;
+      expect(out).toMatch(/vi\.doMock\('\.\/a'/);
+    });
+
+    it("moves a renamed jest.requireActual of project source to Vite", async () => {
+      const out = await run(
+        [
+          "import { jest as mockJest } from '@jest/globals';",
+          "mockJest.mock('./api', () => ({ ...mockJest.requireActual('./api'), x: 1 }));",
+        ].join("\n"),
+      );
+      expect(out.code).toContain("await vi.importActual('./api')");
+    });
+
+    it("leaves a mock method of anything else alone", () => {
+      expect(
+        run(
+          [
+            "import { jest as mockJest } from 'other';",
+            "mockJest.mock('./a', () => ({}));",
+            "api.mock('./b');",
+          ].join("\n"),
+        ),
+      ).toBeNull();
+    });
+
+    it.each([
+      ["a further name", "const j = mockJest;", "j.mock('./a');", "const j = mockJest", "j.mock"],
+      [
+        "a destructured method",
+        "const { mock } = mockJest;",
+        "mock('./a');",
+        "{ mock } = mockJest",
+        "mock",
+      ],
+      [
+        "a method's alias",
+        "const hoist = mockJest.doMock;",
+        "hoist('./a');",
+        "hoist = mockJest.doMock",
+        "hoist",
+      ],
+      [
+        "the global's further name",
+        "const j = jest;",
+        "j.unmock('./a');",
+        "const j = jest",
+        "j.unmock",
+      ],
+    ])("fails by name for a mock call through %s", (_form, alias, call, shown, name) => {
+      let thrown: any;
+      try {
+        run(["import { jest as mockJest } from '@jest/globals';", alias, call].join("\n"));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown?.code).toBe("JEST_BINDING_NOT_FOLLOWED");
+      expect(thrown.message).toContain(shown.startsWith("const") ? shown.slice(6) : shown);
+      expect(thrown.message).toContain("foo.test.tsx:2");
+      expect(thrown.message).toContain(`\`${name}(…)\` call on line 3`);
+    });
+
+    it("lets a further name be used for anything but a mock call", () => {
+      expect(() =>
+        run(["const j = jest;", "const fn = j.fn();", "jest.mock('./a', () => ({}));"].join("\n")),
+      ).not.toThrow();
+    });
+
+    // requireActual is never hoisted, so it works at run time under any name, as in Jest.
+    it.each([
+      ["a destructured requireActual", "const { requireActual } = jest;", "requireActual('./x');"],
+      ["requireActual's alias", "const actual = jest.requireActual;", "actual('./x');"],
+      ["a further name's requireActual", "const j = jest;", "j.requireActual('./x');"],
+    ])("lets %s through", (_form, alias, call) => {
+      expect(() => run([alias, call, "jest.mock('./a', () => ({}));"].join("\n"))).not.toThrow();
+    });
+
+    it("reports a Program-level alias even in a file with no jest.mock( text", () => {
+      expect(() => run(["const j = jest;", "j.mock('./a');"].join("\n"))).toThrow(
+        expect.objectContaining({ code: "JEST_BINDING_NOT_FOLLOWED" }),
+      );
+      expect(() => run(["const hoist = jest.doMock;", "hoist('./a');"].join("\n"))).toThrow(
+        expect.objectContaining({ code: "JEST_BINDING_NOT_FOLLOWED" }),
+      );
+    });
+
+    it("leaves a local mock() alone: another function's destructure, a parameter, a local", () => {
+      const local = [
+        "function a() { const { mock } = jest; return mock; }",
+        "function b(mock) { mock('./x'); }",
+        "function c() { const j = jest; }",
+        "function d(j) { j.mock('./y'); }",
+        "jest.fn();",
+        // A global helper of the same name: only a Program-level alias is followed.
+        "mock('./w');",
+      ].join("\n");
+      expect(() => run(local)).not.toThrow();
+      const shadowed = [
+        "const { mock } = jest;",
+        "function b(mock) { mock('./x'); }",
+        "{ const mock = () => {}; mock('./y'); }",
+        "try {} catch (mock) { mock('./z'); }",
+        "function g() { if (1) { var mock = () => {}; } mock('./v'); }",
+        "const j = jest;",
+        "function e(j) { j.mock('./u'); }",
+      ].join("\n");
+      expect(() => run(shadowed)).not.toThrow();
+      expect(() => run(`${shadowed}\nmock('./a');`)).toThrow(
+        expect.objectContaining({ code: "JEST_BINDING_NOT_FOLLOWED" }),
+      );
+    });
+
+    it("leaves an alias that is reassigned alone", () => {
+      expect(() =>
+        run(["let j = jest;", "j = makeOther();", "j.mock('./a');"].join("\n")),
+      ).not.toThrow();
+    });
+
+    it("does not rewrite a namespace or a renamed jest that a parameter shadows", () => {
+      const out = run(
+        [
+          "import * as g from '@jest/globals';",
+          "import { jest as mockJest } from '@jest/globals';",
+          "function f(g, mockJest) { g.jest.mock('./a', () => ({})); mockJest.mock('./c'); }",
+          "g.jest.mock('./b', () => ({}));",
+        ].join("\n"),
+      ).code;
+      expect(out).toContain("g.jest.mock('./a'");
+      expect(out).toContain("mockJest.mock('./c')");
+      expect(out).toContain("vi.mock('./b'");
+    });
+
+    it("leaves a jest imported from another module alone", () => {
+      expect(
+        run(["import { jest } from 'other';", "jest.mock('./a', () => ({}));"].join("\n")),
+      ).toBeNull();
+    });
+
+    it("parses only a file that names jest and a mock method", () => {
+      const t = plugin.transform as (this: any, c: string, i: string) => unknown;
+      let parsed = 0;
+      const counting = (code: string) => {
+        parsed += 1;
+        return parse(code);
+      };
+      const id = "/proj/src/foo.test.tsx";
+      t.call({ parse: counting, resolve }, "import { expect } from '@jest/globals';", id);
+      t.call({ parse: counting, resolve }, "api.mock('./a');", id);
+      t.call({ parse: counting, resolve }, "jest.fn(); const x = 1;", id);
+      // A mock function's record names `mock`, but no hoisted method.
+      t.call(
+        { parse: counting, resolve },
+        "const fn = jest.fn(); fn(); expect(fn.mock.calls).toHaveLength(1); fn.mock .results;",
+        id,
+      );
+      expect(parsed).toBe(0);
+      t.call(
+        { parse: counting, resolve },
+        "import { jest as j } from '@jest/globals'; j.mock('./a');",
+        id,
+      );
+      expect(parsed).toBe(1);
+    });
   });
 
   describe("a factory's require of project source", () => {
@@ -269,6 +483,29 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
         expect(await runIn(partial("@shared/util"))).toContain(viaVite("'@shared/util'"));
       });
 
+      it("asks for the policy of its own project, whose resolved config holds it", async () => {
+        // One reactNative() can serve several projects, each with its own policy on its
+        // config: the stub answers with this project's only when handed this config.
+        const owned = jestMockTransform();
+        const config: Record<string, unknown> = { test: { server: { deps: {} } } };
+        const native = {
+          name: "vitest-native",
+          api: {
+            nativeOwnership: (asked: unknown) =>
+              asked === config ? { decideFile } : { decideFile: () => ({ owner: "vite" }) },
+          },
+        };
+        config.plugins = [native, owned];
+        (owned.configResolved as (c: unknown) => void)(config);
+        const t = owned.transform as (this: any, c: string, i: string) => any;
+        const out = await t.call(
+          { parse, resolve: resolveOwned },
+          partial("@ui/button"),
+          "/proj/src/foo.test.tsx",
+        );
+        expect(out.code).not.toContain("importActual");
+      });
+
       it("leaves source a server.deps.external pattern names, unless an inline one does", async () => {
         const external = [/\/shared\//];
         expect(await runIn(partial("@shared/util"), { external })).not.toContain("importActual");
@@ -288,6 +525,22 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
     expect(body(out!.code)).toContain('__vn_jest_compat__("__vnInteropMock")(');
     expect(out!.code).not.toContain("__vnJestMock");
     expect(hoistRe.test(out!.code)).toBe(true);
+  });
+
+  // The accessor runs in the test file's scope, where a global's name may be declared.
+  it("names jestCompatSetup in a file that declares Object and Error", () => {
+    const accessor = new Function(
+      "vi",
+      `class Object {}\nclass Error {}\n${SETUP_ACCESSOR}; return __vn_jest_compat__;`,
+    )({ hoisted: (fn: () => unknown) => fn() });
+    let error: any;
+    try {
+      accessor("__vnJestMocked");
+    } catch (e) {
+      error = e;
+    }
+    expect(isVitestNativeError(error)).toBe(true);
+    expect(error.code).toBe("JEST_COMPAT_SETUP_MISSING");
   });
 
   // Without the setup the factory used to fail with "__vnJestMocked is not a function".
@@ -319,7 +572,7 @@ describe("jest-compat: jestMockTransform (hoist + CJS interop)", () => {
 
   it("leaves a factory-less mock as it is", () => {
     const out = run("jest.mock('m')");
-    expect(out!.code).toBe("vi.mock('m')");
+    expect(out!.code).toBe(`vi.mock('m')${IMPORT_VI}`);
   });
 
   it("leaves non-hoistable jest.* calls untouched", () => {

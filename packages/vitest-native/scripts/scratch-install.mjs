@@ -81,8 +81,15 @@ export function lockedVersions(lock) {
   return versions;
 }
 
-/** Every range a lockfile's tree asks for: name → its ranges. */
-export function requestedRanges(lock) {
+/** A lockfile entry's metadata: its dependency ranges. */
+const entryMeta = (entry) =>
+  entry.find((part) => part && typeof part === "object" && !Array.isArray(part));
+
+/**
+ * Every range a lockfile's tree asks for: name → its ranges. A package named in `replaced`
+ * asks with the metadata given there, the copy an override will put in its place.
+ */
+export function requestedRanges(lock, replaced = new Map()) {
   const ranges = new Map();
   const add = (deps) => {
     for (const [name, range] of Object.entries(deps ?? {})) {
@@ -94,7 +101,8 @@ export function requestedRanges(lock) {
     for (const field of RANGE_FIELDS) add(workspace[field]);
   }
   for (const entry of Object.values(lock.packages ?? {})) {
-    const meta = entry.find((part) => part && typeof part === "object" && !Array.isArray(part));
+    const name = splitId(entry[0])?.name;
+    const meta = replaced.has(name) ? replaced.get(name) : entryMeta(entry);
     for (const field of RANGE_FIELDS) add(meta?.[field]);
   }
   return ranges;
@@ -104,30 +112,47 @@ export function requestedRanges(lock) {
  * The repository's version for each scratch package it resolves to exactly one version,
  * where that version satisfies every range the scratch tree requests. The top level is
  * the approval's, so it is never overridden.
+ *
+ * A range is judged as the tree will ask for it once the overrides apply: an overridden
+ * package asks with the repository's copy's ranges, not the scratch copy's. So a chain
+ * settles in one pass, not one link per resolution: with a newer `@babel/*` line in the
+ * scratch tree, each package asked `^7.29.13` of the next until its asker was itself
+ * overridden, and a chain six deep outran the resolution rounds.
  */
 export function chooseOverrides({ repoLock, scratchLock, topLevel, satisfies }) {
   const repo = lockedVersions(repoLock);
-  const ranges = requestedRanges(scratchLock);
-  const candidates = [];
-  for (const [name, resolved] of lockedVersions(scratchLock)) {
-    if (topLevel.has(name)) continue;
-    const repoVersions = repo.get(name);
-    if (repoVersions?.size !== 1) continue;
-    const [version] = repoVersions;
-    if (resolved.size === 1 && resolved.has(version)) continue; // already the repository's
-    candidates.push({ name, version, wanted: [...(ranges.get(name) ?? [])] });
-  }
-  const pairs = candidates.flatMap(({ version, wanted }) => wanted.map((r) => [version, r]));
-  const verdicts = satisfies(pairs);
-  let start = 0;
+  const repoMeta = new Map(
+    Object.values(repoLock.packages ?? {}).map((entry) => [entry[0], entryMeta(entry)]),
+  );
+  const scratch = lockedVersions(scratchLock);
   const overrides = {};
-  for (const { name, version, wanted } of candidates) {
-    // Slice, not every() with a running index: every() stops at the first false and
-    // would misalign the verdicts of every candidate after it.
-    const own = verdicts.slice(start, (start += wanted.length));
-    if (own.every(Boolean)) overrides[name] = version;
+  const replaced = new Map();
+  for (;;) {
+    const ranges = requestedRanges(scratchLock, replaced);
+    const candidates = [];
+    for (const [name, resolved] of scratch) {
+      if (topLevel.has(name) || name in overrides) continue;
+      const repoVersions = repo.get(name);
+      if (repoVersions?.size !== 1) continue;
+      const [version] = repoVersions;
+      if (resolved.size === 1 && resolved.has(version)) continue; // already the repository's
+      candidates.push({ name, version, wanted: [...(ranges.get(name) ?? [])] });
+    }
+    const pairs = candidates.flatMap(({ version, wanted }) => wanted.map((r) => [version, r]));
+    const verdicts = satisfies(pairs);
+    let start = 0;
+    let added = false;
+    for (const { name, version, wanted } of candidates) {
+      // Slice, not every() with a running index: every() stops at the first false and
+      // would misalign the verdicts of every candidate after it.
+      const own = verdicts.slice(start, (start += wanted.length));
+      if (!own.every(Boolean)) continue;
+      overrides[name] = version;
+      replaced.set(name, repoMeta.get(`${name}@${version}`));
+      added = true;
+    }
+    if (!added) return overrides;
   }
-  return overrides;
 }
 
 /**
@@ -169,7 +194,7 @@ export function otherCopies(lock, name, version) {
   for (const [key, entry] of Object.entries(lock.packages ?? {})) {
     const split = splitId(entry[0]);
     if (split?.name === name && split.spec !== version) copies.push(`${entry[0]} at ${key}`);
-    const meta = entry.find((part) => part && typeof part === "object" && !Array.isArray(part));
+    const meta = entryMeta(entry);
     for (const field of RANGE_FIELDS) {
       const range = meta?.[field]?.[name];
       if (range !== undefined) askers.push(`${entry[0]} ${field} ${range}`);

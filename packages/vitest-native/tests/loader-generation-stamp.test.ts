@@ -10,9 +10,9 @@ import { createNativeOwnershipPolicy } from "../src/native/ownership.mjs";
 // Under the hot runtime the loader stamps a per-file generation (?vnhot=N) on what Node
 // should evaluate again in the next test file. Outside node_modules that is decided by
 // the ownership policy, not by where the file sits: a workspace library Node loads and
-// resets per file is stamped; the project's own source (Vite's), a vendored React Native
-// and anything the policy does not give Node, such as a linked engine or test runner,
-// are not. Inside node_modules the rule is unchanged.
+// resets per file is stamped; the project's own source (Vite's) and anything the policy
+// does not give Node, such as a linked engine or test runner, are not. React Native,
+// installed or vendored, is stamped: it runs again for every file.
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-generation-stamp-")));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 const write = (rel: string, source = "") => {
@@ -90,7 +90,6 @@ describe("hot generation stamp", () => {
 
   it("does not stamp a file outside node_modules that Node does not own per file", () => {
     expect(stamped("src/app.ts")).toBe(false);
-    expect(stamped("vendor/react-native/index.js")).toBe(false);
     expect(stamped("tools/vitest-native/dist/index.mjs")).toBe(false);
   });
 
@@ -102,8 +101,13 @@ describe("hot generation stamp", () => {
 
   it("keeps the node_modules rule: packages stamped, the resident runtime not", () => {
     expect(stamped("node_modules/plain-pkg/index.js")).toBe(true);
-    for (const name of ["react", "react-native", "vitest", "chai"]) {
+    for (const name of ["react", "vitest", "chai"]) {
       expect(stamped(`node_modules/${name}/index.js`), name).toBe(false);
     }
+  });
+
+  it("stamps React Native, installed or vendored", () => {
+    expect(stamped("node_modules/react-native/index.js")).toBe(true);
+    expect(stamped("vendor/react-native/index.js")).toBe(true);
   });
 });

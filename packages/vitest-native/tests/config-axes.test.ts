@@ -660,11 +660,19 @@ describe("the ownershipModel axis", () => {
     );
   });
 
-  it("a flag-on run that drops the flag fails aliased-sibling-regex instead of matching its entry", () => {
-    // The regex-alias failure is known for the flag off only. A 'resolver' run whose
-    // workspace never passed the flag on (the fixture ignoring AXIS_OWNERSHIP_MODEL)
-    // shows the flag-off failure, and that must be a regression, not a known failure.
-    const known = readKnownFailing();
+  it("a flag-on run that drops the flag fails an entry known for the flag off only", () => {
+    // A 'resolver' run whose workspace never passed the flag on (the fixture ignoring
+    // AXIS_OWNERSHIP_MODEL) shows the flag-off failure, and that must be a regression,
+    // not a known failure.
+    const known = [
+      {
+        probe: "aliased-sibling-regex",
+        when: { engine: "native", ownershipModel: "off" },
+        failure: "^aliased-sibling-regex\\.test\\.ts: Cannot find module '@axis/rvalidator/store'",
+        fixedBy: "#370",
+        why: "a reason",
+      },
+    ];
     const native = { vitest: "5", rntl: "14", layout: "hoisted", engine: "native" };
     const failed = {
       status: "fail",

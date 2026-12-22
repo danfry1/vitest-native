@@ -16,7 +16,7 @@
  * does NOT survive that boundary.
  */
 
-import { vi, afterAll, afterEach, expect as vitestExpect } from "vitest";
+import { vi, afterAll, afterEach, beforeEach, expect as vitestExpect } from "vitest";
 import { buildReactNativeMock } from "./mocks/registry.js";
 import { installCjsBridge, uninstallCjsBridge, installPresetCjsBridge } from "./cjs-bridge.js";
 import * as presetFactories from "./presets/index.js";
@@ -24,11 +24,13 @@ import Module, { createRequire } from "node:module";
 import path from "node:path";
 import type { Preset } from "./types.js";
 import { importPresetModule, presetModulePaths } from "./preset-modules.mjs";
+import { presetFactoryContext } from "./preset-react.mjs";
 import { installRendererReportError } from "./report-error.mjs";
 import { AUTO_DETECT_PRESETS, presetForInstalled } from "./preset-map.js";
 import { animatedMatchers } from "./matchers/animated.js";
 import { installRntlAutoCleanup, installRntlLoadTracking } from "./rntl-support.mjs";
 import { projectContext, type ProjectContextFields } from "./context.mjs";
+import { installMockPackageLedger, viteModules } from "./mock-package-ledger.js";
 
 // --- Read options from the project context ---
 
@@ -123,6 +125,16 @@ g.__vitest_native_mock = rnMock;
 
 installCjsBridge(rnMock);
 
+// One installed package run by both Vite and Node's require has two instances (#1011):
+// recorded from here on, checked once the file's tests have run.
+const packageLedger = installMockPackageLedger();
+// vi.resetModules() empties Vite's graph, so what the file imported is also read before
+// its first test runs; a module a test imports and a reset drops is not compared.
+let viteAtFirstTest: ReturnType<typeof viteModules> | undefined;
+beforeEach(() => {
+  viteAtFirstTest ??= viteModules();
+});
+
 // --- 3. Register vi.mock('react-native') ---
 
 vi.mock("react-native", () => rnMock);
@@ -198,7 +210,7 @@ function activate(preset: Preset): Promise<void> | void {
   );
   const register = () => {
     for (const [modName, presetModule] of modules) {
-      const presetMock = presetModule.factory();
+      const presetMock = presetModule.factory(presetFactoryContext(modName, projectRoot));
       installPresetCjsBridge(modName, presetMock);
       // Store on globalThis so virtual ESM modules can access named exports.
       g.__vitest_native_preset_mocks[modName] = presetMock;
@@ -342,4 +354,10 @@ if (diagnostics) {
 
 afterAll(() => {
   uninstallCjsBridge();
+  const vite = viteModules();
+  const first = viteAtFirstTest ?? { files: [], handedOff: new Set<string>() };
+  packageLedger.check(
+    [...first.files, ...vite.files],
+    new Set([...first.handedOff, ...vite.handedOff]),
+  );
 });

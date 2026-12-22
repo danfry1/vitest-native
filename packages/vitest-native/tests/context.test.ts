@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONTEXT_ENV,
+  activeLibraryRegistry,
   activeRegistry,
   ESCAPE_HATCHES,
   assertBootContext,
@@ -356,6 +357,45 @@ describe("a registry compiling in the background", () => {
       expect(activeRegistry({ registryPending: { file: later, since: 0 } })).toBe(later);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("takes a hand-off only when it names a registry of this run's folder, named for its platform", () => {
+    // A hand-off left by a killed run that reused the path (the same pid) may name anything.
+    const dir = scratch();
+    const other = scratch();
+    try {
+      const own = path.join(dir, "rn-ios-0123abcd.cjs");
+      const lib = path.join(dir, "lib-ios-0123abcd.cjs");
+      const foreign = path.join(other, "rn-ios-0123abcd.cjs");
+      for (const file of [
+        own,
+        lib,
+        foreign,
+        path.join(dir, "rn-android-0a.cjs"),
+        path.join(dir, "evil.cjs"),
+      ])
+        fs.writeFileSync(file, "");
+      const decide = (name: string, handedOff: unknown) => {
+        const handoff = path.join(dir, `${name}.json`);
+        fs.writeFileSync(handoff, JSON.stringify(handedOff));
+        // Its own pending file each time: a realm keeps its first decision for one.
+        const context = {
+          platform: "ios",
+          registryPending: { file: path.join(dir, `rn-ios-${name}.cjs`), since: 0, handoff },
+        } as never;
+        return [activeRegistry(context), activeLibraryRegistry(context)];
+      };
+      expect(decide("a", { registry: foreign })).toEqual([null, null]);
+      expect(decide("b", { registry: path.join(dir, "evil.cjs") })).toEqual([null, null]);
+      expect(decide("c", { registry: path.join(dir, "rn-android-0a.cjs") })).toEqual([null, null]);
+      expect(
+        decide("d", { registry: own, libraryRegistry: path.join(other, "lib-ios-0a.cjs") }),
+      ).toEqual([own, null]);
+      expect(decide("e", { registry: own, libraryRegistry: lib })).toEqual([own, lib]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(other, { recursive: true, force: true });
     }
   });
 

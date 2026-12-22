@@ -63,7 +63,10 @@ describe("the landing page's supported versions", () => {
       "@testing-library/react-native": "React Native Testing Library",
     };
     const items = new Map(supportItems().map((item) => [item.name, item.versions]));
-    const { minimumMinor, maximumMinor } = SUPPORTED_REACT_NATIVE;
+    const { minimumMinor } = SUPPORTED_REACT_NATIVE;
+    // The page says what 0.15 needs, and 0.15 warns on a React Native newer than 0.88. A
+    // later release that raises the ceiling does not change that.
+    const ceiling = 88;
     const expected = new Map<string, { versions: string; older: RegExp }>([
       ["Node", { versions: "", older: /^stops at startup with .*UNSUPPORTED_NODE/ }],
       ...PEER_REQUIREMENTS.map(
@@ -79,9 +82,9 @@ describe("the landing page's supported versions", () => {
       [
         "React Native (native engine)",
         {
-          versions: items.get("React Native")!,
+          versions: `0.${minimumMinor}–0.${ceiling}`,
           older: new RegExp(
-            `^below 0\\.${minimumMinor} stops with .*UNSUPPORTED_PEER.*; above 0\\.${maximumMinor} warns$`,
+            `^below 0\\.${minimumMinor} stops with .*UNSUPPORTED_PEER.*; above 0\\.${ceiling} warns$`,
           ),
         },
       ],

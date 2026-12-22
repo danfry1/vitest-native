@@ -1,0 +1,13 @@
+{
+  "name": "museum-own-expo-peer-only",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "react-native": "*"
+  },
+  "peerDependencies": {
+    "expo": "*",
+    "react-native": "*"
+  }
+}

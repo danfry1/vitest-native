@@ -1,3 +1,7 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
 // The interop a compiled ES module's default and namespace imports get. Its own module
 // so both sides of the native engine's transform use it: transform.mjs keys the cache on
 // it, and Babel, on its own thread (babel-toolchain.mjs), runs the plugin.
@@ -88,86 +92,46 @@
  * time either is asked for, as Babel declares its own inline helpers, and forward to the
  * shared runtime.
  */
-/** Marks the exports of a file the engine compiled from an ES module (non-enumerable). */
-export const ESM_EXPORTS_MARK = "vitest-native.esm";
-/** Where the shared interop runtime lives on globalThis; the suffix is its revision. */
-export const ESM_INTEROP_RUNTIME = "vitest-native.esmInterop.2";
+export { ESM_EXPORTS_MARK, ESM_INTEROP_RUNTIME } from "./esm-interop-runtime.mjs";
 
-// One runtime per realm, installed by the first compiled file that needs it, so every
-// file shares one namespace cache (a CommonJS module is one namespace object for every
-// importer, as in Node). It is source text because each compiled file carries the
-// installer: compiled package files cannot rely on resolving vitest-native itself.
-const ESM_INTEROP_RUNTIME_SOURCE = `function () {
-  var key = Symbol.for(${JSON.stringify(ESM_INTEROP_RUNTIME)});
-  var runtime = globalThis[key];
-  if (runtime) return runtime;
-  var mark = Symbol.for(${JSON.stringify(ESM_EXPORTS_MARK)});
-  var hasOwn = Object.prototype.hasOwnProperty;
-  var namespaces = new WeakMap();
-  var nodeNamespaces = new WeakMap();
-  function isEsm(e) {
-    return e[mark] === true || Object.prototype.toString.call(e) === "[object Module]";
-  }
-  function hasDefault(e) {
-    return isEsm(e) || "default" in e;
-  }
-  function defaultOf(e) {
-    var d = e.default;
-    return d === undefined && !("default" in e) ? e : d;
-  }
-  function getter(f, e, k) {
-    Object.defineProperty(f, k, {
-      enumerable: true,
-      configurable: true,
-      get: function () { return e[k]; },
-    });
-  }
-  runtime = {
-    interopDefault: function (e) {
-      if (!e || !e.__esModule) return { default: e };
-      if (hasDefault(e)) return e;
-      return { get default() { return defaultOf(e); } };
-    },
-    interopWildcard: function (e, t) {
-      if (e === null || (typeof e != "object" && typeof e != "function")) {
-        return { __proto__: null, default: e };
-      }
-      var lazy = !t && !!e.__esModule;
-      if (lazy && hasDefault(e)) return e;
-      var cache = t ? nodeNamespaces : namespaces;
-      if (cache.has(e)) return cache.get(e);
-      var f = { __proto__: null };
-      for (var k in e) {
-        if (k === "default" || !hasOwn.call(e, k)) continue;
-        if (lazy) getter(f, e, k);
-        else {
-          var i = Object.getOwnPropertyDescriptor(e, k);
-          if (i && (i.get || i.set)) Object.defineProperty(f, k, i);
-          else f[k] = e[k];
-        }
-      }
-      if (lazy) {
-        Object.defineProperty(f, "default", { get: function () { return defaultOf(e); } });
-      } else f.default = e;
-      cache.set(e, f);
-      return f;
-    },
-  };
-  Object.defineProperty(globalThis, key, { value: runtime, configurable: true });
-  return runtime;
-}`;
+/**
+ * The runtime file every compiled ES module requires, by absolute path. Code added to a
+ * module runs in that module's scope, where the module may bind any global's name
+ * (react-native-svg's `class Symbol`, a `var globalThis`): the added code reads no global
+ * by name, only the `require` of the CommonJS wrapper, which modules-commonjs keeps free
+ * by renaming a module's own `require` binding, and the runtime's exports. The runtime
+ * runs in its own scope, where the globals are real. Its path keys the transform cache
+ * (transform.mjs), so output compiled against one install of vitest-native is not served
+ * after another.
+ */
+export const ESM_INTEROP_RUNTIME_FILE = fileURLToPath(
+  new URL("./esm-interop-runtime.mjs", import.meta.url),
+);
+
+/**
+ * What the interop writes into compiled output: a hash of this file, which generates it,
+ * and the runtime's path, which it names. The transform cache and the library registry
+ * key on it, so an edit here reaches warm caches without anyone bumping a token.
+ */
+export const ESM_INTEROP_FINGERPRINT = crypto
+  .createHash("sha1")
+  .update(fs.readFileSync(fileURLToPath(import.meta.url)))
+  .update("\0")
+  .update(ESM_INTEROP_RUNTIME_FILE)
+  .digest("hex")
+  .slice(0, 16);
 
 const ESM_INTEROP_HELPERS = ({ def, wild, runtime }) => `
 function ${def}(e) {
-  return ${runtime}().interopDefault(e);
+  return ${runtime}.interopDefault(e);
 }
 function ${wild}(e, t) {
-  return ${runtime}().interopWildcard(e, t);
-}
-function ${runtime}() {
-  return (${ESM_INTEROP_RUNTIME_SOURCE})();
+  return ${runtime}.interopWildcard(e, t);
 }
 `;
+
+// The file's binding for the required runtime, from Program entry to `post`.
+const RUNTIME_ID = "vitest-native.esmInteropRuntime";
 
 export function esmImportInterop({ template, types: t }) {
   return {
@@ -176,10 +140,11 @@ export function esmImportInterop({ template, types: t }) {
     // (`post` runs once every visitor is done), so a cycle that reaches this file while
     // its requires run already sees it.
     post(file) {
+      const runtime = file.get(RUNTIME_ID).name;
       file.path.unshiftContainer(
         "body",
-        template.statement.ast(
-          `Object.defineProperty(exports, Symbol.for(${JSON.stringify(ESM_EXPORTS_MARK)}), { value: true });`,
+        template.statements.ast(
+          `var ${runtime} = require(${JSON.stringify(ESM_INTEROP_RUNTIME_FILE)});\n${runtime}.mark(exports);`,
         ),
       );
     },
@@ -187,6 +152,8 @@ export function esmImportInterop({ template, types: t }) {
       Program: {
         enter(_, state) {
           const file = state.file;
+          const runtime = file.scope.generateUidIdentifier("esmInteropRuntime");
+          file.set(RUNTIME_ID, runtime);
           const next = file.get("helperGenerator");
           let ids = null;
           const declare = () => {
@@ -195,9 +162,8 @@ export function esmImportInterop({ template, types: t }) {
             ids = {
               def: uid("esmInteropDefault"),
               wild: uid("esmInteropWildcard"),
-              runtime: uid("esmInteropRuntime"),
             };
-            const names = Object.fromEntries(Object.entries(ids).map(([k, id]) => [k, id.name]));
+            const names = { def: ids.def.name, wild: ids.wild.name, runtime: runtime.name };
             const nodes = template.statements.ast(ESM_INTEROP_HELPERS(names));
             for (const node of nodes) node._compact = true;
             for (const added of file.path.unshiftContainer("body", nodes))

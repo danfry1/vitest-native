@@ -27,10 +27,16 @@ import {
 import { isFreshRuntime } from "./ownership.mjs";
 import { registerRntlHooksOnImport } from "./rntl-hooks.mjs";
 import { residentProblems } from "./resident-health.mjs";
-import { enableV8CompileCache } from "./compile-cache.mjs";
 import { installOwnershipLedger } from "./ownership-ledger.mjs";
 import { VitestNativeError } from "../errors.mjs";
-import { activeRegistry, markBootContext, requireProjectContext } from "../context.mjs";
+import { hotDiagnostic } from "./hot-diagnostic.mjs";
+import {
+  activeLibraryRegistry,
+  activeRegistry,
+  markBootContext,
+  requireProjectContext,
+} from "../context.mjs";
+import { holdForThisWorker } from "./installed-realpath.mjs";
 
 if (isMainThread || !parentPort) {
   throw new VitestNativeError("HOT_WORKER_ENV", "hot worker entry must run in node:worker_threads");
@@ -38,6 +44,8 @@ if (isMainThread || !parentPort) {
 
 const context = requireProjectContext();
 markBootContext();
+// A test worker: real paths under node_modules are held from here (installed-realpath.mjs).
+holdForThisWorker();
 const projectRoot = context.projectRoot;
 const diagnostics = context.diagnostics;
 const platform = context.platform;
@@ -50,7 +58,7 @@ const sourceExts = context.sourceExts ?? ["js", "jsx", "json", "ts", "tsx"];
 if (diagnostics) {
   // One line per worker boot: under a hot pool, N files sharing a worker print
   // this once, not N times — the "RN loads once" proof.
-  console.log(`[vitest-native] hot worker boot (pid ${process.pid}, tid ${threadId})`);
+  hotDiagnostic(`hot worker boot (pid ${process.pid}, tid ${threadId})`);
 }
 
 // --- One-time worker init: load RN into the resident Node require cache ---
@@ -58,13 +66,6 @@ if (diagnostics) {
 // guarded; doing them at boot lets RN preload BEFORE the globals baseline and
 // listener tracking in reset.mjs, so RN's own boot state is preserved across
 // per-file resets rather than wrongly torn down with test pollution.
-// Enable the V8 compile cache before any RN module compiles, so the resident
-// graph's bytecode is cached to disk for the next worker/run. Not while hot ESM
-// generation is on (the same test setup.mjs makes): every file would add an entry
-// per re-evaluated ES module (compile-cache.mjs).
-const hotEsmGeneration =
-  context.hotEsmGeneration !== false && process.env.VITEST_NATIVE_HOT_ESM_GEN !== "0";
-enableV8CompileCache(projectRoot, { skip: hotEsmGeneration });
 // First, so the resident graph is in the ledger: a later Vite evaluation of a file this
 // worker keeps resident is the dual evaluation that outlives every per-file reset.
 installOwnershipLedger({ projectRoot });
@@ -77,7 +78,7 @@ installKnownNativeModules(projectRoot);
 // test file sees.
 const registryFile = activeRegistry(context);
 if (registryFile) {
-  installRegistry(registryFile, projectRoot, sourceExts, context.libraryRegistry);
+  installRegistry(registryFile, projectRoot, sourceExts, activeLibraryRegistry(context));
 }
 installRequireHooks(
   projectRoot,
@@ -155,9 +156,7 @@ globalThis.__vitest_native_hot_reset = (file) => {
   const dropped = resetModules();
   hotReset(file);
   if (diagnostics) {
-    console.log(
-      `[vitest-native] hot reset: dropped ${dropped} modules, released ${released} module generations`,
-    );
+    hotDiagnostic(`hot reset: dropped ${dropped} modules, released ${released} module generations`);
   }
 };
 globalThis.__vitest_native_hot_bless = bless;

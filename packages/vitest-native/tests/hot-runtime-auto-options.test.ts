@@ -124,7 +124,10 @@ describe("hotRuntime: { mode: 'auto', memoryLimit }", () => {
       SERVE_ENV,
     );
     const config = { root: hotRoot, ...cfg.test, pool: "vitest-native", maxWorkers: 3 };
-    plugin.configureVitest({ vitest: { config: { cliOptions: {} } }, project: { config } });
+    plugin.configureVitest({
+      vitest: { config: { cliOptions: {} } },
+      project: { config, vite: { config: cfg } },
+    });
     // The plan was rebuilt for three workers, and the threshold survived it.
     expect(JSON.parse(config.env.VITEST_NATIVE_MEMORY_PLAN).requestedWorkers).toBe(3);
     expect(config.isolate).toBe(false);
@@ -202,7 +205,10 @@ describe("hotRuntime: { mode: 'auto', memoryLimit }", () => {
       const config: Record<string, any> = { root: hotRoot, ...cfg.test, pool: "vitest-native" };
       Object.assign(config, cli);
       expect(() =>
-        plugin.configureVitest({ vitest: { config: { cliOptions: cli } }, project: { config } }),
+        plugin.configureVitest({
+          vitest: { config: { cliOptions: cli } },
+          project: { config, vite: { config: cfg } },
+        }),
       ).not.toThrow();
       expect(config.runner, JSON.stringify(cli)).toMatch(/native[\\/]test-runner\.mjs$/);
       expect(config.env.VITEST_NATIVE_MEMORY_PLAN).toBeUndefined();

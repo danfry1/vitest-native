@@ -15,6 +15,8 @@ export function createStatusBarMock() {
   StatusBar.pushStackEntry = vi.fn(() => ({}));
   StatusBar.popStackEntry = mockFn();
   StatusBar.replaceStackEntry = vi.fn(() => ({}));
+  // The edge of a vertical status bar (React Native 0.89), which most devices do not have.
+  StatusBar.getVerticalBarEdgeIOS = vi.fn((): "leading" | "trailing" | null => null);
   StatusBar.currentHeight = 44;
   return StatusBar;
 }

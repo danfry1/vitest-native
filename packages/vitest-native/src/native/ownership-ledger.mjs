@@ -3,15 +3,16 @@
 // reasons behind each rule, measured costs and limits: docs/ownership-guard.md.
 import { nodeDispatch } from "../node-dispatch.mjs";
 import Module from "node:module";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NODE_MODULES_PATH } from "./match.mjs";
+import { nativeRealpath, nodeRealpath } from "./installed-realpath.mjs";
 import {
   INSTALLED_TYPESCRIPT,
   TEST_RUNTIME_RESIDENT_PATH,
   createNativeOwnershipPolicy,
   parseNativeOwnershipManifest,
+  workerPackageLookup,
 } from "./ownership.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { projectContext } from "../context.mjs";
@@ -30,6 +31,18 @@ export const OWNERSHIP_CHANNEL = "ownership";
  * global it shares, rather than a global of its own.
  */
 export const OWNERSHIP_ACCESS = `globalThis[Symbol.for("vitest-native.node-dispatch")]?.channel(${JSON.stringify(OWNERSHIP_CHANNEL)})`;
+/**
+ * The module the marker imports its call from (ownership-marker.mjs), by absolute path in
+ * Vite's spelling: a real file, resolved once a run like any other. The marker is appended
+ * to a module in that module's scope, where the module may bind a global's name: this
+ * form reads no global by name, only its import, under a reserved local name. An import
+ * is hoisted wherever it stands, so appending it moves no line.
+ */
+export const OWNERSHIP_MARKER_FILE = fileURLToPath(
+  new URL("./ownership-marker.mjs", import.meta.url),
+);
+const OWNERSHIP_MARKER_SPECIFIER = OWNERSHIP_MARKER_FILE.replace(/\\/g, "/");
+const OWNERSHIP_MARKER_LOCAL = "__vitestNativeOwnershipVite";
 export const OWNERSHIP_META_KEY = "vitestNativeOwnership";
 
 // The engine's own runtime (src/ or dist/): exempt, as the hot worker loads it through
@@ -68,7 +81,7 @@ function realKeys(file) {
 function nodeRealpathOr(file) {
   try {
     // Node's spelling (fs.realpathSync): the one a ledger keyed as given (nodeKey) holds.
-    return fs.realpathSync(file);
+    return nodeRealpath(file);
   } catch {
     // Missing: kept as written, so the entry matches nothing until it exists.
     return file;
@@ -86,7 +99,7 @@ function realpathOr(file, fallback) {
   try {
     // The OS's spelling (realpathSync.native), as Vite's ids are: viteMarkerFor keys Vite's
     // side by it.
-    return fs.realpathSync.native(file);
+    return nativeRealpath(file);
   } catch {
     return fallback;
   }
@@ -113,12 +126,39 @@ export function fileKey(file) {
   return nodeKey(path.join(realDir(path.dirname(file)), path.basename(file)));
 }
 
-export function viteMarkerFor(id) {
+/**
+ * Whether `code` may bind a name the plain marker reads (`globalThis`, `Symbol`). A text
+ * test, not a parse: the hook gets a string, and parsing every module would cost more than
+ * the marker saves. A module is strict, so a binding of either name is written in its
+ * text, as the name or with a Unicode escape. The test passes over only the name followed
+ * on the same line, after spaces or tabs, by `.` or `[`, which is always a member access:
+ * a declaration cannot be followed there, and a line break ends one before a `[` on the
+ * next line. Anything else matches, including comments and strings; a false match only
+ * costs the module the imported marker.
+ */
+const MAY_BIND_MARKER_NAMES = /\b(?:globalThis|Symbol)\b(?![ \t]*[.[])|\\u/;
+
+/**
+ * The marker for a module Vite runs, or null for a module it does not mark. Given the
+ * module's `code`, a module that cannot bind the names the plain marker reads gets it, as
+ * every module did before; one that may gets the imported marker, which reads nothing in
+ * the module's scope but its import. An import costs each evaluation an awaited step, so
+ * only the modules that need it pay for it.
+ */
+export function viteMarkerFor(id, code) {
   if (typeof id !== "string" || id.includes("\0") || NOT_THE_MODULE.test(id)) return null;
   const file = id.replace(/[?#].*$/, "");
   if (!path.isAbsolute(file) || !/\.(?:[cm]?[jt]sx?|json)$/.test(file)) return null;
+  // The marker module itself, which Vite runs when vitest-native is not in node_modules.
+  if (file.replace(/\\/g, "/") === OWNERSHIP_MARKER_SPECIFIER) return null;
   const key = fileKey(file);
-  return `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(key)}, ${JSON.stringify(file)});`;
+  if (typeof code === "string" && !MAY_BIND_MARKER_NAMES.test(code)) {
+    return `${OWNERSHIP_ACCESS}.vite?.(${JSON.stringify(key)}, ${JSON.stringify(file)});`;
+  }
+  return (
+    `import { vite as ${OWNERSHIP_MARKER_LOCAL} } from ${JSON.stringify(OWNERSHIP_MARKER_SPECIFIER)};` +
+    `${OWNERSHIP_MARKER_LOCAL}(${JSON.stringify(key)}, ${JSON.stringify(file)});`
+  );
 }
 
 // The project context's `ownershipGuard` (or its JSON). A malformed value falls back to
@@ -200,7 +240,8 @@ export const OWNERSHIP_ROUTES = {
   },
 };
 
-const VIA = {
+/** Node's loader for a file, as the guard names it (the end-of-run summary lists it too). */
+export const OWNERSHIP_VIA = {
   cjs: "CommonJS",
   "require-esm": "require() of an ES module",
   esm: "ESM loader",
@@ -330,7 +371,7 @@ export function createOwnershipLedger({
       : "unknown";
     const parent = nodeEntry.parent ?? "(no parent recorded)";
     const importer = viteImporter(viteEntry) ?? "(no importer recorded)";
-    const nodeLine = `Node (${VIA[nodeEntry.via] ?? nodeEntry.via}), required by ${parent}`;
+    const nodeLine = `Node (${OWNERSHIP_VIA[nodeEntry.via] ?? nodeEntry.via}), required by ${parent}`;
     const viteLine = `Vite, imported by ${importer}`;
     // A stack only when reporting: one per compile cost more than the whole ledger.
     const stack = second === "node" ? frames(new Error().stack) : [];
@@ -453,6 +494,7 @@ export function installOwnershipLedger({ projectRoot = process.cwd() } = {}) {
             projectDirs: manifest.projectDirs,
             reactNativeRoots: manifest.reactNativeRoots,
             runtimeTransforms: manifest.nodeTransformPackages,
+            ...workerPackageLookup(context),
           })
         : null;
     }

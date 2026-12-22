@@ -145,6 +145,8 @@ export interface ReactNativeMock {
   Easing: Record<string, Mock>;
   I18nManager: Record<string, any>;
   DeviceEventEmitter: Record<string, any>;
+  useAppState: () => string;
+  useVerticalBarEdgeIOS: () => "leading" | "trailing" | null;
   useColorScheme: (() => "light" | "dark") & {
     _setScheme: (s: "light" | "dark") => void;
     _resetScheme: (s: "light" | "dark") => void;
@@ -198,9 +200,24 @@ export interface ReactNativeMock {
 
 // ─── Plugin Types ────────────────────────────────────────────────────────────
 
+/** What a preset module's factory is given when it builds its mock. */
+export interface PresetFactoryContext {
+  /**
+   * The React the test file renders with: the copy `react-native` resolves (the
+   * project's, where `react-native` is not installed). A mock that creates components,
+   * contexts or hooks uses this one rather than a React it imported itself: under the
+   * hot runtime's `freshRuntime` each file has its own React, and a hook or context from
+   * another file's React fails there.
+   */
+  React: typeof import("react");
+}
+
 export interface PresetModule {
-  /** Factory that builds the mock object. Only called in Vitest worker processes. */
-  factory: () => Record<string, any>;
+  /**
+   * Factory that builds the mock object, once per test file that imports the module.
+   * Only called in Vitest worker processes.
+   */
+  factory: (context: PresetFactoryContext) => Record<string, any>;
   /** Static list of named exports for virtual ESM module generation. Read at Vite config time (no vitest available). */
   exports: string[];
   /**
@@ -432,11 +449,10 @@ export interface VitestNativeOptions {
 
   /**
    * `engine: 'native'` only. Built on Vitest's experimental custom-pool API.
-   * Run tests in persistent
-   * RN-hot workers: React Native's module graph loads once per worker and
-   * stays resident across test files, while each file still gets a fresh
-   * Vitest module runner (per-file isolation of your app/test modules).
-   * Uses a custom Vitest pool + worker entry + runner; requires Vitest >= 4.
+   * Run tests in persistent workers: React Native is compiled once per worker and
+   * runs again for each file, and each file gets a fresh Vitest module runner
+   * (per-file isolation of your app/test modules).
+   * Uses a custom Vitest pool, worker entry and runner.
    *
    * Pass an object to tune worker recycling (self-defense against suites that
    * leak process-wide resources the per-file reset can't reclaim):
@@ -465,10 +481,7 @@ export interface VitestNativeOptions {
    *   re-execution: a suite whose files import many externalized (non-React
    *   Native) packages measured 55% more wall clock at the extreme — still 9x
    *   stock isolation, against 13.9x with it off. Set false to trade that back,
-   *   accepting that a package holding state across files will keep it. While it
-   *   is on, hot workers leave Node's V8 compile cache off, because every file
-   *   would add an entry per re-evaluated module (unless `NODE_COMPILE_CACHE` is
-   *   set, which turns the cache on before vitest-native runs).
+   *   accepting that a package holding state across files will keep it.
    * - `freshRuntime` (experimental, off by default): React, its renderers, `scheduler`
    *   and React Native Testing Library run again for every test file, as React Native
    *   does, instead of staying loaded for the worker's life. State they hold at module
@@ -519,12 +532,13 @@ export interface VitestNativeOptions {
    * is not in the cache yet (first install, an upgrade of React Native or
    * vitest-native, a Babel toolchain change, a cleared cache).
    *
-   * - `'background'` *(default)*: the run starts at once and the registry compiles in
-   *   a low-priority background process. Test files that start before it is ready
-   *   load React Native file by file; files that start after use it. When Vitest
-   *   closes, a build still running gets up to half of `teardownTimeout` to finish,
-   *   so the next run starts warm.
-   * - `'wait'`: compile the registry before the run starts, as in earlier versions.
+   * - `'wait'` *(default)*: compile the registry before the first test file starts.
+   * - `'background'`: the run starts at once and the registry compiles in a
+   *   low-priority background process. Test files that start before it is ready load
+   *   React Native file by file, compiling it inside their tests, so on a cold cache
+   *   their tests run slower and can reach `testTimeout`; files that start after use
+   *   it. When Vitest closes, a build still running gets up to half of
+   *   `teardownTimeout` to finish, so the next run starts warm.
    *
    * The hot runtime, CI runs and `experimental.ownershipModel` always wait.
    */
@@ -545,15 +559,18 @@ export interface VitestNativeOptions {
   hangTimeout?: number | false;
 
   /**
-   * `engine: 'native'` only. What happens when one file is evaluated by both Node and
-   * Vite in a worker. Such a file exists twice, and module state written through one
-   * copy is not seen by the other; nothing else reports it.
+   * What happens when code is evaluated by both Node and Vite in a worker. It then
+   * exists twice, and module state written through one copy is not seen by the other;
+   * nothing else reports it. The native engine checks each file. The mock engine checks
+   * each installed package: Vite runs its source while a library's `require()` loads its
+   * compiled build through Node (`PACKAGE_LOADED_TWICE`).
    *
-   * - `'warn'`: report each such file once per worker, naming both sides, the route
-   *   and the fix.
-   * - `'error'`: throw `SOURCE_EVALUATED_TWICE` at the second evaluation and fail the
-   *   test file. A second Node copy never runs; a second Vite copy has run its top level
-   *   when it is seen, and its import throws.
+   * - `'warn'`: report each such file or package once per worker, naming both sides,
+   *   the route and the fix.
+   * - `'error'`: native: throw `SOURCE_EVALUATED_TWICE` at the second evaluation and fail
+   *   the test file. A second Node copy never runs; a second Vite copy has run its top
+   *   level when it is seen, and its import throws. Mock: fail the test file with
+   *   `PACKAGE_LOADED_TWICE` once its tests have run.
    *
    * The object form adds `allow`, the only exemption: a file or directory (resolved
    * against the Vitest root) and the reason it is deliberate. Detection cannot be turned

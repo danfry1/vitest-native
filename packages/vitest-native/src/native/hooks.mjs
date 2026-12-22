@@ -5,6 +5,7 @@ import Module from "node:module";
 import { nodeDispatch } from "../node-dispatch.mjs";
 import { CONTEXT_ENV, projectContext } from "../context.mjs";
 import { VitestNativeError } from "../errors.mjs";
+import { docsUrl } from "../docs-url.mjs";
 import path from "node:path";
 import fs from "node:fs";
 import { heldTransform, transformRN, isFlow, needsTransform } from "./transform.mjs";
@@ -32,18 +33,20 @@ import {
   parseNativeOwnershipManifest,
   workerOwnershipPolicy,
 } from "./ownership.mjs";
-import { explainUntransformedSyntaxError } from "./explain.mjs";
+import { explainUncompiledDependency, explainUntransformedSyntaxError } from "./explain.mjs";
 import { nativeAssetModuleSource } from "./assets.mjs";
-import { expandAlias } from "../jest-compat/aliases.mjs";
 import { noteIfRntlEntryLoaded } from "../rntl-support.mjs";
 import { cjsConditionsWithout } from "./export-condition-recovery.mjs";
 import {
+  compileResolutionAliases,
   ownershipResolverInputs,
   ownershipShadowFile,
   workerSharedResolver,
 } from "./shared-resolver.mjs";
 import { libraryExtensionsFor } from "./jest-resolvers.mjs";
 import { rootSpellings, under } from "./root-spelling.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
+import { installReactDedupe } from "./react-dedupe.mjs";
 
 // Guarded via globalThis, not module scope: under the hot runtime this module
 // can be evaluated twice in one worker (once by the worker entry through Node's
@@ -159,6 +162,44 @@ export function checkProjectSourceResolvedByNode(resolved, parent, dirs = projec
 // under the hot runtime (resetExpoSdkWarnings), so each file names the copy it loads.
 const expoVersions = new Map();
 const checkedExpoDirs = new Set();
+
+// TypeScript's NodeNext spelling of a source file: the extension its output will have.
+const TS_SOURCE_FOR = {
+  ".js": [".ts", ".tsx"],
+  ".jsx": [".tsx"],
+  ".mjs": [".mts"],
+  ".cjs": [".cts"],
+};
+
+/**
+ * The named error for a project or workspace file's relative `./x.js` that Node could
+ * not resolve, where `./x.ts` is the file (#978). Jest and Metro do not resolve it
+ * either; a Jest project maps the extension away with moduleNameMapper, which migrates
+ * to a resolve.alias that Node-owned requests take as imports do. Null when that is
+ * not the failure. Runs only after Node has failed.
+ */
+export function jsSpecifierForTsSource(request, parent, cause) {
+  if (typeof request !== "string" || !request.startsWith(".") || !parent?.filename) return null;
+  if (NODE_MODULES_PATH.test(parent.filename)) return null;
+  const ext = path.extname(request);
+  const candidates = TS_SOURCE_FOR[ext];
+  if (candidates === undefined) return null;
+  const stem = path.resolve(path.dirname(parent.filename), request.slice(0, -ext.length));
+  const source = candidates
+    .map((tsExt) => stem + tsExt)
+    .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+  if (source === undefined) return null;
+  return new VitestNativeError(
+    "JS_SPECIFIER_FOR_TS_SOURCE",
+    `'${request}' in ${parent.filename} names ${path.basename(source)} by the extension ` +
+      `it compiles to, and Node loads this file, which resolves only files that exist. Jest ` +
+      `and Metro do not resolve it either. Map the extension away as Jest projects do, with ` +
+      `the moduleNameMapper { '^(\\.{1,2}/.*)\\.js$': '$1' } written as ` +
+      `resolve.alias: [{ find: /^(\\.{1,2}\\/.*)\\.js$/, replacement: '$1' }], or import ` +
+      `'${request.slice(0, -ext.length)}'.`,
+    { cause, docs: docsUrl("/guide/errors#JS_SPECIFIER_FOR_TS_SOURCE") },
+  );
+}
 
 /** Forget which copies this file was warned about; their versions stay read. */
 export function resetExpoSdkWarnings() {
@@ -469,6 +510,36 @@ export function installRequireHooks(
     return shadowed === NO_PRESET ? Module._load(file, null, false) : shadowed;
   };
 
+  // What Node's relativeResolveCache holds, for the resolution memo below. Node writes
+  // `parent.path + "\0" + request` there only when that load creates the module, and
+  // answers a later load with the same key from Module._cache without the disk. Kept
+  // per module object, so a module loaded again is a new entry: the key that created it.
+  const createdBy = new WeakMap();
+  // The load in progress, while it is resolved: by Node, or first by a step that keys
+  // its answer on the file (a per-file mock). Outermost, so every such step is beneath it.
+  let nodeLoad = null;
+  const isNodeLoad = (request, parent) =>
+    nodeLoad !== null && nodeLoad.request === request && nodeLoad.parent === parent;
+  nodeDispatch().load.add(
+    "resolutionMemo",
+    (next) =>
+      function (request, parent, ...rest) {
+        const outer = nodeLoad;
+        const load = (nodeLoad = { request, parent, created: undefined });
+        let exports;
+        try {
+          exports = next(request, parent, ...rest);
+        } finally {
+          nodeLoad = outer;
+        }
+        const created = load.created === undefined ? undefined : Module._cache[load.created];
+        if (created !== undefined && typeof parent?.path === "string") {
+          createdBy.set(created, `${parent.path}\0${request}`);
+        }
+        return exports;
+      },
+  );
+
   // A preset beats the registry and Node, and yields to a per-file mock (LOAD_STEPS).
   nodeDispatch().load.add(
     "preset",
@@ -487,26 +558,25 @@ export function installRequireHooks(
       },
   );
 
-  let requireAliases;
-  const resolveAliasedRequest = (request, parent, resolveTarget) => {
-    if (requireAliases === undefined) {
-      requireAliases = projectContext()?.requireAliases ?? [];
+  // The project's aliases (resolve.alias with test.alias before it, tsconfig `paths`
+  // when Vite resolves them), in the one record the plugin writes: under
+  // experimental.ownershipModel the resolver's, otherwise requireAliases. Read on first
+  // use: the context is not complete when these hooks install.
+  let projectAliases;
+  const aliasProjectRequest = (request, parent) => {
+    if (projectAliases === undefined) {
+      const context = projectContext();
+      projectAliases = compileResolutionAliases(
+        context?.resolverInputs?.aliases ?? context?.requireAliases ?? [],
+      );
     }
-    if (requireAliases.length === 0 || request.startsWith(".") || path.isAbsolute(request)) {
-      return null;
-    }
-    if (!parent?.filename || NODE_MODULES_PATH.test(parent.filename)) return null;
-    const expanded = expandAlias(request, requireAliases);
-    if (expanded === request) return null;
-    if (path.isAbsolute(expanded) && !hasKnownExtension(expanded, activeSourceExts, assetExtSet)) {
-      const hit = resolvePlatformFile(expanded, platform, activeSourceExts);
-      if (hit) return hit;
-    }
-    try {
-      return resolveTarget(expanded);
-    } catch {
-      return null;
-    }
+    if (projectAliases === null || path.isAbsolute(request)) return request;
+    // Under the flag the shared resolver applies them to bare requests itself.
+    if (sharedResolver !== null && !request.startsWith(".")) return request;
+    // Only for requests from project and workspace files: packages never see the
+    // project's aliases, under Vite or Metro.
+    if (!parent?.filename || NODE_MODULES_PATH.test(parent.filename)) return request;
+    return projectAliases(request);
   };
   // Node keys Module._cache by the path its resolver returns: the real path
   // (Module._findPath → toRealPath), unless symlinks are preserved. A path found
@@ -523,7 +593,7 @@ export function installRequireHooks(
       if (!preserveSymlinks) {
         try {
           // Node's spelling (fs.realpathSync): the key Module._cache holds the file under (#282).
-          key = fs.realpathSync(key);
+          key = nodeRealpath(key);
         } catch {
           // Missing: leave it to the loader to report.
         }
@@ -651,6 +721,7 @@ export function installRequireHooks(
           options.paths.length === parent.paths.length &&
           options.paths.every((entry, i) => entry === parent.paths[i])),
     );
+  installReactDedupe(projectRoot);
   nodeDispatch().resolve.add(
     "hooks",
     (next) =>
@@ -661,11 +732,17 @@ export function installRequireHooks(
           const held = resolutions.get(key);
           // A bare request's hit costs one stat: a file removed since (a nested copy
           // uninstalled, a fixture a test deleted) is resolved again, as Node would, instead
-          // of failing to load. A relative one is answered as the platform resolution's own
-          // cache would answer it (resolve.mjs), which does not look at the disk again.
+          // of failing to load. None for a load Node answers from its relativeResolveCache:
+          // the directory and request that created the module still held in Module._cache.
+          // Another directory, and `require.resolve`, Node resolves again, so they keep the
+          // stat. A relative one is answered as the platform resolution's own cache would
+          // answer it (resolve.mjs), which does not look at the disk again.
           if (
             held !== undefined &&
-            (request.startsWith(".") || fs.statSync(held, { throwIfNoEntry: false })?.isFile())
+            (request.startsWith(".") ||
+              (isNodeLoad(request, parent) &&
+                createdBy.get(Module._cache[held]) === `${parent.path}\0${request}`) ||
+              fs.statSync(held, { throwIfNoEntry: false })?.isFile())
           ) {
             resolutionStats.hits++;
             resolved = held;
@@ -679,6 +756,20 @@ export function installRequireHooks(
             resolutionStats.misses++;
           }
         }
+        // The project's aliases, as Vite applies them to the same request from the same
+        // file: before resolution, the first entry that matches (#978).
+        let wanted = request;
+        if (!resolved && typeof request === "string") {
+          wanted = aliasProjectRequest(request, parent);
+          if (
+            wanted !== request &&
+            path.isAbsolute(wanted) &&
+            !hasKnownExtension(wanted, activeSourceExts, assetExtSet)
+          ) {
+            const hit = resolvePlatformFile(wanted, platform, activeSourceExts);
+            if (hit) resolved = asNodeResolves(hit);
+          }
+        }
         // After the memo, so a held answer whose file is gone is resolved afresh here too.
         // `require.resolve(x, { paths })` and the main module are Node's to answer. Not
         // tied to the memo's key: Node 26's module hooks pass a plain require an options
@@ -687,14 +778,14 @@ export function installRequireHooks(
         if (
           !resolved &&
           sharedResolver !== null &&
-          typeof request === "string" &&
-          !request.startsWith(".") &&
+          typeof wanted === "string" &&
+          !wanted.startsWith(".") &&
           rest[0] !== true &&
           onlyDefaultOptions(rest[1], parent) &&
           conditionsMatchRecord(rest[1]?.conditions)
         ) {
           resolved =
-            sharedResolver.resolve(request, parent?.filename, (target) =>
+            sharedResolver.resolve(wanted, parent?.filename, (target) =>
               next(target, parent, ...rest),
             ) ?? undefined;
           if (resolved !== undefined && shadowFile !== null) {
@@ -703,11 +794,11 @@ export function installRequireHooks(
             // answers (a regex alias) is a delta too.
             let previous;
             try {
-              previous = next(request, parent, ...rest);
+              previous = next(wanted, parent, ...rest);
             } catch (error) {
               previous = `unresolved (${error?.code ?? error})`;
             }
-            sharedResolver.shadow(request, parent?.filename, resolved, previous);
+            sharedResolver.shadow(wanted, parent?.filename, resolved, previous);
           }
         }
         // Relative, extensionless: Metro's platform order for every parent, app source
@@ -715,20 +806,20 @@ export function installRequireHooks(
         if (
           !resolved &&
           parent?.filename &&
-          request.startsWith(".") &&
-          !hasKnownExtension(request, activeSourceExts, assetExtSet)
+          wanted.startsWith(".") &&
+          !hasKnownExtension(wanted, activeSourceExts, assetExtSet)
         ) {
           // A library's own Jest resolver can narrow the extensions for its files
           // (jest-resolvers.mjs: worklets' and reanimated's JS implementations).
           const narrowed = libraryExtensionsFor(
             projectRoot,
-            request,
+            wanted,
             parent.filename,
             extensionsFor(platform, activeSourceExts),
           );
           resolved = narrowed
-            ? resolveRelativeWithExtensions(request, parent.filename, narrowed)
-            : resolveRelativePlatformFile(request, parent.filename, platform, activeSourceExts);
+            ? resolveRelativeWithExtensions(wanted, parent.filename, narrowed)
+            : resolveRelativePlatformFile(wanted, parent.filename, platform, activeSourceExts);
           if (resolved) resolved = asNodeResolves(resolved);
         }
         // A whole package with a `react-native` field: the file Metro and Vite's import
@@ -739,10 +830,10 @@ export function installRequireHooks(
           !resolved &&
           parent?.filename &&
           onlyConditions(rest[1]) &&
-          isWholePackageRequest(request)
+          isWholePackageRequest(wanted)
         ) {
           const entry = resolvePackageMainField(
-            request,
+            wanted,
             path.dirname(parent.filename),
             platform,
             activeSourceExts,
@@ -753,16 +844,8 @@ export function installRequireHooks(
         }
         if (!resolved) {
           try {
-            resolved = next(request, parent, ...rest);
+            resolved = next(wanted, parent, ...rest);
           } catch (err) {
-            // The project's aliases (resolve.alias string entries, and tsconfig `paths` when
-            // Vite resolves them for imports): a `require('#/lib/x')` in a test reaches here,
-            // not Vite. Only for requests from project files — packages never see the
-            // project's aliases, under Vite or Metro — and only once Node has failed, so no
-            // resolution that worked before can change.
-            const aliased = resolveAliasedRequest(request, parent, (target) =>
-              next(target, parent, ...rest),
-            );
             // RN 0.87's exports map rejects the deep self-references its own Babel
             // preset emits (`react-native/src/private/…`); Metro resolves them via the
             // `react-native-legacy-deep-imports` condition. Mirror Metro by path.
@@ -771,12 +854,13 @@ export function installRequireHooks(
             // when the cache had to fall back to tmpdir.
             const fromDir = parent?.filename ? path.dirname(parent.filename) : projectRoot;
             const deep =
-              aliased ??
-              resolveDeepPackageFile(request, fromDir, platform, activeSourceExts) ??
+              resolveDeepPackageFile(wanted, fromDir, platform, activeSourceExts) ??
               (fromDir === projectRoot
                 ? null
-                : resolveDeepPackageFile(request, projectRoot, platform, activeSourceExts));
-            if (deep === null) throw err;
+                : resolveDeepPackageFile(wanted, projectRoot, platform, activeSourceExts));
+            if (deep === null) {
+              throw jsSpecifierForTsSource(wanted, parent, err) ?? err;
+            }
             resolved = asNodeResolves(deep);
           }
         }
@@ -788,10 +872,14 @@ export function installRequireHooks(
         // noise on every test file (#201); kept as an opt-in diagnostic for the silent
         // duplicate-instance failure it was written to surface.
         if (projectContext()?.diagnostics === true) {
-          checkResolverAgreement(request, resolved);
+          checkResolverAgreement(wanted, resolved);
         }
         // Every successful resolution (including platform hits) crosses this boundary.
         checkProjectSourceResolvedByNode(resolved, parent, projectDirs(), ownership);
+        // A load that is about to create its module (`resolutionMemo` records who did).
+        if (isNodeLoad(request, parent) && Module._cache[resolved] === undefined) {
+          nodeLoad.created = resolved;
+        }
         return resolved;
       },
   );
@@ -835,7 +923,11 @@ export function installRequireHooks(
       try {
         return loadSupport(mod, filename, origJs);
       } catch (err) {
-        throw explainUntransformedSyntaxError(err, filename) ?? err;
+        throw (
+          explainUncompiledDependency(err, filename, projectContext()?.scanFoundDependencies) ??
+          explainUntransformedSyntaxError(err, filename) ??
+          err
+        );
       }
     }
     return loadSupport(mod, filename, origJs);

@@ -8,7 +8,7 @@ name: Native engine — Vitest × RN matrix
 #  • React Native (rows). The engine runs REAL RN JS and mocks only the ~7-module
 #    native boundary, so it is sensitive to RN-version drift (the boundary has
 #    broken before on SectionList / RendererProxy changes between minors).
-#    Supported range: RN 0.86–0.88 (0.86 is Expo SDK 57's; docs/versioning.md). Below
+#    Supported range: RN 0.86–0.89 (0.86 is Expo SDK 57's; docs/versioning.md). Below
 #    it the native engine stops with UNSUPPORTED_PEER; latest is canaried in
 #    compat-check.yml.
 #    The rows and columns are defined once, in .github/rn-matrix.json. Keep the
@@ -114,14 +114,15 @@ jobs:
         with:
           bun-version: 1.3.14
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.22.3"
 
       # Package-download cache: bun still verifies against the frozen lockfile,
-      # it just skips re-downloading unchanged tarballs.
-      - name: Cache bun downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # it just skips re-downloading unchanged tarballs. Saved at the end, on main only.
+      - name: Restore bun downloads
+        id: bun-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -142,13 +143,15 @@ jobs:
       # compile cache), keyed per matrix cell — each cell transforms a different
       # RN version. Entries are content/version-keyed internally, so a stale
       # restore is a miss, never a wrong hit. Restored after the version pins
-      # (bun add reshapes node_modules), saved automatically post-job.
-      - name: Cache vitest-native transform output
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # (bun add reshapes node_modules), saved at the end on main only. The key
+      # follows the package's version and source, as in .github/actions/setup.
+      - name: Restore vitest-native transform output
+        id: transform-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/vitest-native/node_modules/.cache/vitest-native
-          key: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-${{ hashFiles('bun.lock') }}
-          restore-keys: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-
+          key: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-src-${{ hashFiles('bun.lock', 'packages/vitest-native/package.json', 'packages/vitest-native/src/**') }}
+          restore-keys: vn-transform-${{ runner.os }}-rn${{ matrix.rn }}-vitest-${{ matrix.vitest }}-src-
 
       - name: Pin each peer to the newest supported release
         if: matrix.vitest == 'latest-supported'
@@ -208,6 +211,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # Pull requests restore main's caches but never save their own, so they cannot
+      # crowd main's entries out of the repository's cache store.
+      - name: Save bun downloads
+        if: github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
+
+      - name: Save vitest-native transform output
+        if: github.ref == 'refs/heads/main' && steps.transform-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/vitest-native/node_modules/.cache/vitest-native
+          key: ${{ steps.transform-cache.outputs.cache-primary-key }}
+
   # The one required check for this workflow, so branch protection does not list 16
   # cell names that change whenever a row is added. Fails if any cell failed or was
   # cancelled; passes when every cell succeeded or the matrix was skipped because
@@ -252,7 +271,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Render the fidelity matrix from this run's reports
