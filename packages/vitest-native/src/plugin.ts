@@ -3383,11 +3383,6 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       }
 
       // --- mock engine (existing behaviour) ---
-      if (options?.ownership !== undefined) {
-        console.warn(
-          `[vitest-native] 'ownership' only applies to engine:'native' (resolved engine: '${engine}'); ignoring. The mock engine has one module system.`,
-        );
-      }
       if (hotRuntimeRequested && hotRuntimeExplicit) {
         console.warn(
           `[vitest-native] 'hotRuntime' only applies to engine:'native' (resolved engine: '${engine}'); ignoring.`,
@@ -4379,6 +4374,14 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           `react-native through Node's require, which a VM pool's context does not route ` +
           `to the React Native mock. Use 'threads' (the default) or 'forks', or turn the ` +
           `preset off: reactNative({ presets: { skia: false } }).`,
+      );
+    }
+    // The mock engine's package check listens on the same hooks, so it sees nothing here.
+    if (options?.ownership !== undefined && !nativeRoots.has(root) && isVmPool(pool)) {
+      console.warn(
+        `[vitest-native] 'ownership' has no effect on the '${pool}' pool: Node's module hooks, ` +
+          `which the check needs, don't run in a VM pool's context, so a package loaded twice ` +
+          `is not reported. Use 'threads' (the default) or 'forks' to check for it.`,
       );
     }
     const selection = hotSelections.get(root);

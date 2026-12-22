@@ -29,7 +29,7 @@
 - 8978b1a: **Mock engine: a package loaded twice, its source by your test and its compiled build by a library's `require` or `import`, is now reported by name.** The copies share no state, so the library's component is not the one your test imports; Jest loads one. To load it once, add the `resolve.alias` the warning prints, so Node loads the build for both. `server.deps.inline` does not help.
 
   - One warning per package per worker, naming both files. `reactNative({ ownership: 'error' })` fails the file with `PACKAGE_LOADED_TWICE`.
-  - Not covered: `resolve.preserveSymlinks: true`, modules `vi.resetModules()` drops, and a second build reached from a package that also hands Node an ES module of its own ([details](https://vitest-native.danfry.dev/guide/errors#PACKAGE_LOADED_TWICE)).
+  - Not covered: the `vmThreads` and `vmForks` pools, where setting `ownership` prints a warning, `resolve.preserveSymlinks: true`, modules `vi.resetModules()` drops, and a second build reached from a package that also hands Node an ES module of its own ([details](https://vitest-native.danfry.dev/guide/errors#PACKAGE_LOADED_TWICE)).
 
 - 3cf3cf2: **Behaviour change: the navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` now throw outside a render, as React Navigation's own hooks do, instead of returning a default.** Change a test that calls one as a plain function to call it inside a component or through `renderHook` from `@testing-library/react-native`: `const { result } = await renderHook(() => useNavigation())`.
 

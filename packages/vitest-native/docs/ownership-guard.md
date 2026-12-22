@@ -387,8 +387,10 @@ stops being reported on the next run.
   - Entries that exempted nothing in a run are listed in the summary, so a stale
     exemption cannot hide a new dual evaluation.
 - The option is the guard's one switch; there is no environment override.
-- `ownership` under `engine: 'mock'` is ignored with a warning: there is one module
-  system.
+- Under `engine: 'mock'` the option applies per installed package: a package Vite runs
+  from source and Node loads as a compiled build is reported as `PACKAGE_LOADED_TWICE`
+  (`src/mock-package-ledger.ts`). VM pools don't use Node's module hooks, so nothing is
+  checked there, and setting the option on one prints a warning.
 - This repository's native suites set `ownership: 'error'` in their configs, so CI runs
   them in `error`. That includes the Node 22.13 legs, where Node's ESM records arrive through the loader port and fail at
   file end.
