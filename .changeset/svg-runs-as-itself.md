@@ -6,6 +6,6 @@
 
 - Snapshots with an SVG change (`RNSVGCircle`, not `Circle`), and props arrive processed. Check the diff, then run `vitest -u`.
 - `SvgCss`, `SvgCssUri` and `LocalSvg` throw unless imported from `react-native-svg/css`, as in the app.
-- `SvgUri` calls `fetch(uri)`, so mock `fetch`; `extendPresetMock('react-native-svg', …)` has no effect, so use `vi.mock`.
+- `SvgUri` calls `fetch(uri)`, so mock `fetch`; `extendPresetMock('react-native-svg', …)` has no effect, so mock the package or keep the preset.
 
 The mock engine keeps the preset (#1020).

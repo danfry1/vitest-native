@@ -94,7 +94,7 @@ Under the native engine react-native-svg runs as itself, as under Jest. Tests wr
 - Props arrive processed. `fill="red"` becomes `{ type: 0, payload: 0xffff0000 }` (a signed number, `-65536`, on Android), so `toHaveProp('fill', 'red')` no longer matches; assert on the rendered tree instead.
 - `SvgCss`, `SvgCssUri`, `SvgWithCss`, `SvgWithCssUri`, `LocalSvg`, `WithLocalSvg`, `inlineStyles` and `loadLocalRawResource` throw when used from `react-native-svg`, as they do in the app: react-native-svg moved them. Import them from `react-native-svg/css`.
 - `SvgUri`, and `SvgCssUri` from `react-native-svg/css`, call `fetch(uri)` for any URI that is not a `data:` URI. Under the preset they did nothing. Mock `fetch` in those tests. They report a failure through the `console.error` in place when react-native-svg loaded, so a spy a test adds later does not see it; pass `onError` instead.
-- `extendPresetMock('react-native-svg', …)` has no effect while the preset is off. Mock the package with `vi.mock` or `jest.mock`. With `jestMockTransform()`, a root `__mocks__/react-native-svg` applies, as under Jest; the preset used to hide it.
+- `extendPresetMock('react-native-svg', …)` has no effect while the preset is off. Mock the package with `vi.mock` for your own code's imports. For a library's imports too, such as an icon set's, use `jest.mock` with [`jestMockTransform()`](/guide/jest-compat), or keep the preset. With `jestMockTransform()`, a root `__mocks__/react-native-svg` applies, as under Jest; the preset used to hide it.
 
 To keep the preset, set `presets: { svg: true }`.
 
