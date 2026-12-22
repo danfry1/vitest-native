@@ -35,9 +35,9 @@ jobs:
       #   GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr  image-size, from metro
       #   GHSA-rwwr-mcmf-whxp  plist, from simple-plist and @react-native-vector-icons/common
       #   GHSA-mrhx-c7xc-m3w5  zod, from @expo/cli
-      #   GHSA-42h4-gpjh-8xhf  domutils, from css-select 5, from react-native-svg
+      #   GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr  domutils, from css-select 5, from react-native-svg
       - run: >-
           bun audit --audit-level=high
           --ignore=GHSA-5p2g-fcmc-qvqq --ignore=GHSA-w3rx-r6r6-pgpr
           --ignore=GHSA-rwwr-mcmf-whxp --ignore=GHSA-mrhx-c7xc-m3w5
-          --ignore=GHSA-42h4-gpjh-8xhf
+          --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-67qx-9g9r-35qr
