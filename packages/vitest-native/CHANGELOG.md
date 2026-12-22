@@ -2,21 +2,25 @@
 
 ## 0.17.0
 
-Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
-
 ### Upgrading from 0.16
 
 - **The navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` throw outside a
   render**, as React Navigation's own hooks do. Call them inside a component or through
   `renderHook` from `@testing-library/react-native`.
-- **Under the native engine, files Node loads for the project take its `resolve.alias` and
-  `test.alias`.** The first matching alias applies, not the longest: list the longer `find` first
-  where two overlap. `Cannot find module './x.js'` for a file that is `x.ts` is now
-  `JS_SPECIFIER_FOR_TS_SOURCE`, which names the alias to add.
+- **Files Node loads for the project take its `resolve.alias` and `test.alias` by Vite's rules**:
+  under the native engine, and in `jest.requireActual` with jest-compat under either engine.
+  - The first matching alias applies, not the longest. Where two overlap, list the longer `find`
+    first.
+  - A relative replacement resolves against the requiring file, not the project root. Use an
+    absolute path to keep the old result.
+  - `Cannot find module './x.js'` for a file that is `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`,
+    which names the alias to add.
 - **Under the native engine, a React Native package listed only in `peerDependencies` is compiled
   by Node when your source, tests or setup files load it**, like a declared dependency. No action
   needed.
-- **The mock engine warns when a package is loaded twice**, naming the `resolve.alias` to add.
+- **The mock engine reports a package loaded twice**, naming the `resolve.alias` to add. It warns
+  by default. If you set `ownership: 'error'`, which the mock engine used to ignore, the test file
+  now fails with `PACKAGE_LOADED_TWICE`.
 - Each entry below that starts with "Behaviour change:" has the details.
 
 ### Minor Changes
@@ -30,7 +34,7 @@ Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull 
 
   - An error from React inside a render now propagates. The default used to hide it: with a second copy of React, `useTheme()` returned `DefaultTheme`, and the test failed later with `Unable to find an element`.
 
-- 85a661f: **Behaviour change: under the native engine, files Node loads for the project take its `resolve.alias` and `test.alias` as imports do, RegExp and relative entries included.** A Jest project's NodeNext mapper `'^(\\.{1,2}/.*)\\.js$': '$1'`, migrated to a RegExp alias, now reaches TypeScript workspace libraries Node loads. Without it, `Cannot find module './x.js'` for `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`, naming that remedy. To keep the old match for overlapping aliases, list the longer `find` first.
+- 85a661f: **Behaviour change: files Node loads for the project under the native engine, and `jest.requireActual` under either engine, take the project's `resolve.alias` and `test.alias` as imports do, RegExp and relative entries included.** A Jest project's NodeNext mapper `'^(\\.{1,2}/.*)\\.js$': '$1'`, migrated to a RegExp alias, now reaches TypeScript workspace libraries Node loads. Without it, `Cannot find module './x.js'` for `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`, naming that remedy. To keep the old match for overlapping aliases, list the longer `find` first.
 
   - Vite's rules, `jest.requireActual` included: the first matching alias applies, not the longest; a relative replacement resolves against the requiring file, not the root; `{ "~/": "/src/" }` matches `~/a`.
   - Not covered: aliases with a custom resolver or a function replacement.
@@ -75,6 +79,8 @@ Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull 
 
   - **Counted:** a `require()` in call or `new` arguments, assignments, member accesses, object values, computed keys and spreads, array elements, unary and binary operands, template literals, tagged templates, and a function called on the spot.
   - **Not counted:** one inside `if`, `?:`, `&&`, `||`, `??` or their `=` forms, an optional call, any other function or getter, an async or generator function, or `import type`.
+
+Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
 
 ## 0.16.1
 
