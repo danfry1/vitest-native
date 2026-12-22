@@ -42,6 +42,8 @@ Follow the work on the [0.17.0 milestone](https://github.com/danfry1/vitest-nati
   can model a development build instead of Expo Go
   ([#418](https://github.com/danfry1/vitest-native/issues/418)).
 
+Follow the work on the [0.18.0 milestone](https://github.com/danfry1/vitest-native/milestone/10).
+
 ## After that: the hot runtime by default
 
 The [hot runtime](/guide/hot-runtime) keeps workers alive across test files instead of starting a
@@ -49,6 +51,9 @@ fresh one for each. It is opt-in and experimental, and it has
 [known differences](/guide/hot-runtime#known-differences) from per-file isolation. The goal is to
 make it the default once each test file is fully isolated from the files before it on the same
 worker, behind its own correctness gate. Until then, a fresh worker per file stays the default.
+
+Follow the work on the
+[Hot runtime by default milestone](https://github.com/danfry1/vitest-native/milestone/11).
 
 ## Tell us what doesn't work
 
