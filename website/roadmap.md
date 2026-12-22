@@ -15,9 +15,9 @@ and how far along they are, are on the
 **Add it to your suite and trust the result.**
 
 - **Libraries behave as they do in your app.** react-native-svg runs as itself under the native
-  engine instead of a hand-written stand-in, and every export of React Native reaches the
+  engine instead of a hand-written stand-in, and every export of React Native will reach the
   libraries that use it.
-- **No test file affects the next one.** Under the opt-in [hot runtime](/guide/hot-runtime),
+- **Less carries over between test files.** Under the opt-in [hot runtime](/guide/hot-runtime),
   matchers and React Native Testing Library options set in one file no longer reach later files.
 - **Docs that match what you installed.** This site will describe the released version, and the
   setup pages, `init` and `doctor` will give the same advice.
@@ -35,7 +35,8 @@ Follow the work on the [0.17.0 milestone](https://github.com/danfry1/vitest-nati
   one test file, once through Vite and once through Node's `require`, and a `vi.mock` may not
   reach the second copy (see [what `vi.mock` reaches](/guide/mocking#what-vi-mock-reaches)). The
   goal is that each package loads once, as under Jest. It becomes the default only if it passes
-  its comparison on real apps and is no slower.
+  [its comparison on real apps](https://github.com/danfry1/vitest-native/issues/874) and is no
+  slower.
 - **Real libraries before stand-ins.** Where a library can run as itself, it should. Reanimated is
   next: whether the real library should be the default, in place of its mock.
 - **Tests for a development build.** An option to make a native module read as absent, so a suite
