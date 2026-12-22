@@ -1,4 +1,5 @@
 // Parent-side controller for bounded cold registry compilation.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,7 @@ import {
   buildRegistry,
   registryLocation,
 } from "./registry.mjs";
+import { writeFileAtomically } from "../atomic-write.mjs";
 import { registryKeyOf } from "../context.mjs";
 import { runBoundedProcess } from "./bounded-process.mjs";
 import { cacheRootFor } from "./transform.mjs";
@@ -139,9 +141,7 @@ function builtLocations(result, location, { platform = "ios" }) {
 function handOver(handoff, registry, libraryRegistry) {
   handoffs.add(handoff);
   try {
-    const temp = `${handoff}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify({ registry, libraryRegistry }));
-    fs.renameSync(temp, handoff);
+    writeFileAtomically(handoff, JSON.stringify({ registry, libraryRegistry }));
   } catch (error) {
     _warnRegistryUnavailable(error?.message ?? error);
   }
@@ -165,7 +165,6 @@ const inFlight = new Map();
 let exitHookInstalled = false;
 // This process's hand-off files (startRegistryBuild), removed when it exits.
 const handoffs = new Set();
-let handoffCount = 0;
 
 /**
  * Registries whose compile already failed in this process, by registry file. A failure
@@ -256,9 +255,8 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
     if (failed.has(registryFile)) return {};
 
     // Where a build stored under another key than this one is handed to the workers.
-    const handoff = `${registryFile}.run-${process.pid}-${++handoffCount}.json`;
-    // One a killed run with this pid left: its workers would read the old location.
-    fs.rmSync(handoff, { force: true });
+    // Random: containers sharing a cache can share a pid, and a killed run leaves its own.
+    const handoff = `${registryFile}.run-${crypto.randomUUID()}.json`;
     const controller = new AbortController();
     const started = performance.now();
     const done = (async () => {

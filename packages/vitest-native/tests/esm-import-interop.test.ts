@@ -26,6 +26,7 @@ import {
 } from "../src/native/transform.mjs";
 // @ts-expect-error — runtime .mjs, no types
 import { ESM_INTEROP_RUNTIME_FILE } from "../src/native/esm-interop.mjs";
+import { transformEntry } from "./support/transform-entry.js";
 import { COLD_TRANSFORM_BUDGET_MS, warmTransform } from "./support/warm-transform.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -361,7 +362,7 @@ describe("ESM-goal default imports", () => {
       key(`\0esm-goal\0${ESM_INTEROP_RUNTIME}`),
       key(`\0esm-goal\0${ESM_INTEROP_RUNTIME}\0${ESM_INTEROP_RUNTIME_FILE}`),
     ].map((k) => path.join(cacheDir, `${k}.js`));
-    for (const entry of stale) fs.writeFileSync(entry, "exports.stale = true;\n");
+    for (const entry of stale) fs.writeFileSync(entry, transformEntry("exports.stale = true;\n"));
     try {
       const out = transformRN(file, src, projectRoot);
       expect(out).not.toContain("exports.stale");

@@ -18,7 +18,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { threadId } from "node:worker_threads";
+import { writeFileAtomically } from "../atomic-write.mjs";
 import expoModuleTables from "./expo-module-tables.mjs";
 import { nodeRealpath } from "./installed-realpath.mjs";
 
@@ -209,13 +209,13 @@ function readCachedScan(file) {
 }
 
 function writeCachedScan(file, scan) {
-  if (fs.existsSync(file)) return;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    // Written to a temporary name and renamed, so a concurrent worker never reads half.
-    const tmp = `${file}.${process.pid}.${threadId}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ defined: [...scan.defined], probed: [...scan.probed] }));
-    fs.renameSync(tmp, file);
+    // Replaces a file that could not be read: only then is there a scan to write.
+    writeFileAtomically(
+      file,
+      JSON.stringify({ defined: [...scan.defined], probed: [...scan.probed] }),
+    );
   } catch {
     // An unwritable cache only costs the next worker the scan.
   }
