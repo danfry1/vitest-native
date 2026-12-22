@@ -14,6 +14,21 @@ import { VitestNativeError } from "../errors.mjs";
 import { describeProblems, residentProblems } from "./resident-health.mjs";
 import NativeTestRunner from "./test-runner.mjs";
 
+/**
+ * Did anything in this task fail, whatever it ended as? A suite's hooks, every retry and
+ * repeat count, and so does a test marked `fails`, which passes by failing.
+ */
+function hadFailure(task) {
+  const { result } = task;
+  return (
+    task.fails === true ||
+    result?.state === "fail" ||
+    (result?.errors?.length ?? 0) > 0 ||
+    (result?.attempts?.some((attempt) => attempt.state === "fail") ?? false) ||
+    (task.tasks?.some(hadFailure) ?? false)
+  );
+}
+
 export default class NativeHotRunner extends NativeTestRunner {
   // Fires once per test file, before its setup files and its own modules are
   // imported — the point where Vitest resets the module graph when isolation is on.
@@ -43,8 +58,9 @@ export default class NativeHotRunner extends NativeTestRunner {
     const previousFile = this.vitestNativeFile;
     this.vitestNativeFile = paths[0];
     this.vitestNativeCauseReported = false;
-    const previousFailed = this.vitestNativeFailedWithProblem === true;
-    this.vitestNativeFailedWithProblem = false;
+    // No tasks: the file was never collected, so nothing says it ended well.
+    const previousFailed = this.vitestNativeTasks?.some(hadFailure) ?? true;
+    this.vitestNativeTasks = undefined;
     const unusable = await this.residentUnusable(previousFile, previousFailed);
     try {
       globalThis.__vitest_native_reset_module_runner?.(paths[0]);
@@ -65,20 +81,17 @@ export default class NativeHotRunner extends NativeTestRunner {
   // file checks again without waiting, and fails naming the cause while it persists,
   // instead of failing on renders that never commit.
   //
-  // The message names the likely cause from how the leaving file ended. React closes an
-  // async act() scope only when its result is awaited, and whether it was is private to
-  // React, so the wait cannot be skipped for a scope that will never close. But a test
-  // that awaits its act() ends with the scope closed, so a file that left it open with no
-  // test failing while it was open started an act() it did not await. One where a test
-  // failed with the scope open usually timed out inside an awaited act().
-  async residentUnusable(previousFile, previousFailed = false) {
+  // The message names the cause from how the leaving file ended. React closes an async
+  // act() scope only when its result is awaited, and whether it was is private to React,
+  // so the wait cannot be skipped for a scope that will never close. But code that awaits
+  // its act() ends with the scope closed unless it was cut short, so a file in which
+  // nothing failed started an act() it did not await. Any failure, even one retried or
+  // expected, may be a timeout inside an awaited act(), so both causes are named then.
+  async residentUnusable(previousFile, previousFailed) {
     const projectRoot = requireProjectContext().projectRoot;
     let problems = residentProblems(projectRoot);
-    if (problems.length === 0) return null;
-    if (this.vitestNativeLeftBy === undefined) {
-      this.vitestNativeLeftBy = previousFile;
-      this.vitestNativeLeftUnawaited = !previousFailed;
-    }
+    if (problems.length === 0) return this.residentUsable();
+    this.vitestNativeLeft ??= { by: previousFile ?? "an earlier file", failed: previousFailed };
     const timeout = this.config.testTimeout;
     const waitMs = Math.min(timeout > 0 ? timeout : 5_000, 30_000);
     if (!this.vitestNativeWaited) {
@@ -91,17 +104,17 @@ export default class NativeHotRunner extends NativeTestRunner {
         await delay(10);
         problems = residentProblems(projectRoot);
       }
-      if (problems.length === 0) return null;
+      if (problems.length === 0) return this.residentUsable();
     }
-    const leftBy = this.vitestNativeLeftBy ?? "an earlier file";
+    const { by: leftBy, failed } = this.vitestNativeLeft;
     const actScopeOnly = problems.every((problem) => problem.id === "react.act-scope");
     const cause =
-      actScopeOnly && this.vitestNativeLeftUnawaited
-        ? `No test in it failed while the scope was open, so an act() call in ${leftBy} ` +
-          `was not awaited and React never closed its scope: await it (\`await act(...)\`, ` +
-          `or the promise of an RNTL call that wraps act()).`
-        : `Fix the test that left it open (often one in ${leftBy} that timed out or ` +
-          `failed while awaiting act()).`;
+      actScopeOnly && !failed
+        ? `Nothing in it failed, so an act() call in ${leftBy} was not awaited and React ` +
+          `never closed its scope: await it (\`await act(...)\`, or the promise of an RNTL ` +
+          `call that wraps act()).`
+        : `Fix what left it open: often a test or hook in ${leftBy} that timed out while ` +
+          `awaiting act(), or an act() call there that was not awaited.`;
     return new VitestNativeError(
       "HOT_RESIDENT_UNUSABLE",
       `hotRuntime: this worker cannot run this file: ${describeProblems(problems)} since ` +
@@ -110,6 +123,12 @@ export default class NativeHotRunner extends NativeTestRunner {
         `one task, so the worker cannot be replaced between files; with maxWorkers >= 2 ` +
         `the hot runtime retires it instead.`,
     );
+  }
+
+  // The worker can run files again, so a problem found later is a later file's.
+  residentUsable() {
+    this.vitestNativeLeft = undefined;
+    return null;
   }
 
   // A failed test that leaves resident state unusable gets the cause beside its own
@@ -122,7 +141,6 @@ export default class NativeHotRunner extends NativeTestRunner {
       const problems = residentProblems(requireProjectContext().projectRoot);
       if (problems.length > 0) {
         this.vitestNativeCauseReported = true;
-        this.vitestNativeFailedWithProblem = true;
         const message =
           `[vitest-native] hotRuntime: ${describeProblems(problems)} after this test failed, ` +
           `often because a test timed out while awaiting act(). React stays loaded across ` +
@@ -154,6 +172,7 @@ export default class NativeHotRunner extends NativeTestRunner {
   // Every file that reaches this hook is reported to the main thread. The worker
   // entry compares this against the files it was asked to run (worker.mjs).
   async onCollected(files) {
+    this.vitestNativeTasks = files;
     for (const file of files) globalThis.__vitest_native_file_collected?.(file.filepath);
     return super.onCollected?.(files);
   }
