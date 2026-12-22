@@ -5,7 +5,7 @@ import { data } from '../../version.data'
 
 <template>
   <p v-if="!data.released" class="unreleased">
-    This page describes changes that are not released yet.
+    These docs describe changes that are not released yet.
     <a :href="data.site">Read the docs for the latest release</a>.
   </p>
 </template>

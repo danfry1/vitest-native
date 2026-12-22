@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error: a workflow script, no types
-import { LIVE, publishLiveDocs } from "../../../.github/scripts/live-docs.mjs";
+import { LIVE, publishLiveDocs, siteProblem } from "../../../.github/scripts/live-docs.mjs";
 import { siteVersion } from "../../../website/.vitepress/version.ts";
 
 // The public docs described features npm did not have, because the site was built from main
@@ -88,6 +88,7 @@ describe("the public docs' branch", () => {
   it("refuses a candidate, a version with no tag, and a ref of another version", () => {
     expect(() => publish("1.1.0-rc.1")).toThrow(/not a stable release/);
     expect(() => publish("1.2.0")).toThrow(/v1\.2\.0/);
+    expect(() => publish("1.0.0", "--upload-pack=x")).toThrow(/not a commit or a branch/);
     commit("1.1.0", "two");
     expect(() => publish("1.0.0", "main")).toThrow(/main is 1\.1\.0, but npm's latest is 1\.0\.0/);
     expect(git(origin, "branch", "--list", LIVE)).toBe("");
@@ -103,6 +104,27 @@ describe("the public docs' branch", () => {
 });
 
 describe("the version the site shows", () => {
+  it("is checked on the public site against npm's latest", () => {
+    const page = (label: string) => `<span class="site-version" data-v-1>${label}</span>`;
+    expect(siteProblem(page("v0.17.0"), "0.17.0")).toBeNull();
+    expect(siteProblem(page("v0.17.0"), "0.17.1")).toMatch(/shows v0\.17\.0/);
+    expect(siteProblem(page("unreleased"), "0.17.0")).toMatch(/shows unreleased/);
+    expect(siteProblem("<p>an old build</p>", "0.17.0")).toMatch(/shows no version/);
+    // Those releases' sites do not name their version.
+    expect(siteProblem("<p>0.16</p>", "0.16.2")).toBeNull();
+    const component = "website/.vitepress/theme/components/SiteVersion.vue";
+    expect(fs.readFileSync(path.join(repoRoot, component), "utf8")).toContain(
+      '<span class="site-version">{{ data.label }}</span>',
+    );
+  });
+
+  it("is marked unreleased for a release candidate, wherever it is built", () => {
+    expect(siteVersion({ VERCEL_ENV: "production" }, "1.0.0-rc.1")).toEqual({
+      label: "v1.0.0-rc.1",
+      released: false,
+    });
+  });
+
   it("is the package's on the public site and in a local build", () => {
     const released = { label: "v1.0.0", released: true };
     expect(siteVersion({}, "1.0.0")).toEqual(released);

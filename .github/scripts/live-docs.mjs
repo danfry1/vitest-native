@@ -9,6 +9,9 @@
 // a workflow's token push workflow files, and none should run there. Each update is a new
 // commit on top of the last, so no push is forced.
 //
+// When the branch is up to date, the public site is checked too: a failed or unpromoted
+// deployment would otherwise leave old docs up with nothing red.
+//
 // Usage: live-docs.mjs [--ref <commit>]
 //   --ref  Build from this commit instead of the release's tag: a docs fix made after the
 //          release. Its package version must still be npm's latest.
@@ -17,6 +20,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SITE_URL } from "../../packages/vitest-native/src/docs-url.mjs";
 
 export const LIVE = "docs/live";
 const MANIFEST = "packages/vitest-native/package.json";
@@ -29,6 +33,7 @@ const STABLE = /^\d+\.\d+\.\d+$/;
  */
 export function publishLiveDocs({ cwd, latest, ref = "" }) {
   if (!STABLE.test(latest)) throw new Error(`npm's latest is ${latest}, not a stable release.`);
+  if (ref.startsWith("-")) throw new Error(`${ref} is not a commit or a branch.`);
   const git = (args, env = {}) =>
     execFileSync("git", args, {
       cwd,
@@ -74,6 +79,17 @@ export function publishLiveDocs({ cwd, latest, ref = "" }) {
   }
 }
 
+/**
+ * What is wrong with the public site's front page for a release, or null. The page names its
+ * version from 0.17.0 (website/.vitepress/theme/components/SiteVersion.vue).
+ */
+export function siteProblem(html, latest) {
+  const [major, minor] = latest.split(".").map(Number);
+  if (major === 0 && minor < 17) return null;
+  const shown = /class="site-version"[^>]*>([^<]*)</.exec(html)?.[1] ?? "no version";
+  return shown === `v${latest}` ? null : `The public site shows ${shown}, but npm's latest is ${latest}.`;
+}
+
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const at = process.argv.indexOf("--ref");
   const ref = at === -1 ? "" : (process.argv[at + 1] ?? "");
@@ -81,5 +97,11 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   if (!response.ok) throw new Error(`${REGISTRY}: HTTP ${response.status}`);
   const { version } = await response.json();
   const did = publishLiveDocs({ cwd: process.cwd(), latest: version, ref });
+  if (did === "current") {
+    const site = await fetch(SITE_URL, { signal: AbortSignal.timeout(30_000) });
+    if (!site.ok) throw new Error(`${SITE_URL}: HTTP ${site.status}`);
+    const problem = siteProblem(await site.text(), version);
+    if (problem) throw new Error(problem);
+  }
   console.log(did === "current" ? `${LIVE} already has ${version}.` : `${LIVE} is now ${version} (${did}).`);
 }

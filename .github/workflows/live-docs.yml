@@ -2,7 +2,8 @@ name: Live docs
 
 # Keeps the public docs on the release npm installs by default: moves the `docs/live` branch,
 # which Vercel publishes, once a new version is approved on npm (.github/scripts/live-docs.mjs).
-# A failed run means the public docs and npm disagree.
+# From 0.17.0 it also checks that the public site shows that version. A failed run means the
+# public docs and npm disagree.
 on:
   schedule:
     - cron: "17 * * * *"
