@@ -7,14 +7,15 @@
 - **The navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` throw outside a
   render**, as React Navigation's own hooks do. Call them inside a component or through
   `renderHook` from `@testing-library/react-native`.
-- **Files Node loads for the project take its `resolve.alias` and `test.alias` by Vite's rules**:
-  under the native engine, and in `jest.requireActual` with jest-compat under either engine.
+- **Under the native engine, files Node loads for the project take its `resolve.alias` and
+  `test.alias` by Vite's rules.** `Cannot find module './x.js'` for a file that is `x.ts` is now
+  `JS_SPECIFIER_FOR_TS_SOURCE`, which names the alias to add.
+- **Overlapping and relative aliases can resolve differently**, in those files and, under either
+  engine, in a path passed to a jest-compat call such as `jest.requireActual`.
   - The first matching alias applies, not the longest. Where two overlap, list the longer `find`
     first.
   - A relative replacement resolves against the requiring file, not the project root. Use an
     absolute path to keep the old result.
-  - `Cannot find module './x.js'` for a file that is `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`,
-    which names the alias to add.
 - **Under the native engine, a React Native package listed only in `peerDependencies` is compiled
   by Node when your source, tests or setup files load it**, like a declared dependency. No action
   needed.
@@ -34,9 +35,10 @@
 
   - An error from React inside a render now propagates. The default used to hide it: with a second copy of React, `useTheme()` returned `DefaultTheme`, and the test failed later with `Unable to find an element`.
 
-- 85a661f: **Behaviour change: files Node loads for the project under the native engine, and `jest.requireActual` under either engine, take the project's `resolve.alias` and `test.alias` as imports do, RegExp and relative entries included.** A Jest project's NodeNext mapper `'^(\\.{1,2}/.*)\\.js$': '$1'`, migrated to a RegExp alias, now reaches TypeScript workspace libraries Node loads. Without it, `Cannot find module './x.js'` for `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`, naming that remedy. To keep the old match for overlapping aliases, list the longer `find` first.
+- 85a661f: **Behaviour change: under the native engine, files Node loads for the project take its `resolve.alias` and `test.alias` as imports do, RegExp and relative entries included.** A Jest project's NodeNext mapper `'^(\\.{1,2}/.*)\\.js$': '$1'`, migrated to a RegExp alias, now reaches TypeScript workspace libraries Node loads. Without it, `Cannot find module './x.js'` for `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`, naming that remedy. To keep the old match for overlapping aliases, list the longer `find` first.
 
   - Vite's rules, `jest.requireActual` included: the first matching alias applies, not the longest; a relative replacement resolves against the requiring file, not the root; `{ "~/": "/src/" }` matches `~/a`.
+  - Under the mock engine, only a path passed to a jest-compat call such as `jest.requireActual` takes aliases, and only when it is not relative or absolute and Node cannot resolve it. The first-match and relative-replacement rules apply there too.
   - Not covered: aliases with a custom resolver or a function replacement.
 
 - 0f5e961: **Behaviour change: a React Native package your project lists only in `peerDependencies` is compiled by Node, like a declared dependency, when your source, tests or setup files load it.** Before, Vite evaluated a peer-only `expo`, so Expo's runtime ran mid-test and replaced `URL`. No action needed.
