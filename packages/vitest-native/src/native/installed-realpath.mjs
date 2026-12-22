@@ -77,7 +77,7 @@ function realpathVia(map, realpath, file) {
 function fromDirectory(file) {
   const dir = path.dirname(file);
   // realpathVia passes a path it will not hold here too: `node_modules/../src` resolves `..`
-  // by name, never from a held directory's real path. Node's spelling, as nodeRealpath's.
+  // as fs does, never from a held directory's real path. Node's spelling, as nodeRealpath's.
   if (!isNodeModulesPath(file) || !inNodeModules(dir)) return fs.realpathSync(file);
   const real = path.join(realpathVia(nodeSpelling, fromDirectory, dir), path.basename(file));
   const stats = fs.lstatSync(real, { throwIfNoEntry: false });
