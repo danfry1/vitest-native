@@ -24,6 +24,9 @@ git push origin v<version>
 npm stage approve <id>   # or approve it on npmjs.com
 ```
 
+After a stable release is approved, the public docs move to it within the hour
+(`.github/workflows/live-docs.yml`; run it by hand to move them now).
+
 The release workflow refuses a tag that `main` cannot reach or that does not match the package
 version. It then runs the full gate, stages the package with provenance, and creates a GitHub
 Release. The release body is the version's CHANGELOG section, followed by the generated list of

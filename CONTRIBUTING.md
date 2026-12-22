@@ -32,11 +32,16 @@ bun run test
    takes a patch changeset naming the bump. An internal refactor takes `bun run changeset --empty`.
 5. Open a pull request
 
-**The docs site.** Vercel deploys only `main` and branches named `docs/…`, and only when their
-changes touch the site (`website/` and the other inputs listed in
-`website/scripts/skip-unless-site-changed.sh`). A pull request that changes the site and wants a
-preview uses a `docs/` branch. On any other branch, site changes go live when the pull request
-merges.
+**The docs site.** The public site describes the release npm installs by default. Vercel publishes
+the `docs/live` branch, and `.github/workflows/live-docs.yml` moves that branch each hour if a new
+version has been approved on npm. Nothing else commits to it. To correct the docs of the current
+release without a new one, merge the fix into a branch of that release and run the workflow with that
+branch as `ref`; make the same fix on `main`, or the next release undoes it.
+
+Vercel deploys only `main` and branches named `docs/…`, and only when their changes touch the site
+(`website/` and the other inputs listed in `website/scripts/skip-unless-site-changed.sh`). A pull
+request that changes the site and wants a preview uses a `docs/` branch. A preview says that it
+describes unreleased changes. Site changes go live with the next stable release.
 
 ## Practices
 

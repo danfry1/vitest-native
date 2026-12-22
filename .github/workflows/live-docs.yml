@@ -1,0 +1,50 @@
+name: Live docs
+
+# Keeps the public docs on the release npm installs by default: moves the `docs/live` branch,
+# which Vercel publishes, once a new version is approved on npm (.github/scripts/live-docs.mjs).
+# A failed run means the public docs and npm disagree.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: A branch or commit with a docs fix for the current release (default, its tag)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-docs
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Match the public docs to npm
+    if: github.repository == 'danfry1/vitest-native' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Pushes only refs/heads/docs/live; main is protected by its ruleset.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+        run: |
+          export GIT_AUTHOR_NAME="github-actions[bot]" GIT_COMMITTER_NAME="github-actions[bot]"
+          export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          # The token goes in a header, not the URL, so no git message can print it.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          node .github/scripts/live-docs.mjs ${REF:+--ref "$REF"}

@@ -25,5 +25,6 @@ description: Cut a vitest-native release candidate (or a release). Use when prep
 6. **The maintainer pushes the tag and approves the staged version with 2FA.** The workflow
    only stages it; nothing is installable until that approval (`npm stage approve <id>`).
 7. **Confirm it is live:** `npm view vitest-native dist-tags`. A prerelease goes to `next`;
-   `latest` must not move.
+   `latest` must not move. After a stable release, the site's name shows the new version
+   within the hour (RELEASING.md).
 8. **Changesets merged after the tag go to the next candidate.**
