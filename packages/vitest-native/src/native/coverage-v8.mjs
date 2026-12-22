@@ -112,7 +112,8 @@ function nativeApi(project) {
  * when Vite loads the file (or the project does not use the native engine).
  */
 export function nodeSource(file, project, toolchain) {
-  const target = nativeApi(project)?.nodeCoverageTarget?.(file);
+  // The project's own resolved config holds its policy: projects can share a plugin.
+  const target = nativeApi(project)?.nodeCoverageTarget?.(file, project?.vite?.config);
   if (!target) return null;
   let src;
   try {

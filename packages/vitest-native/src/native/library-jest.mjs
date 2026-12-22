@@ -24,9 +24,12 @@
 // decide whether it runs under Jest.
 //
 // A package's test support is active once one of its support entries loads: a request
-// whose leaf is `jestSetup` or `mock`, or a file under its `jest/` directory, whether a
-// preset loads it or a suite migrated from Jest imports it. Its files that mention
-// `jest` then get one.
+// whose leaf is `jestSetup` or `mock`, a file under its `jest/` directory, or an Expo
+// module's `mocks/<NativeModule>` file (the mock of its native module, which
+// expo-modules-core generates for Jest; expo-font's calls `jest.fn` and
+// `jest.requireActual`), whether a preset loads it, the Expo module resolver does
+// (expo-module-mocks.mjs), or a suite migrated from Jest imports it. Its files that
+// mention `jest` then get one.
 //
 // What a support entry registers lasts as long as the entry's module does. Each test
 // file gets a fresh module registry by default, and under the hot runtime, which evicts
@@ -41,6 +44,7 @@ import { createJestObject } from "../jest-compat/jest-object.mjs";
 import { nodeRegistry } from "../jest-compat/node-registry.mjs";
 import { nodeDispatch } from "../node-dispatch.mjs";
 import { projectContext } from "../context.mjs";
+import { NODE_MODULES_PATH } from "./match.mjs";
 import { rootSpellingOf, rootSpellings } from "./root-spelling.mjs";
 
 const SUPPORT_LEAVES = new Set(["jestSetup", "mock"]);
@@ -71,14 +75,24 @@ const projectRoot = path.resolve(projectContext()?.projectRoot ?? process.cwd())
  * The package `file` belongs to and its directory: the nearest package.json that names
  * a package (a `lib/commonjs/package.json` holding only `"type"` does not). By manifest
  * rather than by node_modules path, so a workspace or `file:` link, whose directory need
- * not carry the package's name, is found too. Cached per directory.
+ * not carry the package's name, is found too. Cached per directory: the one a walk
+ * started from, and every installed directory it passed through (#936), so sibling
+ * directories of one package do not check and read its manifests again. A project
+ * directory it passed through is not held, as before.
  */
 function packageRootOf(file) {
   if (typeof file !== "string") return null;
   const start = path.dirname(file);
   if (packageByFile.has(start)) return packageByFile.get(start);
   let root = null;
+  const passed = [];
   for (let dir = start; ; dir = path.dirname(dir)) {
+    const installed = NODE_MODULES_PATH.test(dir);
+    if (installed && dir !== start && packageByFile.has(dir)) {
+      root = packageByFile.get(dir);
+      break;
+    }
+    if (installed) passed.push(dir);
     const manifest = path.join(dir, "package.json");
     if (fs.existsSync(manifest)) {
       let name;
@@ -88,13 +102,14 @@ function packageRootOf(file) {
         name = undefined;
       }
       if (typeof name === "string") {
-        root = { name, dir };
+        root = { name, dir, expoModule: fs.existsSync(path.join(dir, "expo-module.config.json")) };
         break;
       }
     }
     if (path.dirname(dir) === dir) break;
   }
   packageByFile.set(start, root);
+  for (const dir of passed) packageByFile.set(dir, root);
   return root;
 }
 
@@ -105,9 +120,10 @@ export function isSupportFile(file) {
 }
 
 /**
- * The package `file` is a test-support entry of (its `jestSetup`, `mock`, or a file
- * under its `jest/`), or null: a support file loaded by `import` or a `setupFiles` entry
- * reaches the CommonJS loader without the request `Module._load` sees.
+ * The package `file` is a test-support entry of (its `jestSetup`, `mock`, a file under
+ * its `jest/`, or an Expo module's `mocks/<NativeModule>`), or null: a support file
+ * loaded by `import` or a `setupFiles` entry reaches the CommonJS loader without the
+ * request `Module._load` sees.
  */
 function supportPackageOfFile(file) {
   const root = packageRootOf(file);
@@ -122,7 +138,11 @@ function supportPackageOfFile(file) {
   }
   const rest = path.relative(root.dir, file).split(path.sep).join("/");
   const leaf = path.posix.basename(rest).replace(/\.[cm]?[jt]sx?$/, "");
-  return SUPPORT_LEAVES.has(leaf) || rest.split("/")[0] === "jest" ? root.name : null;
+  const parts = rest.split("/");
+  if (SUPPORT_LEAVES.has(leaf) || parts[0] === "jest") return root.name;
+  // An Expo module's mock of its native module, `mocks/<NativeModule>`.
+  if (root.expoModule && parts.length === 2 && parts[0] === "mocks") return root.name;
+  return null;
 }
 
 /** Whether the support entry `owner` is still the module a `require` of it returns. */

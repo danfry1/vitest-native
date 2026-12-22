@@ -89,6 +89,10 @@ A project file Node loads (through `require()` or `jest.requireActual`) is exclu
 
 A file Node loads compiled to CommonJS uses `import.meta` beyond `url`, `filename` and `dirname`, which CommonJS cannot provide. The message names the file and the property. If the file is in a package, let Vite load that package: add it to `transform: { exclude: [...] }`, and also to `test.server.deps.inline` when it is published as an ES module (`"type": "module"` or `.mjs`). If it is your own source, import it from the test instead of requiring it, or avoid the property in it.
 
+### `UNDECLARED_DEPENDENCY_UNCOMPILED` {#UNDECLARED_DEPENDENCY_UNCOMPILED}
+
+Node could not run a file of a package as published: it ships untranspiled source (JSX, Flow or TypeScript), or it is an ES module with a relative import that leaves out `.js` or `/index.js` (a re-export of `./Asset`, meaning `./Asset.js`), which only a bundler resolves. A missing package or a misspelled path is reported as Node reports it. That package is a dependency of an installed React Native package your project does not declare (or only a sibling declares). vitest-native compiles such a package, but not that package's dependencies, so the dependency was loaded as published. Nothing in the file ran. The message names the dependency and the package that pulled it in. Add the dependency to `transform: [...]`, or declare the parent package in your `package.json` dependencies, which compiles its dependencies too.
+
 ### `PRESET_UNAVAILABLE` {#PRESET_UNAVAILABLE}
 
 A preset cannot be applied:
@@ -105,6 +109,10 @@ The message says which.
 
 The Skia preset's mock was built before CanvasKit loaded. Inside a test run the setup file loads it first; a mock built outside a test run needs `await presets.skia().prepare()` first.
 
+### `PRESET_REACT_MISMATCH` {#PRESET_REACT_MISMATCH}
+
+Under the native engine, a preset builds its mock with the React that `react-native` uses, and the project or React Native Testing Library resolves a different copy of React. Hooks and contexts from one copy fail in a tree the other renders. The message names both paths. Install one copy of `react`: dedupe it in the workspace, or align the versions the packages ask for.
+
 ### `NITRO_HYBRID_OBJECT_UNAVAILABLE` {#NITRO_HYBRID_OBJECT_UNAVAILABLE}
 
 A library asked Nitro for a native HybridObject, which has no implementation in tests. Use the library's own test mode if it has one, or mock the library with `vi.mock()`.
@@ -115,7 +123,11 @@ vitest-native's module loader was given a step it does not know. Usually two cop
 
 ### `SOURCE_EVALUATED_TWICE` {#SOURCE_EVALUATED_TWICE}
 
-One file ran twice in the same worker: Vite loaded it for the test's imports, and Node loaded it through a `require()`. The two copies don't share state, so a store or cache written through one is not seen by the other. The message names the file, which side loaded it first, how the second load reached it, and the fix for that case. Files Node loaded through the same first `require()` share one cause: a `jest.mock` factory that requires a module importing 600 others is one cause, not 600 warnings. With [`ownership`](/guide/plugin-options#ownership) at its default, `'warn'`, the first file of each cause is printed in full, once per worker, and the end of the run lists each cause with its file count, its test files and the fix. With `'error'` it fails the test file. To accept a file that runs twice on purpose, list it in `ownership.allow: [{ path, reason }]`. An installed package's TypeScript source that a test both requires and imports runs twice unless [`experimental.nodeMocks`](/guide/plugin-options#experimental) is on: with it, Node loads the file once for both, and a `vi.mock` still reaches it.
+One file ran twice in the same worker: Vite loaded it for the test's imports, and Node loaded it through a `require()`. The two copies don't share state, so a store or cache written through one is not seen by the other. The message names the file, which side loaded it first, how the second load reached it, and the fix for that case. Files Node loaded through the same first `require()` share one cause: a `jest.mock` factory that requires a module importing 600 others is one cause, not 600 warnings. With [`ownership`](/guide/plugin-options#ownership) at its default, `'warn'`, the first file of each cause is printed in full, once per worker, and the end of the run lists each cause with its file count, its test files and the fix. Causes that start in one installed package by the same route are one line naming the package, and [`diagnostics: true`](/guide/plugin-options#diagnostics) lists every file of every cause with how Node reached it. With `'error'` it fails the test file. To accept a file that runs twice on purpose, list it in `ownership.allow: [{ path, reason }]`. An installed package's TypeScript source that a test both requires and imports runs twice unless [`experimental.nodeMocks`](/guide/plugin-options#experimental) is on: with it, Node loads the file once for both, and a `vi.mock` still reaches it.
+
+### `PACKAGE_LOADED_TWICE` {#PACKAGE_LOADED_TWICE}
+
+Under `engine: 'mock'`, one installed package ran twice in the same worker, as two different builds. Vite resolves a package by its `react-native` field, so it runs a package's source when that field names it (react-native-svg's `src/index.ts`). A library that Vitest leaves to Node requires or imports the same package by name, and Node follows `main` to the compiled build. The two copies don't share state, so the component a library gets from the package is not the one your test imports, and checks such as `instanceof` or a context lookup fail between them. Jest loads one copy. The message names the package, the file each side loaded, and the file that required it through Node (an `import` Node runs has no requiring file to name). Package metadata (`package.json`) and asset or stylesheet stubs are not counted. Not checked: a run on the `vmThreads` or `vmForks` pool, whose context does not use Node's module hooks, a split under `resolve.preserveSymlinks: true` (Vite's paths are then the links', not the files Node loads), a module a test imports that `vi.resetModules()` drops before the file ends, and a second build reached from a package that also hands Node an ES module of its own: Node's loader does not say which module imported it, and such a package's own files load the same way. To give the package one owner, alias its name to the build Node loads, so Node runs it for both: the message gives the alias, such as `resolve: { alias: [{ find: /^react-native-svg$/, replacement: 'react-native-svg/lib/commonjs/index.js' }] }`. With [`ownership`](/guide/plugin-options#ownership) at its default, `'warn'`, each package is reported once per worker; with `'error'` it fails the test file, and `ownership.allow` exempts a package's directory. Under `isolate: false`, test files share a worker, so with `'error'` only the first file that loads the package twice fails.
 
 ### `LIBRARY_REGISTRY_FAILED` {#LIBRARY_REGISTRY_FAILED}
 
@@ -143,13 +155,35 @@ A `jest.*` API with no Vitest equivalent was called (such as `jest.createMockFro
 
 A test file uses `jest.mock()` factories, but the jest-compat setup is not loaded. Add `jestCompatSetup` from `vitest-native/jest-compat` to `test.setupFiles`, ahead of any setup file that calls `jest.mock()`. See [jest-compat](/guide/jest-compat).
 
+### `JEST_BINDING_NOT_FOLLOWED` {#JEST_BINDING_NOT_FOLLOWED}
+
+`jestMockTransform()` met a `jest.mock`, `unmock`, `doMock` or `doUnmock` call through a further top-level name for the jest object, such as `const j = jest; j.mock(…)` or `const { mock } = jest; mock(…)`. It would not be hoisted or registered, so the test file fails instead of running without the mock. The message names the binding and both lines. Call the method on the jest object itself: the global `jest`, or `jest` imported from `@jest/globals` under any name. Jest does not hoist such a call either.
+
+### `JEST_MOCK_VI_UNAVAILABLE` {#JEST_MOCK_VI_UNAVAILABLE}
+
+`jestMockTransform()` rewrites `jest.mock()` and its siblings to calls on Vitest's `vi` object, which Vitest hoists only as `vi` or `vitest` imported from `vitest`. Where those calls run, the test file binds both names to something other than that import: its own variables, a namespace import (`import * as vitest`), or `vi` destructured from one, which is not yet initialised when Vitest moves `vi.mock` above it. Import `vi` from `vitest` by name, or rename the file's own `vi` or `vitest`.
+
 ### `JEST_MOCK_FACTORY_CYCLE` {#JEST_MOCK_FACTORY_CYCLE}
 
 A `jest.mock` factory requires the module it mocks, directly or through something it loads. Use `jest.requireActual()` inside the factory for the real module, or break the cycle. It also fires when something requires the mocked module while its factory is still loading the real module, which `require()` cannot wait for: break the cycle, or import the module instead of requiring it.
 
+### `JEST_MOCK_MISSING_EXPORT` {#JEST_MOCK_MISSING_EXPORT}
+
+A module that Node loads called an export that a `jest.mock` it was given does not provide, so the module failed while it loaded. For example, `expo-constants` calls `requireOptionalNativeModule` from `expo-modules-core`, and a `jest.mock('expo-modules-core', () => ({ … }))` without it fails the load. The message names the module, the export, the mock and the file that registered it (for a `__mocks__` mock, its file), and keeps the original `… is not a function` error as its cause. A factory's object is the whole module, as under Jest, so the export is not filled in. Add the export to the mock, or build the mock on the real module: `jest.mock('x', () => ({ ...jest.requireActual('x'), … }))`.
+
 ### `REQUIRE_ACTUAL_ALIAS_UNSUPPORTED` {#REQUIRE_ACTUAL_ALIAS_UNSUPPORTED}
 
-`jest.requireActual()` could not resolve a path that depends on a `resolve.alias` entry it cannot apply: only string-to-string aliases work there. Use a string `find` for that alias, or a relative path.
+`jest.requireActual()` could not resolve a path that depends on a `resolve.alias` entry it cannot apply: a custom resolver, or a replacement that is not a string. String and RegExp aliases apply there as they do to imports. Rewrite that alias as one, or use a relative path.
+
+### `JS_SPECIFIER_FOR_TS_SOURCE` {#JS_SPECIFIER_FOR_TS_SOURCE}
+
+A file that Node loads, such as a workspace library's source, imports `./x.js` where only `./x.ts` exists. This is TypeScript's spelling under `"moduleResolution": "NodeNext"`. Node resolves only files that exist, and Jest and Metro don't resolve it either. Jest projects map the extension away with `moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' }`. Add the same rule as a `resolve.alias`, which applies to the files Node loads as it does to imports:
+
+```ts
+resolve: { alias: [{ find: /^(\.{1,2}\/.*)\.js$/, replacement: "$1" }] }
+```
+
+Or import the file without its extension.
 
 ### `MOCK_NOT_SEEN_BY_NODE` {#MOCK_NOT_SEEN_BY_NODE}
 

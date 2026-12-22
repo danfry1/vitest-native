@@ -1,5 +1,253 @@
 # vitest-native
 
+## 0.17.0
+
+### Upgrading from 0.16
+
+- **The navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` throw outside a
+  render**, as React Navigation's own hooks do. Call them inside a component or through
+  `renderHook` from `@testing-library/react-native`.
+- **Under the native engine, files Node loads for the project take its `resolve.alias` and
+  `test.alias` by Vite's rules.** `Cannot find module './x.js'` for a file that is `x.ts` is now
+  `JS_SPECIFIER_FOR_TS_SOURCE`, which names the alias to add.
+- **Overlapping and relative aliases can resolve differently**, in those files and, under either
+  engine, in a path passed to a jest-compat call such as `jest.requireActual`.
+  - The first matching alias applies, not the longest. Where two overlap, list the longer `find`
+    first.
+  - A relative replacement resolves against the requiring file, not the project root. Use an
+    absolute path to keep the old result.
+- **Under the native engine, a React Native package listed only in `peerDependencies` is compiled
+  by Node when your source, tests or setup files load it**, like a declared dependency. No action
+  needed.
+- **The mock engine reports a package loaded twice**, naming the `resolve.alias` to add. It warns
+  by default. If you set `ownership: 'error'`, which the mock engine used to ignore, the test file
+  now fails with `PACKAGE_LOADED_TWICE`.
+- Each entry below that starts with "Behaviour change:" has the details.
+
+### Minor Changes
+
+- 8978b1a: **Mock engine: a package loaded twice, its source by your test and its compiled build by a library's `require` or `import`, is now reported by name.** The copies share no state, so the library's component is not the one your test imports; Jest loads one. To load it once, add the `resolve.alias` the warning prints, so Node loads the build for both. `server.deps.inline` does not help.
+
+  - One warning per package per worker, naming both files. `reactNative({ ownership: 'error' })` fails the file with `PACKAGE_LOADED_TWICE`.
+  - Not covered: the `vmThreads` and `vmForks` pools, where setting `ownership` prints a warning, `resolve.preserveSymlinks: true`, modules `vi.resetModules()` drops, and a second build reached from a package that also hands Node an ES module of its own ([details](https://vitest-native.danfry.dev/guide/errors#PACKAGE_LOADED_TWICE)).
+
+- 3cf3cf2: **Behaviour change: the navigation preset's `useNavigation()`, `useRoute()` and `useTheme()` now throw outside a render, as React Navigation's own hooks do, instead of returning a default.** Change a test that calls one as a plain function to call it inside a component or through `renderHook` from `@testing-library/react-native`: `const { result } = await renderHook(() => useNavigation())`.
+
+  - An error from React inside a render now propagates. The default used to hide it: with a second copy of React, `useTheme()` returned `DefaultTheme`, and the test failed later with `Unable to find an element`.
+
+- 85a661f: **Behaviour change: under the native engine, files Node loads for the project take its `resolve.alias` and `test.alias` as imports do, RegExp and relative entries included.** A Jest project's NodeNext mapper `'^(\\.{1,2}/.*)\\.js$': '$1'`, migrated to a RegExp alias, now reaches TypeScript workspace libraries Node loads. Without it, `Cannot find module './x.js'` for `x.ts` is now `JS_SPECIFIER_FOR_TS_SOURCE`, naming that remedy. To keep the old match for overlapping aliases, list the longer `find` first.
+
+  - Vite's rules, `jest.requireActual` included: the first matching alias applies, not the longest; a relative replacement resolves against the requiring file, not the root; `{ "~/": "/src/" }` matches `~/a`.
+  - Under the mock engine, only a path passed to a jest-compat call such as `jest.requireActual` takes aliases, and only when it is not relative or absolute and Node cannot resolve it. The first-match and relative-replacement rules apply there too.
+  - Not covered: aliases with a custom resolver or a function replacement.
+
+- 0f5e961: **Behaviour change: a React Native package your project lists only in `peerDependencies` is compiled by Node, like a declared dependency, when your source, tests or setup files load it.** Before, Vite evaluated a peer-only `expo`, so Expo's runtime ran mid-test and replaced `URL`. No action needed.
+
+  - A test loads a peer by importing it (also `jest.requireActual`, `vi.importActual`, and their mock forms), or through an installed package whose code imports it: `react-native-gesture-handler` loads `react-native`.
+  - This also applies to a run rooted in the library's example app.
+  - Not covered: a workspace sibling's peers, a peer another package lists but never imports, and peers only `vi.mock`, a config plugin or `metro.config.js` names.
+
+- 4a1de05: **React Native 0.89 is supported, so the native engine no longer warns about it.** The range is now 0.86–0.89. The mock engine adds what 0.89 exports: `useAppState`, `useVerticalBarEdgeIOS`, `StatusBar.getVerticalBarEdgeIOS` and `AccessibilityInfo.isShowBordersEnabled`. It also gains `isHighTextContrastEnabled`, `isDarkerSystemColorsEnabled` and `isAccessibilityServiceEnabled`, which earlier releases have. No action needed.
+
+### Patch Changes
+
+- 9563f26: **Tests that use fixtures (`test.extend`) run again when `hangTimeout` is on, as it is by default under the hot runtime.** Each one failed before it started, with `FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern`. No action needed; `hangTimeout: false` is no longer needed as a workaround.
+
+  Thanks @ycfreeman for reporting this (#1042).
+
+- cd6c814: **Native engine: requiring an installed package again from the same directory no longer checks its file on disk while the module is still in `require.cache`.** Node answers that require from its cache too. No action needed.
+
+  - A require from another directory, and `require.resolve`, still check the file, as in Node.
+  - A file removed while cached now loads from cache when the directory that first loaded it requires it again, as in Node. A `require.resolve` from that directory first, or a reload from another directory, still checks the disk, as before.
+  - A module deleted from `require.cache` is checked again, so a rewritten file loads its new version.
+
+- 3d0497b: **Native engine: a test file looks up each installed file's real path and package, and each package's directory, once, not once per part of the engine that asks.** This mostly helps per-file isolation (`hotRuntime: false`). No action needed.
+
+  - A newly seen installed file costs one filesystem check instead of one per path segment, library mocks included.
+  - Only `node_modules` paths are held, and only by a test worker, for its life. The process running Vitest holds none, so watch mode sees a reinstalled package.
+  - A real-path lookup that fails is never held, so a file installed later in the run is still found.
+
+- a48f29c: **Fixed: with vitest-native linked or in a workspace, a rebuilt `dist/` no longer gets transforms cached by the earlier build.** Vitest's module cache key now covers the code the plugin runs when the package is outside `node_modules`, where a rebuild keeps the version: `dist/`, or `src/` when a config loads the plugin from source. No action needed. A package-manager install keeps the same key, so reinstalling the same version reuses its cache.
+- eedf946: **Native engine: a module that binds a global's name, such as react-native-svg's `class Symbol` or its own `globalThis`, now loads.** Before, code the engine adds to each module read globals by name in the module's own scope, and threw `Symbol.for is not a function` there. That code now gets what it needs from modules vitest-native serves, and the module's own bindings stay exactly as written. No action needed.
+- 3cf3cf2: **Reanimated preset: the corrected hooks, such as `useSharedValue`, no longer catch an error from React inside a render.** They still answer outside a render, as Reanimated's own Jest mock does. No action needed.
+
+  - Outside a render now means only where React cannot run a hook: before any render, between renders, or in an effect, event handler or class component.
+  - Not covered: a second copy of React still gets a fresh value on each call. The native engine refuses one resolved from another path with `PRESET_REACT_MISMATCH`.
+
+- 72dc950: **Native engine: a run whose Vitest process resolves `react-native` differently from plain Node now reuses React Native's precompiled modules instead of loading React Native file by file.** Before, they were saved where that process never looked, so every run compiled them again and warned `bounded compiler completed without a usable cache entry`. No action needed.
+
+  - React Native's and the libraries' precompiled modules are saved under the key of the files they were built from, and the run reads them there.
+  - Not covered: such a run still starts one short compiler process (about 40 ms) each time it looks them up; it compiles nothing when they are current.
+
+- bb4e50c: **A workspace library that a React Native workspace package requires from CommonJS without listing it in its dependencies is now one module, not two.** The scan that finds such a library missed forms such as `module.exports = { a: require(…) }`, `__importDefault(require(…))` and `import x = require(…)`, so `SOURCE_EVALUATED_TWICE` reported its files. No action needed.
+
+  - **Counted:** a `require()` in call or `new` arguments, assignments, member accesses, object values, computed keys and spreads, array elements, unary and binary operands, template literals, tagged templates, and a function called on the spot.
+  - **Not counted:** one inside `if`, `?:`, `&&`, `||`, `??` or their `=` forms, an optional call, any other function or getter, an async or generator function, or `import type`.
+- aaa6b7a: **Native engine: on Expo SDK 58, the native module mocks follow `jest-expo` 58.0.16.** It adds `setConsent` to `ExpoObserve`. No action needed.
+- 9563040: **`hangTimeout`: the message for a stuck test names every `describe` around it.** It left out the outermost one, so `outer > inner > test` was reported as `inner > test`. No action needed.
+- 66a4180: **With `hotRuntime`, a test that imports a `react-native/Libraries/…` path gets the running file's module, not an earlier file's.** Listeners stayed attached across files, and events React Native emitted were not heard. ES module libraries the project does not declare were affected too. No action needed.
+- 66a4180: **Under the native engine, a compiled library that does `export * from "react-native"` passes on React Native's exports.** From a library's `.mjs` build they were `undefined` when a test imported them. No action needed. Not covered: `unstable_batchedUpdates`, which is still `undefined` there (#1064).
+- 07826d4: **Native engine: the Skia and Reanimated presets, the native module scan and the React Native Testing Library hooks look up an installed file's real path once per worker.** They now share the answer the rest of the engine uses. No action needed.
+
+### Thank you
+
+Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
+
+## 0.16.1
+
+### Patch Changes
+
+- 7daf9ee: **A package reached only as an optional peer has its dependencies compiled again.** Since 0.16.0, a workspace library listing `expo` as an optional peer left Expo's dependencies uncompiled, so every test file importing it failed with `SyntaxError: The requested module '…' does not provide an export named '…'`. A workspace library's optional React Native peers, and an installed package's optional peers that it imports, are followed again. No action needed.
+
+## 0.16.0
+
+### Upgrading from 0.15
+
+- **A cold cache builds React Native's precompiled modules before the first test file**, as
+  `registryBuild` now defaults to `'wait'`. To keep the old behaviour, set
+  `reactNative({ registryBuild: 'background' })`.
+- **The hot runtime picks its worker count from the machine**: one per performance core on Apple
+  silicon, at most 6. To keep four workers, set `test.maxWorkers: 4`.
+- **Under the native engine, installed packages share the React your tests render with.** If the
+  run now fails with `PRESET_REACT_MISMATCH`, install one copy of `react`.
+- **jest-compat's `jest.useFakeTimers()` fakes `queueMicrotask`**, as Jest does. To keep it real,
+  call `jest.useFakeTimers({ doNotFake: ['queueMicrotask'] })`.
+- **The navigation preset's `useLinkProps()` returns `role: "link"`** instead of
+  `accessibilityRole`, so snapshots of links change. Check the diff, then run `vitest -u` to
+  re-record them.
+- **The screens preset's `useTransitionProgress()` progress starts at 0, not 1**, as in
+  react-native-screens, so snapshots that printed it change. Check the diff, then run `vitest -u`
+  to re-record them.
+- Each entry below that starts with "Behaviour change:" has the details.
+
+### Minor Changes
+
+- e5c5d6c: **The `SOURCE_EVALUATED_TWICE` end-of-run summary prints one line per installed package, and `diagnostics` lists every file.** Native engine. No action needed.
+
+  - Files of one installed package that Node and Vite both loaded the same way now print as one line, with the package, counts, test files and one fix. Before, a package's TypeScript source printed a line per file. The header adds the grouped count: `from 14 cause(s), 1 after grouping by installed package:`.
+  - With `reactNative({ diagnostics: true })`, the summary lists every file and how Node reached it.
+
+- cf83b91: **Behaviour change: the hot runtime picks its worker count from the machine.** With no `maxWorkers` set, it runs one worker per performance core where the operating system reports core classes (macOS on Apple silicon), at most 6 until a larger layout is measured, and four elsewhere, as before. On a Mac with 6 performance and 6 efficiency cores it now runs 6 workers instead of 4. The memory plan still bounds the count, and the startup line names how it was chosen, for example `workers: 6 (automatic: 6, one per performance core, at most 6; …)`. To keep four workers, set `test.maxWorkers: 4`; `--maxWorkers` and `VITEST_MAX_WORKERS` still set the count explicitly too.
+- b93dacd: **Behaviour change: jest-compat's `jest.useFakeTimers()` fakes `queueMicrotask`, as Jest does.** A callback queued with it, such as a `scheduleOnRN` call through react-native-worklets' Jest mock, now runs when the timers run instead of at once. `process.nextTick` stays real. A project whose `test.fakeTimers` sets `toFake` or `toNotFake` keeps its own list. To keep the old behaviour, call `jest.useFakeTimers({ doNotFake: ['queueMicrotask'] })`.
+- 5d237e3: **The navigation preset's link props, prevent-remove context, navigator helpers and header heights match React Navigation 7.**
+
+  - `useLinkProps()` returns `role: "link"`, not `accessibilityRole`, so a link's snapshot changes. `usePreventRemoveContext()` returns an empty context, not `null`.
+  - `useNavigationBuilder().navigation` has `emit` and is its own object, the same on every render.
+  - native-stack's new `useAnimatedHeaderHeight()` is an `Animated.Value` at the library's default (44 on an iOS phone, 56 on Android). `useHeaderHeight()` gives the same height, and `getDefaultHeaderHeight()` the library's formula, instead of 64.
+
+  Update snapshots with `accessibilityRole="link"` from `useLinkProps`, and tests that expected `null` or 64 from these.
+
+- 827f123: **Behaviour change: under the native engine, an installed package with its own copy of React now gets the React your tests render with.** Node used each package's nearest copy, so a package that nests React, such as a `use-sync-external-store` shim, ran its hooks against a React the renderer never set up. Node's `require` and `import` now serve React, `react-is` and the test renderers as one copy, the one `react-native` resolves, as Vite already did. `init` and `migrate` write the same `resolve.dedupe` list.
+
+  Install one copy of `react` if the run now fails with `PRESET_REACT_MISMATCH`: the project or React Native Testing Library resolves another copy. With one copy, nothing changes.
+
+- 8a142aa: **Behaviour change: on a cold cache, the native engine builds React Native's precompiled modules before the first test file, as `registryBuild` now defaults to `'wait'`.** No action needed; `reactNative({ registryBuild: 'background' })` keeps the previous behaviour.
+
+  - Under `'background'`, the first files compiled React Native inside their tests and could reach `testTimeout`.
+  - Projects for the same platform share one build; different platforms build separately. If a build fails, each project falls back to per-file loading without compiling again.
+  - A wait over 5 s prints one line to stderr; a build that hangs falls back to per-file loading after 120 s. Warm runs, CI runs and the hot runtime are unchanged.
+
+  Thanks @YevheniiKotyrlo for the report and the side-by-side reproduction (#873).
+
+- 1b2b7d5: **The screens preset's `useTransitionProgress()` returns Animated values, and `Tabs`, `featureFlags` and `compatibilityFlags` have the package's shape.** `progress`, `closing` and `goingForward` were numbers, so a screen that called `progress.interpolate(…)` failed. They are now `Animated.Value`s from the engine's React Native, kept across renders and starting at 0 as in react-native-screens (`progress` was `1`). `Tabs` is `{ Host, Screen }`, and the flags carry the package's defaults. Update a test that read these values as numbers or rendered `<Tabs>` directly.
+
+### Patch Changes
+
+- 3323a65: **Requiring many images from one folder reads that folder once, not once per image.** Each asset's scale variants (`icon@2x.png`, `icon@3x.png`, `icon.ios.png`) come from a listing of its folder. That listing was read and parsed again for every asset. A design system with hundreds of icons in one folder paid for it hundreds of times in every worker. The folder is now listed once and read again only after it changes. Asset ids and descriptors are unchanged. No action needed.
+- e6f9a82: **@gorhom/bottom-sheet's `useBottomSheetScrollableCreator`, `useScrollHandler`, the gesture and scroll handler hooks, and its constants (`ANIMATION_CONFIGS`, `KEYBOARD_BEHAVIOR`, `INITIAL_LAYOUT_VALUE` and the rest) exist under both engines.** The library's own Jest mock, which the native engine serves, leaves them out. Its `useBottomSheetInternal()` answered every read with one `{ value: 0 }` stub, so `enableOverDrag` and the other booleans were objects. Its `useBottomSheet()` gave animated values without listeners or `modify()`. The engine now adds the missing names. These hooks now give the package's default props and initial states, with animated values at the library mock's `0`. `useBottomSheetScrollableCreator()` keeps its identity across re-renders, as in the package. `createBottomSheetScrollableComponent` now returns a memoised component that takes a ref. No action needed.
+- 5149f61: **Under the native engine, a package imported without being listed in dependencies is now one module, not two.** Vite loaded such an installed React Native package, or a workspace library a React Native package imports, and Node loaded it again. Each copy kept its own state, and the `SOURCE_EVALUATED_TWICE` guard reported its files. List the package in `dependencies` to make the dependency explicit.
+
+  - Installed React Native packages are found whether or not they are listed; the list is rebuilt after an install.
+  - A workspace library is covered when it is imported unconditionally (a top-level `import`, `export … from` or `require()`). With `diagnostics` on, the run names each such import.
+
+- ed25fed: **Under the native engine, an Expo module's native-module mock that calls `jest.fn` or `jest.requireActual` loads without the jest-compat layer.** expo-font's `mocks/ExpoFontLoader.ts` is one. Without `vitest-native/jest-compat` the mock threw as it loaded and the module fell back to the generic stub: `Font.getLoadedFonts()` returned a promise instead of `[]`. Such a file now loads as the package's own test support, with a `jest` of its own; `globalThis.jest` is never set. No action needed.
+
+  - Not covered: a project's local Expo module (`modules/<name>`) without a `package.json` of its own, as `create-expo-module --local` usually makes it; its mock still needs `vitest-native/jest-compat`. Add one with a `name` beside its `expo-module.config.json`.
+
+  Thanks @swey for the fix (#415).
+
+- 2d2765d: **`jest.useFakeTimers()` works in a project that sets `test.fakeTimers.toNotFake`.** Calls with `doNotFake` or `legacyFakeTimers` threw "config.toFake and config.toNotFake cannot be used together". They now run, and a call's `doNotFake` replaces the project's list, as a call's `doNotFake` replaces the project's in Jest. The project's `fakeTimers` is read from the config Vitest resolved, so a workspace project that inherits it is covered too. No action needed.
+- 524bf1f: **When projects in one `sequence.groupOrder` run different worker counts, the hot-runtime-off message now recommends the same `test.maxWorkers` for every project.** It used to suggest a separate `groupOrder`, which runs the groups one after another; that is now the named alternative. When the memory plan lowered only the hot project's count, the message names the admitted count. When `--maxWorkers` or `VITEST_MAX_WORKERS` set the count, it asks for a value no higher than that. `hotRuntime: true` gives the same single remedy in `HOT_RUNTIME_OVERRIDDEN`. See the [hot runtime guide](https://vitest-native.danfry.dev/guide/hot-runtime#react-native-and-other-projects-in-one-run). No action needed.
+- 5e018f4: **A project that uses `vitest-native/jest-compat` without `reactNative()`, as a react-native-web suite does for the Jest API alone, runs its tests again.** Since 0.15.0 the jest-compat setup loaded React Native's Flow source through Node, and every test file failed at startup with `SyntaxError: Unexpected token 'typeof'`. No action needed.
+
+  - The setup fills `View.prototype` only when the mock or the native engine is configured, where it behaves as before. With no engine, it no longer loads `react-native`.
+
+  Thanks @swey for the fix (#926).
+
+- d0cbc84: **`jest.mock` under `jestMockTransform()` now works with Vitest's default `globals: false`.** A test file that imported `test` or `expect` from `vitest` but not `vi` failed before any test ran, with `ReferenceError: vi is not defined`. The transform now imports `vi` itself in each file it rewrites, unless the file already imports it. Stack traces keep the file's own line numbers. No action needed.
+
+  - A file that declares its own `vi` keeps it, and the rewritten calls reach Vitest as `vitest`.
+  - A file that binds both `vi` and `vitest` to something other than an import from `vitest`, where the rewritten calls run, fails with `JEST_MOCK_VI_UNAVAILABLE`, which names the file.
+
+- c74b339: **react-native-keyboard-controller's `useAnimatedKeyboard`, `KeyboardState`, `KeyboardContext`, `KEYBOARD_BORDER_RADIUS`, `KEYBOARD_HAS_ROUNDED_CORNERS` and `KeyboardController.setTranslucent` exist under the native engine.** The library's own Jest mock, which the engine serves, leaves them out. Its shared values also lacked listeners and `modify()`, and `useKeyboardContext()` returned the animation values only. The engine now adds what the mock lacks: shared values with Reanimated 4's shape, and a `useKeyboardContext()` that reads `KeyboardContext` with the package's default. No action needed.
+- e2ec70d: **A cancelled test run under the native engine no longer stalls at exit while workers write Node's compile cache.** Each worker wrote its V8 compile-cache entries as it exited, inside Vitest's pool close, and on a loaded Windows machine that held a cancelled cold run open for several seconds. vitest-native no longer turns the cache on; React Native loads from its precompiled modules. Setting `NODE_COMPILE_CACHE` still turns Node's cache on. Delete `node_modules/.cache/vitest-native/v8`, which is no longer used.
+- fae2a3f: **A root `__mocks__` mock reaches every installed copy of a package, and `jest.mock` and `jest.unmock` apply per copy, as under Jest.** No action needed.
+
+  - A nested copy, such as `multiformats`, gets the mock through `import` and `require`; a package's own relative import of its mocked file stays real.
+  - A `jest.mock` factory or `jest.unmock` changes only the copy the test file resolves; other copies, workspace links included, keep the `__mocks__` file.
+  - Under `experimental.nodeMocks`, installed packages' imports of a mocked ES-module package or dual `import`/`require` subpath get the mock instead of "its factory is async and has not settled". An unsettled factory fails such an import by name and advises once.
+
+- 46c51dd: **A package that fails to load because a partial `jest.mock` lacks an export it uses now names the mock and the export.** Before, only the package's error was reported, such as `(0 , _expoModulesCore.requireOptionalNativeModule) is not a function` when `expo-constants` loads under a partial `jest.mock('expo-modules-core')`. The error is now `JEST_MOCK_MISSING_EXPORT`, with the original as its cause.
+
+  Add the export to the mock, or build the mock on the real module: `jest.mock('x', () => ({ ...jest.requireActual('x'), … }))`.
+
+  - The export is never filled in. The mock stays the whole module, as under Jest.
+  - Not covered: `vi.mock`, a module Vite evaluates (the test file and the ES modules it imports), React Native's own precompiled modules, and a package that destructures its `require`.
+
+- a833f71: **A dependency of an installed React Native package your project does not declare now fails by name when Node cannot run it.** That dependency is not compiled, so JSX, Flow or TypeScript in it failed with a bare `SyntaxError`, and an ES module build with extensionless imports with `ERR_MODULE_NOT_FOUND`. It now fails with `UNDECLARED_DEPENDENCY_UNCOMPILED`, naming the dependency and the package that depends on it. Add the dependency to `transform`, or declare the parent package in your dependencies.
+
+  - A package installed twice at different versions now has both copies' dependencies compiled.
+  - A package no longer compiles its optional peers' dependencies along with its own, including a peer only a sibling declares.
+
+- 124f811: **Under jest-compat, `ref instanceof View` works and a method added to `View.prototype` reaches View refs, as under React Native's Jest preset.** No action needed.
+
+  - `instanceof View` used to throw "Right-hand side of 'instanceof' is not callable", because React Native's View is not a class. It is now true for View, Animated.View and Pressable refs, and false for Text and ScrollView refs.
+  - View refs inherit from `View.prototype`, so a method a suite defines there (react-native-paper's Menu tests add `querySelector`) can be called on a ref.
+
+### Thank you
+
+Thank you to [@swey](https://github.com/swey) and [@YevheniiKotyrlo](https://github.com/YevheniiKotyrlo) for the issues and pull requests in this release.
+
+## 0.15.1
+
+### Patch Changes
+
+- 51d5899: **`import * as X from 'lib'` now carries every part of a component library built by esbuild or tsup with JSX preserved.** The library's index re-exports a module the engine compiles, and Node read that module's names from the published file, whose JSX it could not read: the namespace held only `default`, so `X.Root` was undefined and rendering it failed with "Element type is invalid". The engine now lists the names a module re-exports from files it compiles. No action needed.
+- 9def928: **A snapshot of an Expo component that passes a ref as a prop, like expo-image's `Image`, is stable again under the native engine.** expo-modules-core's `createSnapshotFriendlyRef()` is React's `createRef`, so a snapshot printed the view and React's fiber tree behind each ref: thousands of lines with render timings that changed on every run. It now returns the ref jest-expo serves, which prints as `"[React.ref]"` and still holds its view. Run `vitest -u` once to rewrite snapshots written with the old output.
+- fbcebbc: **Gesture Handler 3's `Touchable`, `RectButton` and `BorderlessButton` can be pressed from Testing Library under the native engine.** `userEvent.press` and `fireEvent.press` now call `onPress` once, as a tap on a device does, and a disabled button takes the press without calling it. Before, `userEvent` found nothing to press and `fireEvent` missed `RectButton`. The engine now mocks the native button host beside the package's own `jestSetup.js`, following its `testOnly_onPress` convention. Delete a `vi.mock` that replaced `Touchable` with `Pressable` for this. A `Touchable` is found by role only with `accessible`, as on iOS; pass it in your wrapper.
+
+  Thanks @believer for reporting this (#351).
+
+- 21b99dd: **`hangTimeout` no longer stops a run because the machine slept.** On macOS, Node's timers count time asleep, so after a sleep mid-run every running test looked past its budget and the run was stopped on wake. Time the machine spends asleep now extends each limit instead, while a test stuck in synchronous code is still caught once its awake time runs out. No action needed.
+- ff4dba7: **Under the hot runtime on Node 22, a React Native library whose ES index is an `.mjs` file beside CommonJS files now loads.** No action needed. Builds from esbuild and tsup publish this layout. vitest-native compiles the `.mjs` index, and its `require()` of a CommonJS sibling was served the ES wrapper meant for imports, which Node 22 failed to link (`ERR_VM_MODULE_LINK_FAILURE`: "is from a module not been linked"). Such a `require()` now returns the sibling's `module.exports`, the same instance the test file's own import of it reaches, and a new one in each file.
+- 7569bcb: **With `diagnostics: true`, the hot runtime's per-file reset lines now print.** No action needed. Lines such as `hot reset: dropped N modules` were written while Vitest was starting the next file, which drops console output, so they never appeared. Hot-runtime diagnostics from the worker now go to stderr.
+- 2f36bc5: **Under the hot runtime, a library that defines a non-configurable global no longer fails every later file in the worker.** No action needed. The reset before each file could not delete such a property (the `openai` SDK defines one for its provider definitions), so it threw `hotRuntime state restoration failed` before every file after the first. A property no reset can delete or replace now stays for the worker's life, as Node's own process-wide state does, and `diagnostics: true` names it. Every other global a file adds is still deleted before the next file.
+- 628e964: **`jest.mock` through a renamed `jest` from `@jest/globals` now applies.** `jestMockTransform()` recognised only calls on an identifier named `jest`, so `import { jest as mockJest } from '@jest/globals'` followed by `mockJest.mock(…)` was neither hoisted nor registered, and the module stayed real. A `jest` imported, required or reached as `<namespace>.jest` under any name is now handled like the global. A call through a further name (`const j = mockJest; j.mock(…)`) fails with `JEST_BINDING_NOT_FOLLOWED` instead of being skipped. No action needed.
+- 63d6efa: **`vitest-native migrate` keeps a suite that ran the real Reanimated on the real library.** A Jest setup that calls Reanimated's `setUpTests()` and mocks Reanimated nowhere ran the real library, but migrate called that setup file covered and suggested deleting it, which moved the suite onto the preset's mock, where `getAnimatedStyle` returns `{}`. Migrate now writes `presets: { reanimated: false }` for such a suite, when `react-native-reanimated` is a declared dependency, and keeps its setup file; "delete" stays for suites that also mock Reanimated. The [presets guide](https://vitest-native.danfry.dev/guide/presets#reanimated-its-mock-or-the-real-library) shows the two modes side by side (#834).
+
+  Add `presets: { reanimated: false }` where your Jest setup ran `setUpTests()` without mocking Reanimated, and keep that setup file.
+
+- 14a0b13: **`vitest-native migrate` lists the library mocks in your own Jest setup file that the presets cover.** A `jest.mock('react-native-reanimated', …)`, a Safe Area mock or a `require('react-native-gesture-handler/jestSetup')` in a `setupFiles` or `setupFilesAfterEnv` file now appears under "Covered by presets — delete", as the [migration guide](https://vitest-native.danfry.dev/migration/from-jest#delete-third-party-native-lib-mocks) says. A mock that keeps part of the library is listed for review instead. The report also stops calling `jest-react-native`, which only React Native's `(jest-)?react-native` pattern produces, not installed, and lists a preset-shadowed `transformIgnorePatterns` entry under "Mapped automatically" (#795, #796, #797).
+
+  Delete the setup-file lines the report now lists, once the suite passes without them.
+
+- bca755b: **Reanimated's `interpolateColor` works under the mock engine.** It threw `PRESET_UNAVAILABLE` there with reanimated 4.x, because its file imports React Native, which the mock engine does not transform. When `interpolateColor` is first called, the preset now compiles reanimated's own file with the project's `@babel/core` and `@babel/plugin-transform-modules-commonjs`, which a React Native app has through its Babel preset. It returns what reanimated returns: RGB, HSV and LAB, with colour strings or numbers. A project without that Babel keeps the error, which now names the packages to install. No action needed.
+- 1ad8a8d: **The navigation preset now has the React Navigation 7 API it lacked, so tests calling it no longer fail with "is not a function".**
+
+  - Container refs gain `resetRoot`, `setParams`, `setOptions`, `isFocused`, `getId`, `getParent`, `removeListener` and `emit`; they and `useNavigation()` gain `preload`, `replaceParams` and `navigateDeprecated`, as mock functions.
+  - `StackActions.popTo` and `CommonActions.preload`, `replaceParams` and `navigateDeprecated` return React Navigation's action objects. `StackRouter`, `TabRouter`, `DrawerRouter`, `NavigationProvider`, `createScreenFactory`, `createStandardNavigationFactories`, `NativeStackView` and `createNativeStackScreen` are exported.
+  - Existing exports behave as before. No action needed.
+
+- 17ab16a: **A package's `.js` file with JSX no longer stops the run with Vite's "Failed to parse source for import analysis" error under the native engine.** A package that declares no `react-native` dependency or peer isn't detected, so Vite serves it uncompiled, and Vite skips JSX in `.js` files. vitest-native now compiles JSX in such a file when Vite's parser rejects it; every file that parses is served unchanged. No action needed. A package that also ships Metro-only source, such as `react-native-calendars`, still needs `reactNative({ transform: ['<package>'] })`, and the error now says so.
+- daac3a3: **`hotRuntime.freshRuntime` now works with vitest-native's presets, so it no longer declines when one that uses React is active.** No action needed for vitest-native's presets. Each preset builds its mock with the React `react-native` uses, the test file's own, so hooks and contexts work in every file. A preset module's factory now receives `{ React }` (`PresetFactoryContext`). Change a custom preset whose factory makes components, contexts or hooks to use it: `factory: ({ React }) => …`. Under the native engine, a project that resolves a second copy of React now fails with `PRESET_REACT_MISMATCH`.
+- 0b18493: **`vitest-native migrate` and `doctor` no longer say components render the same without React Compiler.** The compiler is still not needed for tests to run, but it applies to the files `projectBabel` compiles with Babel. There a memoized child skips re-rendering, so a test that reads a value React does not track during render can see an earlier value. Other files run without it, so a test that counts renders can see more than under babel-jest (#755).
+
+  Set `projectBabel: 'always'` where a suite depends on React Compiler running on every file, as under babel-jest.
+
+- 705f7ae: **A Reanimated derived value from a render React discards no longer keeps running, and an updater that writes a value it reads no longer recurses.** `useDerivedValue` started following its inputs during render, so a render React discarded (a Suspense throw, an error boundary) kept its updater running on every later write. It now follows them once the component commits, as Reanimated starts its mapper in an effect. An updater that wrote a value it reads overflowed the stack; the write now waits for the next change to one of its inputs. No action needed.
+- ae8bfea: **A cancelled run no longer waits for a stopped background build before it exits.** No action needed. On Windows, a cold run cancelled with `--bail` or Ctrl-C could take several more seconds to exit on a busy machine. The background process that precompiles React Native got its input on stdin, and a stop before it had read that input left a write pending that held the run open until Windows finished tearing that process down. Helper processes now read their input from a file in the project's cache directory, which is removed when they end.
+- e477632: **A project setup file that imports `react-native` now runs under `sequence.setupFiles: 'parallel'`.** The engine's own setup file ran alongside the project's, which could import `react-native` before its require hooks existed and fail with `SyntaxError: Unexpected token 'typeof'`. Its setup files now always run first, in order, and a project that sets `'parallel'` runs its setup files as a list. No action needed.
+
 ## 0.15.0
 
 ### Upgrading from 0.14
@@ -152,7 +400,7 @@
 - e37eaf7: **A Reanimated mock that spreads `jest.requireActual('react-native-reanimated')` works on Reanimated 4.5 and 4.6.** On those versions the engine dropped the project's `react-native-worklets/plugin` (and the one `babel-preset-expo` adds), so the real `useAnimatedStyle` threw "used without a dependency array or Babel plugin" where Jest passed. The plugin is now applied whenever Reanimated or Worklets is installed. No action needed.
 
 - f8d18c2: **`presets: { gestureHandler: false }` no longer turns off Gesture Handler's own Jest setup under the native engine.** A project that kept the setting from older mocks lost the setup too, so Gesture Handler's native module was the engine's generic stub and it warned `Failed to install UI runtime bindings`. `flashList: false` behaves the same. No action needed.
-- e88bbd0: **Under the hot runtime, RNTL's auto-cleanup works in every file again.** The hot reset put back Vitest's own worker state from the first file on a worker, so later files read that file's module graph. When the first file opted out with `dont-cleanup-after-each`, every later file on the worker lost auto-cleanup, and a test's components stayed mounted into the next. The reset now leaves Vitest's globals alone, and fails a file by name if Vitest's worker state names another file. No action needed.
+- 1c2171a, e88bbd0: **Under the hot runtime, RNTL's auto-cleanup and its `dont-cleanup-after-each` opt-out apply in every file on a worker, not just the first.** The hot reset put back Vitest's own worker state from the first file on a worker, so later files read that file's module graph. After a file that opted out, every later file on the worker lost auto-cleanup, and a test's components stayed mounted into the next. A file that shares one render across its tests found it unmounted after the first test when it was not the first file its worker ran. The reset now leaves Vitest's globals alone, and fails a file by name if Vitest's worker state names another file (#534, #698; reported in #527). Delete any `vi.stubEnv('RNTL_SKIP_AUTO_CLEANUP', 'true')` added as a workaround.
 - 6d8ec6a: **Every Reanimated hook that gives a shared value now gives one with Reanimated 4's shape under the native engine.** Reanimated's test mock gave plain values from `useTimestamp`, the scroll offsets, `useAnimatedKeyboard` and `useAnimatedSensor`, and shared values without `modify()`, listeners or the `isSharedValue()` mark, so app code calling `.get()` failed. No action needed.
 
   - Covers `useSharedValue`, `useDerivedValue`, `useScrollOffset`, `useScrollViewOffset`, `useTimestamp`, `useAnimatedKeyboard`, `useAnimatedSensor` and `makeMutable`.
@@ -204,7 +452,6 @@
 
   Code that narrows `error.code` can now name them. No action needed. Every code is described in the new [error-code reference](https://danfry1.github.io/vitest-native/guide/errors).
 
-- 1c2171a: **Under the hot runtime, `@testing-library/react-native/dont-cleanup-after-each` now keeps a file's render in every file, not just the first on a worker.** A file that shares one render across its tests found it unmounted after the first test when it was not the first file its worker ran. Delete any `vi.stubEnv('RNTL_SKIP_AUTO_CLEANUP', 'true')` added as a workaround.
 - ad5d90c: **`init` and `migrate --write` say when the new config takes over from a `vite.config.*`.** Vitest reads a `vite.config.*` only when there is no `vitest.config.*`, so its plugins, `resolve` options and aliases silently stopped applying to tests. The CLI now names the file Vitest loads instead and shows how to extend it with `mergeConfig`. Under Vite+, a project with both files is told about the `vitest.config.*` that Vitest loads.
 
   To keep the Vite config's plugins and aliases in tests, use `mergeConfig` as the CLI shows.
@@ -241,6 +488,10 @@
   - Other packages keep `main`, and `require.resolve` with `paths` is unchanged.
 
 - 499f888: **JSX in your project's own `.js` files now compiles, as Metro and babel-jest compile it.** A `jest.setup.js` that renders a provider, a `.js` test, or a `.js` component imported by a test used to fail with `Failed to parse source for import analysis`. Remove any rename to `.jsx` or `oxc.include` override added as a workaround. Files in `node_modules` are unchanged; packages that ship JSX in `.js` still go in [`transform`](https://danfry1.github.io/vitest-native/guide/plugin-options#transform).
+
+### Thank you
+
+Thank you to [@believer](https://github.com/believer) for the issues and pull requests in this release.
 
 ## 0.14.1
 

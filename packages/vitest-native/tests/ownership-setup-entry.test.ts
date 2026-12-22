@@ -111,13 +111,13 @@ describe.each([
 
   it("lets the plugin's Vite transform take the setup file, and still refuses the source", async () => {
     const plugin = reactNative({ engine: "native" });
-    await runPluginConfig(plugin, {
+    const cfg = await runPluginConfig(plugin, {
       root: app,
       test: { setupFiles: ["../kit/vitest.setup.ts"] },
     });
     const transform = (file: string) =>
       (plugin.transform as { handler: (code: string, id: string) => unknown }).handler.call(
-        {},
+        { environment: { getTopLevelConfig: () => cfg } },
         "export {};",
         file,
       );
@@ -145,13 +145,13 @@ describe.each([
   it("is not detected, so Vite owns its source and its setup file", async () => {
     expect(detectEcosystemPackages(app)).toEqual([]);
     const plugin = reactNative({ engine: "native" });
-    await runPluginConfig(plugin, {
+    const cfg = await runPluginConfig(plugin, {
       root: app,
       test: { setupFiles: ["../kit/vitest.setup.ts"] },
     });
     const transform = (file: string) =>
       (plugin.transform as { handler: (code: string, id: string) => unknown }).handler.call(
-        {},
+        { environment: { getTopLevelConfig: () => cfg } },
         "export {};",
         file,
       );

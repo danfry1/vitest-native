@@ -2,9 +2,9 @@
 //
 // The native engine runs RN's real JS, and with isolation on (the default) that
 // graph is re-instantiated for every test FILE: ~440 separate Node module loads,
-// each paying a filesystem stat, a module-wrapper construction, and a compile-cache
-// lookup. Measured on RN 0.86, that is ~59ms for a typical test's slice of RN and
-// ~110ms for the full public surface — per file.
+// each paying a filesystem stat, a module-wrapper construction, and a compile.
+// Measured on RN 0.86, that is ~59ms for a typical test's slice of RN and ~110ms
+// for the full public surface — per file.
 //
 // This module collapses that into ONE file. At config time we walk RN's require
 // graph once, apply exactly the transforms the per-file hooks would apply (native
@@ -39,7 +39,8 @@ import {
   TRANSFORM_CACHE_VERSION,
 } from "./transform.mjs";
 
-import { boundarySourceFor, BOUNDARY_SOURCES } from "./boundary.mjs";
+import { boundarySourceFor, BOUNDARY_SOURCES, PACKAGE_STUBS } from "./boundary.mjs";
+import { ESM_INTEROP_FINGERPRINT, ESM_INTEROP_RUNTIME } from "./esm-interop.mjs";
 import { resolveTransformPreset } from "./babel-preset.mjs";
 import { assetRegistryPathFor, nativeAssetModuleSource } from "./assets.mjs";
 import {
@@ -50,6 +51,7 @@ import {
   resolvePackageMainField,
   isWholePackageRequest,
 } from "./resolve.mjs";
+import { nodeRealpath } from "./installed-realpath.mjs";
 import { createNativeOwnershipPolicy } from "./ownership.mjs";
 import { owningPackageOfFile, packageNameOf } from "./match.mjs";
 import { libraryExtensionsFor, libraryResolverFiles } from "./jest-resolvers.mjs";
@@ -310,6 +312,11 @@ export function registryKeyInputs({
       String(boundarySourceFor(`/react-native/${suffix}`, platform, reactNativeVersion)),
     );
     boundaries.update("\0");
+  }
+  for (const [dir, stubs] of Object.entries(PACKAGE_STUBS)) {
+    for (const suffix of Object.keys(stubs).sort()) {
+      boundaries.update(`${dir}/${suffix}\0${stubs[suffix]}\0`);
+    }
   }
   return [
     `f${REGISTRY_FORMAT_VERSION}`,
@@ -967,6 +974,90 @@ export function buildRegistry({
  * Returns the file, or null when there is nothing to build or it cannot be built, in
  * which case those packages keep loading through the per-file hooks.
  */
+/**
+ * The library layer's key: React Native's registry key, each entry and the file it
+ * resolves to, and the import interop, whose output a library's ES modules hold here.
+ */
+export function libraryRegistryKey(base, entries, roots) {
+  return crypto
+    .createHash("sha1")
+    .update(
+      [
+        base,
+        ...entries.map((entry, i) => `library:${entry}\0${roots[i]}`),
+        `interop:${ESM_INTEROP_RUNTIME}\0${ESM_INTEROP_FINGERPRINT}`,
+      ].join("\0"),
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
+/**
+ * The library registry's key and the files its entries resolve to.
+ *
+ * Its base is React Native's key without `resolverInputs`, by design: the library walk
+ * resolves with Node's resolution (layerOptions, no shared resolver), so the resolver
+ * inputs are not among what it is built from, and the key holds only what the build reads.
+ */
+function libraryKeyAndRoots({
+  projectRoot,
+  platform,
+  reactNativeVersion,
+  assetExts,
+  sourceExts,
+  additionalEntries,
+  entries,
+}) {
+  const req = createRequire(path.join(projectRoot, "package.json"));
+  const roots = entries.map(
+    (request) =>
+      (isWholePackageRequest(request) &&
+        resolvePackageMainField(request, projectRoot, platform, sourceExts)) ||
+      req.resolve(request),
+  );
+  const key = libraryRegistryKey(
+    registryKey({
+      projectRoot,
+      platform,
+      reactNativeVersion,
+      assetExts,
+      sourceExts,
+      additionalEntries,
+    }),
+    entries,
+    roots,
+  );
+  return { key, roots };
+}
+
+/** Where the library registry for these options is stored, as registryLocation is for React Native's. */
+export function libraryRegistryLocation({
+  projectRoot,
+  platform = "ios",
+  reactNativeVersion = "0.0.0",
+  assetExts = [],
+  sourceExts = ["js", "jsx", "json", "ts", "tsx"],
+  additionalEntries = [],
+  libraryEntries = [],
+}) {
+  const entries = canonicalAdditionalEntries(libraryEntries);
+  const { key } = libraryKeyAndRoots({
+    projectRoot,
+    platform,
+    reactNativeVersion,
+    assetExts,
+    sourceExts,
+    additionalEntries,
+    entries,
+  });
+  const registryFile = path.join(
+    cacheRootFor(projectRoot),
+    "registry",
+    `lib-${platform}-${key}.cjs`,
+  );
+  return { key, registryFile, metaFile: `${registryFile}.json` };
+}
+
 export function buildLibraryRegistry({
   projectRoot,
   platform = "ios",
@@ -978,36 +1069,18 @@ export function buildLibraryRegistry({
   libraryEntries = [],
   cacheOnly = false,
   failOnError = false,
+  // libraryRegistryLocation's result, when the caller has it: the bounded compiler's
+  // (registry-process.mjs), so the parent reads the entry where the child built it.
+  location,
 }) {
   const entries = canonicalAdditionalEntries(libraryEntries);
   if (entries.length === 0 || process.env.VITEST_NATIVE_NO_REGISTRY === "1") return null;
+  const options = { projectRoot, platform, reactNativeVersion, assetExts, sourceExts };
   let key;
   let roots;
   try {
-    const req = createRequire(path.join(projectRoot, "package.json"));
-    roots = entries.map(
-      (request) =>
-        (isWholePackageRequest(request) &&
-          resolvePackageMainField(request, projectRoot, platform, sourceExts)) ||
-        req.resolve(request),
-    );
-    key = crypto
-      .createHash("sha1")
-      .update(
-        [
-          registryKey({
-            projectRoot,
-            platform,
-            reactNativeVersion,
-            assetExts,
-            sourceExts,
-            additionalEntries,
-          }),
-          ...entries.map((entry, i) => `library:${entry}\0${roots[i]}`),
-        ].join("\0"),
-      )
-      .digest("hex")
-      .slice(0, 16);
+    if (location) key = location.key;
+    else ({ key, roots } = libraryKeyAndRoots({ ...options, additionalEntries, entries }));
   } catch (error) {
     if (failOnError) throw error;
     warnRegistryUnavailable(error?.message ?? "library entries unavailable");
@@ -1016,7 +1089,7 @@ export function buildLibraryRegistry({
   const dir = registryDir(projectRoot, failOnError);
   if (dir === null) return null;
 
-  const registryFile = path.join(dir, `lib-${platform}-${key}.cjs`);
+  const registryFile = location?.registryFile ?? path.join(dir, `lib-${platform}-${key}.cjs`);
   const failureFile = `${registryFile}.failed.json`;
   const meta = cachedLayer(registryFile, key);
   if (meta !== null) {
@@ -1037,10 +1110,11 @@ export function buildLibraryRegistry({
     return null;
   }
   if (cacheOnly) return null;
+  roots ??= libraryKeyAndRoots({ ...options, additionalEntries, entries }).roots;
 
   const started = Date.now();
   try {
-    const options = layerOptions({
+    const layer = layerOptions({
       projectRoot,
       platform,
       reactNativeVersion,
@@ -1057,7 +1131,7 @@ export function buildLibraryRegistry({
       // own (`dependencies`, not peers, which it shares with the app). React Native's
       // files belong to React Native's registry.
       inline: (target, from) => {
-        if (options.ownership.isReactNativeFile(target)) return false;
+        if (layer.ownership.isReactNativeFile(target)) return false;
         const pkg = owningPackageOfFile(target);
         return (
           pkg !== null &&
@@ -1066,7 +1140,7 @@ export function buildLibraryRegistry({
             privateDependencies(from).has(pkg))
         );
       },
-      options,
+      options: layer,
       library: true,
       // The libraries' own Jest resolvers chose the files this graph holds.
       pinned: libraryResolverFiles(projectRoot),
@@ -1101,6 +1175,21 @@ function recordFailure(failureFile, key, error, alwaysRead) {
   }
   const reason = String(error?.message ?? error).split("\n")[0];
   publishAtomically(failureFile, JSON.stringify({ key, reason, manifest }));
+}
+
+/**
+ * The spellings Node can record a loaded registry file under: as given, and its real path
+ * (`/private/var/…` for macOS's `/var/…` tmpdir). The real path is Node's spelling
+ * (fs.realpathSync), the worker's held answer: the file is under node_modules/.cache.
+ */
+export function registryFileSpellings(file) {
+  const spellings = new Set([file]);
+  try {
+    spellings.add(nodeRealpath(file));
+  } catch {
+    // Just loaded, so it exists; an unresolvable path keeps the given spelling.
+  }
+  return spellings;
 }
 
 /**
@@ -1140,15 +1229,7 @@ export function installRegistry(
     library?.registry.reset();
   };
 
-  // Node records the loaded file under its real path (`/private/var/…` for macOS's
-  // `/var/…` tmpdir), so match the registry file by both spellings.
-  let registryRealFile = registryFile;
-  try {
-    // Node's spelling (fs.realpathSync): the file name Node records for the loaded registry.
-    registryRealFile = fs.realpathSync(registryFile);
-  } catch {
-    // Just loaded, so it exists; an unresolvable path keeps the given spelling.
-  }
+  const registrySpellings = registryFileSpellings(registryFile);
   const idOf = new Map(registry.ids.map((f, i) => [f, i]));
   const entryId = idOf.get(registry.entry);
   // Beneath a per-file mock and a preset, above Node (LOAD_STEPS).
@@ -1175,8 +1256,7 @@ export function installRegistry(
           // the project has no writable node_modules). Resolve those from the project.
           const fromProject =
             !parent?.filename ||
-            parent.filename === registryFile ||
-            parent.filename === registryRealFile ||
+            registrySpellings.has(parent.filename) ||
             (library !== null && library.isRegistryFile(parent.filename));
           const resolver = fromProject ? req : createRequire(parent.filename);
           const platform = projectContext()?.platform === "android" ? "android" : "ios";
@@ -1226,19 +1306,16 @@ const NOT_SERVED = Symbol("not served");
 function linkLibraryRegistry(req, file, rnRegistry) {
   if (!file) return null;
   let registry;
-  // Node records a loaded file under its real path; match the registry's own
-  // requires (their parent) by both spellings, as for React Native's registry.
-  let spellings;
   try {
     registry = req(file)(rnRegistry.ids, rnRegistry.load);
-    // The given and Node's spelling (fs.realpathSync), as Node records a loaded file.
-    spellings = new Set([file, fs.realpathSync(file)]);
   } catch (error) {
     warnRegistryUnavailable(`library registry: ${error?.message ?? error}`);
     return null;
   }
   const idOf = new Map(registry.ids.map((f, i) => [f, i]));
   const packages = new Set(registry.packages);
+  // Match the registry's own requires (their parent) by both spellings.
+  const spellings = registryFileSpellings(file);
   const isRegistryFile = (filename) => spellings.has(filename);
   // A request by name, from one directory, is one of the registry's modules for the
   // worker's lifetime: the registry was built from those files and serves them as

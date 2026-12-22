@@ -44,6 +44,7 @@ import type { PoolRunnerInitializer } from "vitest/node";
 import type { ProjectContextFields } from "../context.mjs";
 import type { NativeOwnershipPolicy } from "./ownership.mjs";
 import { createNativeOwnershipPolicy, formatNativeOwnershipManifest } from "./ownership.mjs";
+import { REACT_DEDUPE } from "./react-dedupe.mjs";
 
 /** React's automatic JSX runtime, through Vite 8's Oxc transform. */
 export type JsxTransformConfig = { oxc: { jsx: { runtime: "automatic" } } };
@@ -95,32 +96,7 @@ export function nativeEngineConfig(
       projectDirs,
       serverDepsInlineAll: userInlinesEverything,
     });
-  // The Node hooks transform whatever the policy assigns to them; ecosystem packages
-  // now load through Node, so they belong in that set rather than Vite's.
-  const nodeTransformed = ownership.nodeTransformPackages;
-  const ownershipManifest = ownership.manifest();
-  fields.ownership = ownershipManifest as unknown as Record<string, unknown>;
-  // The directories the policy just resolved, so workers do not resolve them again. Only
-  // a directory (or "not found"): a preset-shadowed package resolves to the preset's
-  // virtual module here, which a worker resolves for itself, as it always has.
-  fields.packageDirs = {
-    root: ownership.projectRoot,
-    dirs: Object.fromEntries(
-      nodeTransformed
-        .map((name) => [name, ownership.packageDirOf(name)] as const)
-        .filter(([, dir]) => dir === null || path.isAbsolute(dir)),
-    ),
-  };
-  if (fields.diagnostics) {
-    for (const line of formatNativeOwnershipManifest(ownershipManifest)) {
-      const report = `[vitest-native] ownership: ${line}`;
-      if (line.startsWith("WARNING:")) console.warn(report);
-      else console.log(report);
-    }
-  }
-  if (nodeTransformed.length > 0) {
-    fields.transform = [...nodeTransformed];
-  }
+  Object.assign(fields, ownershipFields(ownership, fields.diagnostics));
   return {
     // Match React Native's Babel preset: the automatic JSX runtime, so app/test
     // files that use JSX without importing React (RN's default style) compile to
@@ -153,7 +129,8 @@ export function nativeEngineConfig(
       // Ensure a single React instance across the test, RN, and the renderer —
       // a fresh consumer project can otherwise resolve duplicates and hit a null
       // hooks dispatcher ("Cannot read properties of null (reading 'use...')").
-      dedupe: ["react", "react-test-renderer", "test-renderer", "react-is"],
+      // Node serves the same list as one copy too (react-dedupe.mjs).
+      dedupe: [...REACT_DEDUPE],
     },
     test: {
       setupFiles: [setupFilePath],
@@ -212,5 +189,42 @@ export function nativeEngineConfig(
         },
       },
     },
+  };
+}
+
+/**
+ * The worker context's fields a policy decides: its manifest, the directories it
+ * resolved, and the packages the Node hooks transform. config() sets them, and
+ * configureVitest again when the run's test files add a peer to the policy (#998).
+ */
+export function ownershipFields(
+  ownership: NativeOwnershipPolicy,
+  diagnostics: unknown,
+): Pick<ProjectContextFields, "ownership" | "packageDirs" | "transform"> {
+  // The Node hooks transform whatever the policy assigns to them; ecosystem packages
+  // now load through Node, so they belong in that set rather than Vite's.
+  const nodeTransformed = ownership.nodeTransformPackages;
+  const ownershipManifest = ownership.manifest();
+  if (diagnostics) {
+    for (const line of formatNativeOwnershipManifest(ownershipManifest)) {
+      const report = `[vitest-native] ownership: ${line}`;
+      if (line.startsWith("WARNING:")) console.warn(report);
+      else console.log(report);
+    }
+  }
+  return {
+    ownership: ownershipManifest as unknown as Record<string, unknown>,
+    // The directories the policy just resolved, so workers do not resolve them again.
+    // Only a directory (or "not found"): a preset-shadowed package resolves to the
+    // preset's virtual module here, which a worker resolves for itself, as it always has.
+    packageDirs: {
+      root: ownership.projectRoot,
+      dirs: Object.fromEntries(
+        nodeTransformed
+          .map((name) => [name, ownership.packageDirOf(name)] as const)
+          .filter(([, dir]) => dir === null || path.isAbsolute(dir)),
+      ),
+    },
+    transform: nodeTransformed.length > 0 ? [...nodeTransformed] : undefined,
   };
 }

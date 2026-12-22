@@ -4,10 +4,12 @@
  * does better keeps its own. The no-op mock here is shaped as 4.7.1's (src/mock.ts);
  * the native suite runs the installed one (tests-native/reanimated.test.tsx).
  */
+import React from "react";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { derivedValue, mockCorrections, sharedValue } from "../src/presets/reanimated.js";
+import { renderHook } from "@testing-library/react-native";
 
 const dir = path.dirname(
   createRequire(import.meta.url).resolve("react-native-reanimated/package.json"),
@@ -88,7 +90,7 @@ const NAMES = [
 describe("reanimated mock corrections", () => {
   it("replace each name the mock answers with a no-op", () => {
     const mock = noOpMock();
-    const fixed = mockCorrections(mock, dir);
+    const fixed = mockCorrections(React, mock, dir);
     for (const name of NAMES) expect(fixed[name], name).not.toBe(mock[name]);
     expect(fixed.interpolate(5, [0, 10], [0, 100])).toBe(50);
     expect(fixed.clamp(5, 0, 3)).toBe(3);
@@ -107,8 +109,8 @@ describe("reanimated mock corrections", () => {
     expect(shared.get()).toBe(3); // a whole shared value: get() reads what was written
   });
 
-  // Every helper loaded, so each probe runs: in this worker interpolateColor.js does not
-  // load (it imports React Native), and a missing helper keeps the name unprobed.
+  // Every helper given, so each probe runs whatever this worker's reanimated loads: a
+  // missing helper keeps the name unprobed.
   const allHelpers = {
     interpolate: () => 50,
     clamp: () => 3,
@@ -117,7 +119,7 @@ describe("reanimated mock corrections", () => {
 
   it("keep each name the mock answers itself", () => {
     const mock = workingMock();
-    const fixed = mockCorrections(mock, dir, false, allHelpers);
+    const fixed = mockCorrections(React, mock, dir, false, allHelpers);
     for (const name of [...NAMES, "interpolateColor"] as const) {
       expect(fixed[name], name).toBe(mock[name]);
     }
@@ -126,7 +128,7 @@ describe("reanimated mock corrections", () => {
   });
 
   it("replace a no-op interpolateColor with reanimated's own", () => {
-    const fixed = mockCorrections(noOpMock(), dir, false, allHelpers);
+    const fixed = mockCorrections(React, noOpMock(), dir, false, allHelpers);
     expect(fixed.interpolateColor).toBe(allHelpers.interpolateColor);
   });
 
@@ -140,7 +142,7 @@ describe("reanimated mock corrections", () => {
       useComposedEventHandler: needsRender,
       useScrollOffset: needsRender,
     };
-    const fixed = mockCorrections(mock, dir);
+    const fixed = mockCorrections(React, mock, dir);
     expect(fixed.useAnimatedScrollHandler).toBe(needsRender);
     expect(fixed.useComposedEventHandler).toBe(needsRender);
     expect(fixed.useScrollOffset).toBe(needsRender);
@@ -156,6 +158,7 @@ describe("reanimated mock corrections", () => {
     console.error = spy;
     try {
       mockCorrections(
+        React,
         {
           ...noOpMock(),
           useAnimatedScrollHandler: needsRender,
@@ -173,13 +176,97 @@ describe("reanimated mock corrections", () => {
   });
 });
 
+/** React 19's hook dispatcher slot, which useRefOrNull (src/presets/reanimated.ts) reads. */
+const INTERNALS = "__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE";
+const dispatcherOf = (react: typeof React) => (react as Record<string, any>)[INTERNALS].H;
+
+/** The corrected useSharedValue, built with `react`. */
+const fixedSharedValue = (react: typeof React) =>
+  mockCorrections(react, noOpMock(), dir).useSharedValue;
+
+/** A React whose dispatcher slot holds `H`, with `useRef` replaced. */
+const reactWith = (H: unknown, useRef: () => unknown) =>
+  ({ ...React, useRef, [INTERNALS]: { H } }) as unknown as typeof React;
+
+// useRefOrNull tells a render from no render by React's private dispatcher. A React
+// upgrade that changes what it reads fails here by name.
+describe("the installed React's dispatcher, as the reanimated preset reads it", () => {
+  it("is in the client internals' H field", () => {
+    const internals = (React as Record<string, any>)[INTERNALS];
+    expect(internals, `React ${React.version}`).toHaveProperty("H");
+  });
+
+  it("is the context-only one between renders (useRef is useState), not inside one", async () => {
+    let inside: Record<string, unknown> | undefined;
+    await renderHook(() => {
+      inside = dispatcherOf(React);
+    });
+    expect(inside?.useRef, "inside a render").not.toBe(inside?.useState);
+    const between = dispatcherOf(React);
+    expect(between, "after a render").not.toBeNull();
+    expect(between.useRef, "after a render").toBe(between.useState);
+  });
+});
+
+// Reanimated's mock gives shared values anywhere, as it calls no React hook; the corrected
+// hooks answer where React cannot run one, and catch nothing from React (#747).
+describe("reanimated's corrected hooks outside a render", () => {
+  it("answer before any render (React's dispatcher is null)", () => {
+    const useRef = vi.fn();
+    expect(fixedSharedValue(reactWith(null, useRef))(4).value).toBe(4);
+    expect(useRef).not.toHaveBeenCalled();
+  });
+
+  it("answer after a render (React's context-only dispatcher)", async () => {
+    await renderHook(() => null);
+    expect(fixedSharedValue(React)(7).value).toBe(7);
+  });
+
+  it("keep one shared value per component inside a render", async () => {
+    const useSharedValue = fixedSharedValue(React);
+    const { result, rerender } = await renderHook(() => useSharedValue(1));
+    const first = result.current;
+    await rerender(undefined);
+    expect(result.current).toBe(first);
+  });
+
+  // Inside a render, an error useRef throws is React's to report, its invalid-hook-call
+  // error included (a second copy of React raises it there).
+  it.each([
+    new Error(
+      "Invalid hook call. Hooks can only be called inside of the body of a function component.",
+    ),
+    new TypeError("not React's: a bug elsewhere"),
+  ])("let an error from useRef inside a render propagate: %s", (error) => {
+    const rendering = { useRef: () => {}, useState: () => {} };
+    const useSharedValue = fixedSharedValue(
+      reactWith(rendering, () => {
+        throw error;
+      }),
+    );
+    expect(() => useSharedValue(6)).toThrow(error);
+  });
+
+  // React's internals are private: a React without them must not read as "outside a
+  // render". It calls useRef, so inside a render the ref is React's own.
+  it("call useRef for a React without the client internals", () => {
+    const ref = { current: null as unknown };
+    const useRef = vi.fn(() => ref);
+    const { [INTERNALS]: _drop, ...rest } = React as Record<string, any>;
+    const useSharedValue = fixedSharedValue({ ...rest, useRef } as unknown as typeof React);
+    const first = useSharedValue(8);
+    expect(useRef).toHaveBeenCalled();
+    expect(useSharedValue(9), "one shared value per component, held in the ref").toBe(first);
+  });
+});
+
 // Reanimated keeps a derived value current with a mapper over the shared values its
 // updater reads, run on every change of one (at once under Jest). Its mock computes the
 // updater at render only, so a read after set() was stale (#351). Outside a render here,
 // as the mock's hooks allow; tests-native/reanimated-shapes/derived-values.test.tsx renders.
 describe("derived values", () => {
   it("the corrected useDerivedValue follows the shared values its updater reads", () => {
-    const fixed = mockCorrections(noOpMock(), dir);
+    const fixed = mockCorrections(React, noOpMock(), dir);
     const progress = fixed.useSharedValue(0);
     const sweep = fixed.useDerivedValue(() => progress.get() * 360);
     expect(sweep.get()).toBe(0);
@@ -193,8 +280,8 @@ describe("derived values", () => {
     const flag = sharedValue(true);
     const a = sharedValue(1);
     const b = sharedValue(10);
-    const picked = derivedValue(() => (flag.get() ? a.get() : b.get()));
-    const doubled = derivedValue(() => picked.value * 2);
+    const picked = derivedValue(React, () => (flag.get() ? a.get() : b.get()));
+    const doubled = derivedValue(React, () => picked.value * 2);
     const heard = vi.fn();
     doubled.addListener(1, heard);
     a.set(2);

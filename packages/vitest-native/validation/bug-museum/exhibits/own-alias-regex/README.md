@@ -2,7 +2,7 @@
 
 - **Class:** ownership
 - **Source:** migration testing (2026-10)
-- **Fixed by:** #344 (draft) (`origin/fix/source-aliased-workspace-ownership`)
+- **Fixed by:** #1015
 - **Needs:** nothing beyond this repository's install
 
 ## The bug

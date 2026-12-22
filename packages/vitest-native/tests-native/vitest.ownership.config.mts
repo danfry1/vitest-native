@@ -9,6 +9,7 @@
 // `--mode shadow` runs only the shadow probe, with `diagnostics` on: the shadow is
 // written under diagnostics only. `--mode resolution` and `resolution-hot` run the
 // stock and hot sets with 'resolution' (the require bridge).
+import "./support/fresh-dist.mts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -69,11 +70,15 @@ export default defineConfig(({ mode }) => {
         "tests-native/navigation-params.test.tsx",
         // Spawns its own Vitest runs, for minutes: its own step (vitest.background.config.mts).
         "tests-native/registry-background.test.ts",
+        // Each runs an app as its own Vitest run, which this config does not reach.
         ...SPAWNS_OWN_RUN,
         // Asserts the flag is off: it runs in the default suite.
         "tests-native/ownership-off.test.ts",
         // Needs diagnostics: it runs in --mode shadow.
         ...(shadow ? [] : ["tests-native/ownership/shadow.test.ts"]),
+        // Requires project source for Node to fail on; the require bridge hands it to Vite,
+        // which resolves `./x.js` to x.ts itself.
+        ...(resolution ? ["tests-native/nodenext-js-specifier.test.ts"] : []),
         // Asserts diagnostics is off: --mode off runs the flag off, where it is moot.
         ...(off ? ["tests-native/ownership/no-shadow.test.ts"] : []),
       ],

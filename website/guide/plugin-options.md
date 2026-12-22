@@ -12,7 +12,7 @@ reactNative({
   transform: [],         // Extra node_modules packages to transform (Flow/TS/JSX), native engine
   hotRuntime: false,     // Per-file isolation (default); 'auto' opts in to the hot runtime
   nativeModules: 'device', // 'device' | 'permissive' — how native module lookups answer, native engine
-  registryBuild: 'background', // 'background' | 'wait' — a cold registry build, native engine
+  registryBuild: 'wait',  // 'background' | 'wait' — a cold registry build, native engine
   hangTimeout: 60000,    // fail a stuck run after this many ms with no progress; on by default under the hot runtime
   // presets — omitted on purpose: leaving it out auto-detects your installed
   // libraries. Passing an array uses ONLY that array, so `presets: []` means none.
@@ -39,7 +39,7 @@ Which engine to use. See [Choosing an Engine](/guide/engines) for the full break
 
 **Type:** `boolean` · **Default:** `false` · **Engine:** both
 
-Set to `true` to log plugin activity — useful when debugging resolution or which engine resolved. Default `false`.
+Set to `true` to log plugin activity — useful when debugging resolution or which engine resolved. Default `false`. Under the native engine it also makes the ownership guard's end-of-run summary list every file of every cause ([`SOURCE_EVALUATED_TWICE`](/guide/errors#SOURCE_EVALUATED_TWICE)).
 
 To turn it on for a single run without editing the config each time, read an environment variable you choose:
 
@@ -193,7 +193,7 @@ Reuses test workers across files instead of starting a fresh one for each, while
 | `mode` | `'auto'`: fall back to per-file isolation where the hot runtime cannot run, instead of failing |
 | `recycleAfterFiles` | retire a worker after it has run this many test files (default off) |
 | `memoryLimit` | retire a worker when its JS heap reaches this many bytes; `0` turns the threshold off; by default the memory plan picks it |
-| `preserveGlobals` | exact `globalThis` property names a resident library owns, kept between files (Storybook's preview registry is kept automatically) |
+| `preserveGlobals` | exact `globalThis` property names a resident library owns, kept between files (Storybook's preview registry, and any non-configurable property, are kept automatically) |
 | `esmGeneration` | `true` by default: re-run, for each file, the packages Node loads for a test file's `import`s (not the React Native packages vitest-native compiles), so their state does not carry over; `false` keeps them loaded |
 | `freshRuntime` | experimental, `false` by default: re-run React, its renderers, `scheduler` and React Native Testing Library for every file instead of keeping them loaded, so the first five [known differences](/guide/hot-runtime#known-differences) go away; costs about 5 ms per file at four workers and 17 ms at one, and some memory per worker. Needs `esmGeneration` |
 | `allowUnboundedMemory` | permit a run where recycling cannot be enforced, such as one worker; also turns off the automatic worker cap and memory hard stop. Only when something outside the run bounds its memory. Not with `mode: 'auto'` |
@@ -232,17 +232,17 @@ reactNative({ nativeModules: 'permissive' })
 
 ## `registryBuild`
 
-**Type:** `'background' | 'wait'` · **Default:** `'background'` · **Engine:** native
+**Type:** `'background' | 'wait'` · **Default:** `'wait'` · **Engine:** native
 
 What a run does when React Native's precompiled registry is not in the cache yet: on the first run after an install, an upgrade of React Native or vitest-native, a Babel toolchain change, or a cleared `node_modules/.cache/vitest-native`.
 
-- `'background'` *(default)* — the run starts at once while the registry compiles in a low-priority background process. Test files that start before it is ready load React Native file by file, which is slower per file; files that start after it lands use it. When Vitest closes, a build still running gets up to half of `teardownTimeout` to finish, so the next run starts warm; a run that ends cancelled (`--bail`, or Ctrl-C in a terminal) stops it at close instead, while a watch-mode cancel keeps it building for the reruns. The first run can differ from later ones in one visible way: the column numbers in React Native's own stack frames.
-- `'wait'` — compile the registry before the run starts, so every file uses it.
+- `'wait'` *(default)* — compile the registry before the first test file starts, so every file uses it. A build that takes longer than 5 s prints one line saying so, so a slow or stuck compile is not a silent pause.
+- `'background'` — the run starts at once while the registry compiles in a low-priority background process. Test files that start before it is ready load React Native file by file, and compile its modules inside their tests: every worker compiles the same modules at once, so on a cold cache those tests are slower and can reach `testTimeout`. Files that start after it lands use it. When Vitest closes, a build still running gets up to half of `teardownTimeout` to finish, so the next run starts warm; a run that ends cancelled (`--bail`, or Ctrl-C in a terminal) stops it at close instead, while a watch-mode cancel keeps it building for the reruns. The first run can differ from later ones in one visible way: the column numbers in React Native's own stack frames.
 
 The hot runtime, CI runs and `experimental.ownershipModel` always wait. A run counts as CI when `CI` is set to anything but `false`, or, unless `CI=false`, when one of `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TF_BUILD`, `JENKINS_URL`, `TEAMCITY_VERSION`, `TRAVIS`, `APPVEYOR`, `CODEBUILD_BUILD_ID` or `BITBUCKET_BUILD_NUMBER` is set.
 
 ```ts
-reactNative({ registryBuild: 'wait' })
+reactNative({ registryBuild: 'background' })
 ```
 
 ## `hangTimeout`
@@ -276,12 +276,12 @@ reactNative({ hangTimeout: 180_000 })
 
 ## `ownership`
 
-**Type:** `'warn' | 'error' | { mode?: 'warn' | 'error'; allow?: { path: string; reason: string }[] }` · **Default:** `'warn'` · **Engine:** native
+**Type:** `'warn' | 'error' | { mode?: 'warn' | 'error'; allow?: { path: string; reason: string }[] }` · **Default:** `'warn'` · **Engine:** both
 
-What happens when one file runs twice in a worker: once loaded by Vite, through your test's imports, and once by Node, through a `require()` or a package Node loads. The two copies don't share state, so a store or cache written through one is not seen by the other. Nothing else reports it.
+What happens when code runs twice in a worker: once loaded by Vite, through your test's imports, and once by Node, through a `require()` or a package Node loads. The two copies don't share state, so a store or cache written through one is not seen by the other. Nothing else reports it. Under the native engine the check is per file. Under the mock engine it is per installed package: Vite runs a package's source, and a library's `require()` loads its compiled build through Node.
 
-- `'warn'`: print a warning once per worker for each such file. It names the file, how each side reached it, and the fix.
-- `'error'`: fail the test file with [`SOURCE_EVALUATED_TWICE`](/guide/errors#SOURCE_EVALUATED_TWICE).
+- `'warn'`: print a warning once per worker for each such file or package. It names the files, how each side reached them, and the fix.
+- `'error'`: fail the test file with [`SOURCE_EVALUATED_TWICE`](/guide/errors#SOURCE_EVALUATED_TWICE) (native) or [`PACKAGE_LOADED_TWICE`](/guide/errors#PACKAGE_LOADED_TWICE) (mock).
 - The object form also takes `allow`: files or directories, resolved against the Vitest root, that may run twice, each with the reason. It is the only exemption; the check cannot be turned off.
 
 ## `metroConfig`

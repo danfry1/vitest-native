@@ -2,7 +2,7 @@
  * Disk-cache behavior of the native-engine transform: project-local cache
  * location, content-hash keying, and no Babel at all on warm caches.
  */
-import { beforeAll, describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -143,6 +143,106 @@ describe("transform disk cache", () => {
 
       // The cache directory name carries preset + babel versions + Babel env.
       expect(path.basename(cacheDir)).toMatch(/^transform-.+-b.+-v\d+$/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it(
+    "never shows a reader the entry another thread is still writing",
+    async () => {
+      // Worker threads share a pid, and each has its own copy of this module. Two of them
+      // compile the same files in the same order on a cold cache, so a temporary name made
+      // of the pid and a counter was the same in both: the second thread's open emptied the
+      // file the first was publishing, and a third thread loaded a module with no exports.
+      type Transform = { transformRN: typeof transformRN };
+      const threads: Transform[] = [];
+      for (let i = 0; i < 2; i++) {
+        vi.resetModules();
+        threads.push((await import("../src/native/transform.mjs")) as Transform);
+      }
+      const [first, second] = threads;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-two-threads-"));
+      const { renameSync, writeFileSync } = fs;
+      const spies: { mockRestore(): void }[] = [];
+      try {
+        const file = path.join(dir, "mod.js");
+        const src = `// @flow\n// ${crypto.randomUUID()}\ntype T = string;\nmodule.exports = (x: T) => x;`;
+        writeFileSync(file, src);
+        const entry = path.join(
+          transformCacheDir(projectRoot),
+          diskKeyFor("ios", file, src) + ".js",
+        );
+        const read: string[] = [];
+        let publish: (() => void) | undefined;
+        spies.push(
+          vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+            if (to !== entry || publish) return renameSync(from, to);
+            // The first thread has written its file and is about to publish it.
+            publish = () => renameSync(from, to);
+            second.transformRN(file, src, projectRoot);
+          }),
+          vi.spyOn(fs, "writeFileSync").mockImplementation((to, data, options) => {
+            if (!publish || !String(to).startsWith(entry)) return writeFileSync(to, data, options);
+            // The second thread has opened its file and not written it yet.
+            const fd = fs.openSync(to as string, "w");
+            publish();
+            read.push(fs.readFileSync(entry, "utf8"));
+            fs.writeSync(fd, data as string);
+            fs.closeSync(fd);
+          }),
+        );
+        const out = first.transformRN(file, src, projectRoot);
+        expect(out).toContain("module.exports");
+        expect(read).toEqual([out]);
+        expect(
+          fs.readdirSync(path.dirname(entry)).filter((f) => f.startsWith(path.basename(entry))),
+        ).toEqual([path.basename(entry)]);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    COLD_TRANSFORM_BUDGET_MS,
+  );
+
+  it("compiles a file again when its cache entry is empty", () => {
+    // What a crash mid-write leaves behind.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-empty-entry-"));
+    try {
+      const file = path.join(dir, "mod.js");
+      const src = `// @flow\n// ${crypto.randomUUID()}\ntype T = string;\nmodule.exports = (x: T) => x;`;
+      fs.writeFileSync(file, src);
+      const entry = path.join(transformCacheDir(projectRoot), diskKeyFor("ios", file, src) + ".js");
+      fs.writeFileSync(entry, "");
+      const out = transformRN(file, src, projectRoot);
+      expect(out).toContain("module.exports");
+      expect(fs.readFileSync(entry, "utf8")).toBe(out);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves a file of types from the cache, though it compiles to nothing", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-types-only-"));
+    try {
+      const file = path.join(dir, "types.ts");
+      const src = `// ${crypto.randomUUID()}\nexport type A = string;`;
+      fs.writeFileSync(file, src);
+      const out = transformRN(file, src, projectRoot);
+      expect(out.trim()).toBe("");
+      // The next worker, with nothing in memory: a miss would compile and write it again.
+      vi.resetModules();
+      const next = (await import("../src/native/transform.mjs")) as {
+        transformRN: typeof transformRN;
+      };
+      const write = vi.spyOn(fs, "writeFileSync");
+      try {
+        expect(next.transformRN(file, src, projectRoot)).toBe(out);
+        expect(write).not.toHaveBeenCalled();
+      } finally {
+        write.mockRestore();
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

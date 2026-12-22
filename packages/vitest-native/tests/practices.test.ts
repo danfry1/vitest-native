@@ -43,9 +43,18 @@ describe("workflow skills", () => {
         "fix-a-bug",
         "land-a-stack",
         "perf-measurement",
+        "real-app-check",
         "release-rc",
+        "review-a-pr",
       ]),
     );
+  });
+
+  it("AGENTS.md sends a ready pull request to a review-a-pr review", () => {
+    const agents = fs.readFileSync(path.join(repoRoot, "AGENTS.md"), "utf8");
+    // The ready list is the indented bullets under its heading; it ends at the next top-level line.
+    const ready = /Before a pull request is ready:\*\*\n((?:[ \t]+.*\n)+)/.exec(agents)?.[1];
+    expect(ready).toContain("`review-a-pr`");
   });
 
   it.each(skillDirs)("%s has front matter naming it and saying when to use it", (dir) => {
@@ -63,6 +72,7 @@ describe("workflow skills", () => {
   it("names only paths that exist", () => {
     const sources = [
       path.join(repoRoot, "CONTRIBUTING.md"),
+      path.join(repoRoot, "RELEASING.md"),
       ...skillDirs.map((dir) => path.join(SKILLS, dir, "SKILL.md")),
     ];
     const checked: string[] = [];
@@ -77,9 +87,7 @@ describe("workflow skills", () => {
     // Floors per source, so a skill that stops naming any file is noticed: CONTRIBUTING.md
     // names the files its practices rest on, and the skills together name at least as many.
     expect(checked.filter((t) => t.startsWith("CONTRIBUTING.md")).length).toBeGreaterThanOrEqual(8);
-    expect(checked.filter((t) => !t.startsWith("CONTRIBUTING.md")).length).toBeGreaterThanOrEqual(
-      12,
-    );
+    expect(checked.filter((t) => t.startsWith(".claude")).length).toBeGreaterThanOrEqual(12);
   });
 });
 

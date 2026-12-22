@@ -1,5 +1,6 @@
 export declare const OWNERSHIP_CHANNEL: "ownership";
 export declare const OWNERSHIP_ACCESS: string;
+export declare const OWNERSHIP_MARKER_FILE: string;
 export declare const OWNERSHIP_META_KEY: "vitestNativeOwnership";
 export declare const ENGINE_RUNTIME_DIR: string;
 
@@ -26,6 +27,8 @@ export interface DualEvaluationCause {
 }
 
 export declare const OWNERSHIP_ROUTES: Record<DualEvaluationRoute, { label: string; fix: string }>;
+/** Node's loader for a file, as the guard names it. */
+export declare const OWNERSHIP_VIA: Record<"cjs" | "require-esm" | "esm" | "json", string>;
 
 export interface DualEvaluation {
   readonly code: "SOURCE_EVALUATED_TWICE";
@@ -68,7 +71,7 @@ export type InstalledOwnershipLedger = OwnershipLedger;
 export declare function ledgerKey(file: string): string;
 export declare function realKey(file: string): string;
 export declare function fileKey(file: string): string;
-export declare function viteMarkerFor(id: string): string | null;
+export declare function viteMarkerFor(id: string, code?: string): string | null;
 export declare function parseOwnershipGuardConfig(
   raw: string | Partial<OwnershipGuardConfig> | undefined,
 ): OwnershipGuardConfig;

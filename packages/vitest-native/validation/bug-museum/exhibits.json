@@ -26,7 +26,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -56,7 +56,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -74,7 +74,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "6defadb3^"
@@ -104,7 +104,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -134,7 +134,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -164,7 +164,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -174,8 +174,8 @@
       "class": "ownership",
       "title": "A workspace library regex-aliased to source cannot be loaded",
       "source": "migration testing (2026-10)",
-      "fixedBy": "#344 (draft)",
-      "fixRef": "origin/fix/source-aliased-workspace-ownership",
+      "fixedBy": "#1015",
+      "fixRef": "077ce294",
       "links": {
         "@m/feature": "packages/feature",
         "@m/validator": "packages/validator"
@@ -195,7 +195,7 @@
         "main": "FAIL (bug)",
         "control": "PASS",
         "fix": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "6268ecafa168b5cff91ab259df62454abd1b311b",
         "mainSignature": "split.test.ts: Cannot find module '@m/validator/store'",
         "proof": "fix proven"
       }
@@ -205,8 +205,8 @@
       "class": "ownership",
       "title": "One regex alias covering every workspace package cannot be loaded",
       "source": "#344 review (#344 still fails it)",
-      "fixedBy": "open (outside #344's scope by design, though #344's description implies regex aliases are covered)",
-      "fixRef": "origin/fix/source-aliased-workspace-ownership",
+      "fixedBy": "#1015",
+      "fixRef": "077ce294",
       "links": {
         "@m/feature": "packages/feature",
         "@m/validator": "packages/validator"
@@ -225,10 +225,10 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "fix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "fix": "PASS",
+        "measuredOn": "6268ecafa168b5cff91ab259df62454abd1b311b",
         "mainSignature": "split.test.ts: Cannot find module '@m/validator/store'",
-        "proof": "open (control passes)"
+        "proof": "fix proven"
       }
     },
     {
@@ -256,7 +256,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -286,7 +286,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -317,7 +317,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -326,7 +326,7 @@
       "class": "ownership",
       "title": "An installed package requiring a source-aliased workspace library by name gets its built copy",
       "source": "#344 (monorepo-source-ownership.test.ts, the required case)",
-      "fixedBy": "#454 (ownershipModel resolver; open)",
+      "fixedBy": "open (#454, experimental.ownershipModel: 'resolver', closed unmerged)",
       "links": {
         "@m/feature": "packages/feature",
         "@m/validator": "packages/validator"
@@ -360,7 +360,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "node-require.test.ts: AssertionError: museum-requires-feature reads the store the test wrote: expected 'built copy' to be 'written by the test' // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -375,7 +375,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "dae3119e^"
@@ -390,7 +390,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "5f819d6^"
@@ -409,7 +409,7 @@
       "status": {
         "main": "PASS",
         "buggy": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "guard proven"
       }
     },
@@ -438,7 +438,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -468,7 +468,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "a5592d2^"
@@ -497,7 +497,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "require-first.test.ts: AssertionError: one store instance, whichever side loaded it first: expected null to be 'written by the test' // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -516,7 +516,7 @@
       "bugSignature": "^(cjs-import-first|legacy)\\.test\\.ts: AssertionError: one module\\.exports: |^(require-first|reset)\\.test\\.ts: AssertionError: one store(?: after the reset)?: |^(in-flight|mock-pending|failed)\\.test\\.ts: AssertionError: expected function to throw an error, but it didn't|^dep-mock\\.test\\.ts: AssertionError: the mock's label: |^builtin-mock\\.test\\.ts: AssertionError: the mocked builtin: |^mock-direct\\.test\\.ts: AssertionError: the require gets the mock: |^cycle\\.test\\.ts: AssertionError: one cyc-a: |^node-(cycle|loop)\\.test\\.ts: TypeError: \\(0 , _feature\\.require(Back|LoopY)\\) is not a function|^node-deep\\.test\\.ts: AssertionError: the exports so far, two hops deep: |^in-flight-importer\\.test\\.ts: AssertionError: refused from outside the evaluation: |^failed\\.test\\.ts: AssertionError: expected Error: boom-original to match object |^(top-level-await|for-await)\\.test\\.ts: AssertionError: expected error to match asymmetric matcher",
       "status": {
         "main": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "builtin-mock.test.ts: AssertionError: the mocked builtin: expected '/' to be 'MOCK-SEP' // Object.is equality",
         "proof": "NOT PROVEN"
       }
@@ -534,7 +534,7 @@
       "bugSignature": "^coverage\\.test\\.ts: AssertionError: expected \\[Function pick\\] to be \\[Function pick\\]|^check\\.mjs: no coverage report was written",
       "status": {
         "main": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "coverage.test.ts: AssertionError: expected [Function pick] to be [Function pick] // Object.is equality",
         "proof": "NOT PROVEN"
       }
@@ -552,7 +552,7 @@
       "bugSignature": "^node-first\\.test\\.ts: AssertionError: expected \\{\\} to match object \\{ threadStarts: 1",
       "status": {
         "main": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "node-first.test.ts: AssertionError: expected {} to match object { threadStarts: 1, …(2) }",
         "proof": "NOT PROVEN"
       }
@@ -568,7 +568,13 @@
         "@m/validator": "packages/validator"
       },
       "timeoutMs": 120000,
-      "bugSignature": "^s\\d\\d\\.test\\.ts: AssertionError: one slice root: "
+      "bugSignature": "^s\\d\\d\\.test\\.ts: AssertionError: one slice root: ",
+      "status": {
+        "main": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "mainSignature": "s00.test.ts: AssertionError: one slice root: expected { slice: +0, module: +0 } to be { slice: +0, module: +0 } // Object.is equality",
+        "proof": "NOT PROVEN"
+      }
     },
     {
       "id": "own-hot-rule7-esm-residency",
@@ -595,7 +601,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "b9c9c5d4^"
@@ -625,7 +631,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "vi-mock.test.ts: AssertionError: museum-linking reads the mocked museum-constants: expected 'real://home' to be 'mocked://home' // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -635,7 +641,7 @@
       "class": "ownership",
       "title": "A package with separate import and require builds loads twice",
       "source": "ADR-0004 dual-export-file; #370's identity probes",
-      "fixedBy": "#370 (draft, experimental.ownershipModel: 'resolver')",
+      "fixedBy": "open (#370, experimental.ownershipModel: 'resolver', closed unmerged)",
       "bugSignature": "^dual-export\\.test\\.ts: AssertionError: one museum-dual, whichever condition loaded it: expected null to be 'configured'",
       "control": {
         "why": "Both conditions name the same build, so there is one file to load: the bug's precondition, two builds, is gone.",
@@ -650,7 +656,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "dual-export.test.ts: AssertionError: one museum-dual, whichever condition loaded it: expected null to be 'configured' // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -678,7 +684,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "react-alias.test.tsx: TypeError: Cannot read properties of null (reading 'useState')",
         "proof": "open (control passes)"
       }
@@ -709,7 +715,7 @@
       "status": {
         "main": "PASS",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "NOT PROVEN"
       }
     },
@@ -735,7 +741,42 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-expo-peer-only",
+      "class": "ownership",
+      "title": "A library's peer-only expo has two owners, and Expo's runtime installs mid-run",
+      "source": "#977",
+      "fixedBy": "#995",
+      "preFixRef": "237e3343",
+      "bugSignature": "^peer-only\\.test\\.ts: (AssertionError: )?Expo's runtime was installed at setup: expected 'undefined' to be 'function'",
+      "control": {
+        "why": "Declaring expo as a devDependency makes the engine detect it, which removes the precondition: Node owns expo once.",
+        "edits": [
+          {
+            "file": "package.json",
+            "find": "\"dependencies\": {\n    \"react-native\": \"*\"\n  }",
+            "replace": "\"dependencies\": {\n    \"react-native\": \"*\"\n  },\n  \"devDependencies\": {\n    \"expo\": \"58.0.0\"\n  }"
+          }
+        ]
+      },
+      "status": {}
+    },
+    {
+      "id": "env-jest-renamed-jest-mock",
+      "class": "env-contract",
+      "title": "jest.mock through a renamed jest from @jest/globals is ignored",
+      "source": "react-native-paper bake-off (#833)",
+      "fixedBy": "#843 (merged)",
+      "preFixRef": "628e964c^",
+      "bugSignature": "^renamed\\.test\\.ts: AssertionError: AccessibilityInfo from the renamed jest's mock: expected undefined to be 'mocked'",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -761,7 +802,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -775,10 +816,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "5fc91885^"
     },
     {
       "id": "env-jest-error-equality",
@@ -790,10 +831,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "d425b0ed^"
     },
     {
       "id": "env-jest-fake-timer-options",
@@ -805,10 +846,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "11110622^"
     },
     {
       "id": "env-jest-fake-timers-recall",
@@ -820,10 +861,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "11110622^"
     },
     {
       "id": "env-recoverable-error",
@@ -839,10 +880,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "5fc91885^"
     },
     {
       "id": "env-report-error-feature-detect",
@@ -856,7 +897,7 @@
       "status": {
         "main": "PASS",
         "buggy": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "guard proven"
       }
     },
@@ -870,10 +911,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "8319b1fe^"
     },
     {
       "id": "env-rntl-cleanup-reexport-hot",
@@ -885,10 +926,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "8319b1fe^"
     },
     {
       "id": "env-rntl-findby-fake-timers",
@@ -911,10 +952,10 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "cd55d7bd^"
     },
     {
       "id": "pfs-hot-dropped-file",
@@ -938,17 +979,17 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "ff23fded^"
     },
     {
       "id": "pfs-hot-library-mock-cost",
       "class": "per-file-state",
       "title": "Under hot, every file re-resolves a library's own-mock graph",
       "source": "M0 gate G3 (2026-10-28) and migration testing (2026-10) (the hot worker re-read the filesystem per file)",
-      "fixedBy": "#364 (merged)",
+      "fixedBy": "#363 (merged: reverts #336, which introduced it); #364 (merged) keeps a re-loaded library graph from re-resolving",
       "bugSignature": "^[bc]\\.test\\.tsx: AssertionError: a warm file's (Module\\._resolveFilename|fs\\.readFileSync) calls: expected \\d+ to be less than (60|150)",
       "control": {
         "why": "Without the libraries (a plain render), a warm file's cost is the RN-core baseline.",
@@ -974,10 +1015,10 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "2f1c5190^"
     },
     {
       "id": "pfs-hot-scheduler-fake-timers",
@@ -999,7 +1040,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "b.test.tsx: AssertionError: the timer-driven update rendered within 300 ms: expected 'waiting' to be 'done' // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -1009,8 +1050,8 @@
       "class": "per-file-state",
       "title": "Under hot, a test that times out inside act() fails every later file on its worker",
       "source": "#449",
-      "fixedBy": "#449's fix (draft)",
-      "fixRef": "origin/fix/hot-act-scope-retire",
+      "fixedBy": "#452 (merged)",
+      "preFixRef": "f6d7a758^",
       "bugSignature": "^b0\\d\\.test\\.tsx: Error: Unable to find an element with text: hello",
       "control": {
         "why": "The stock runtime (hotRuntime: false) gives every file a fresh React, as Jest does: the leak's precondition is gone.",
@@ -1025,9 +1066,9 @@
       "status": {
         "main": "PASS",
         "control": "PASS",
-        "fix": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1050,7 +1091,7 @@
       "status": {
         "main": "FAIL (other)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "b.test.tsx: [vitest-native] hotRuntime: this worker cannot run this file: React's act() scope is still open (react.act-scope) since <exhibit>/a.test.tsx ended, and it did not close within 10000 ms. Renders would queue inside it and never co",
         "proof": "NOT PROVEN"
       }
@@ -1075,7 +1116,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "b.test.tsx: AssertionError: this file's first useId is the earlier file's first useId: expected '_r_1_' to be '_r_0_' // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -1085,7 +1126,7 @@
       "class": "per-file-state",
       "title": "Under hot, a later file reads the first file's Vitest worker state and loses RNTL's auto-cleanup",
       "source": "#690",
-      "fixedBy": "#690's fix: the hot reset leaves Vitest's globals alone, and verifies that Vitest's worker state names the file starting",
+      "fixedBy": "#698 (merged)",
       "bugSignature": "^c-victim\\.test\\.tsx: AssertionError: expected false to be true",
       "control": {
         "why": "Per file, every file has its own Vitest worker state.",
@@ -1097,11 +1138,13 @@
           }
         ]
       },
+      "preFixRef": "e88bbd00^",
       "status": {
         "main": "PASS",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1109,7 +1152,7 @@
       "class": "per-file-state",
       "title": "Under hot, RNTL keeps a file's partial react-native mock for the worker's life",
       "source": "#670 (Rocket.Chat, cold hot runs only)",
-      "fixedBy": "#670's fix: a require from a package the hot worker keeps resident is not served a file's mock",
+      "fixedBy": "#673 (merged)",
       "bugSignature": "^b\\.test\\.tsx: TypeError: Cannot read properties of undefined \\(reading 'flatten'\\)",
       "control": {
         "why": "The stock runtime (hotRuntime: false) loads RNTL again in every file, as Jest does: the mock stays in its file.",
@@ -1121,11 +1164,13 @@
           }
         ]
       },
+      "preFixRef": "c8ed918a^",
       "status": {
         "main": "PASS",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1133,7 +1178,7 @@
       "class": "per-file-state",
       "title": "Under hot, an ES dependency keeps the first file's preset mock for the worker's life",
       "source": "hot runtime probe of the synthetic preset module (2026-11-11), #670 class",
-      "fixedBy": "the preset module an ES import links carries the hot generation, one per test file",
+      "fixedBy": "#749 (merged)",
       "bugSignature": "^[bc]\\.test\\.ts: AssertionError: this file's preset mock: ",
       "control": {
         "why": "The stock runtime (hotRuntime: false) starts every file in a fresh module world, so Node evaluates the preset module again for each file.",
@@ -1145,9 +1190,66 @@
           }
         ]
       },
+      "preFixRef": "5d16f283^",
       "status": {
         "main": "PASS",
-        "control": "PASS"
+        "control": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pfs-hot-compiled-mjs-require",
+      "class": "per-file-state",
+      "title": "Under hot on Node 22, a compiled ES index's require() of a CommonJS sibling fails to link",
+      "source": "#847, found by a test of an esbuild-built component library (2026-11-14)",
+      "fixedBy": "#850 (merged)",
+      "bugSignature": "is from a module not been linked",
+      "control": {
+        "why": "The stock runtime (hotRuntime: false) stamps no generation, so no facade is involved and Node links the library.",
+        "edits": [
+          {
+            "file": "vitest.config.mts",
+            "find": "hotRuntime: { allowUnboundedMemory: true }",
+            "replace": "hotRuntime: false"
+          }
+        ]
+      },
+      "preFixRef": "ff4dba7c^",
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "preFix": "PASS",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "NOT PROVEN"
+      },
+      "fixVerification": "requires Node 22. Node 24 and later link a compiled ES index's require() of a CommonJS sibling on any build, so on Node 24 the build before #850 (ff4dba7c^) passes and the bug cannot be shown. The museum's CI job runs on Node 22.22.3."
+    },
+    {
+      "id": "pfs-hot-nonconfigurable-global",
+      "class": "per-file-state",
+      "title": "Under hot, a non-configurable global fails every later file in the worker",
+      "source": "#773 (an app suite reaching the openai SDK, 2026-11-11)",
+      "fixedBy": "#774 (merged)",
+      "bugSignature": "^[b-e]\\.test\\.ts: .*hotRuntime state restoration failed",
+      "control": {
+        "why": "The stock runtime (hotRuntime: false) starts every file in a fresh worker, so each file defines the property on a clean global object.",
+        "edits": [
+          {
+            "file": "vitest.config.mts",
+            "find": "hotRuntime: { allowUnboundedMemory: true }",
+            "replace": "hotRuntime: false"
+          }
+        ]
+      },
+      "preFixRef": "2f36bc5a^",
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1170,7 +1272,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "b.test.tsx: AssertionError: React warned about the missing key in this file: expected false to be true // Object.is equality",
         "proof": "open (control passes)"
       }
@@ -1185,7 +1287,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "42712528^"
@@ -1202,7 +1304,7 @@
       "status": {
         "main": "PASS",
         "buggy": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "guard proven"
       }
     },
@@ -1217,7 +1319,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -1226,12 +1328,14 @@
       "class": "presets",
       "title": "Gesture Handler with its preset off loses its own Jest setup",
       "source": "#351 (rc.1 report)",
-      "fixedBy": "#685",
+      "fixedBy": "#685 (merged)",
       "bugSignature": "^app\\.test\\.tsx: AssertionError: Gesture Handler warnings: expected 1 to be \\+0",
+      "preFixRef": "f8d18c2f^",
       "status": {
         "main": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1244,7 +1348,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "42712528^"
@@ -1259,7 +1363,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "42712528^"
@@ -1269,12 +1373,14 @@
       "class": "presets",
       "title": "Reanimated's mock gives useTimestamp a value without get()",
       "source": "#351 (rc.1 report)",
-      "fixedBy": "#684",
+      "fixedBy": "#684 (merged)",
       "bugSignature": "^app\\.test\\.tsx: TypeError: timestamp\\.get is not a function",
+      "preFixRef": "6d8ec6ab^",
       "status": {
         "main": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1282,9 +1388,30 @@
       "class": "presets",
       "title": "A derived value stays at its first result between renders",
       "source": "#351 (rc.4 report)",
-      "fixedBy": "open",
-      "fixRef": "origin/fix/reanimated-derived-value-follows",
-      "bugSignature": "^app\\.test\\.tsx: AssertionError: expected 10 to be 60"
+      "fixedBy": "#753 (merged)",
+      "preFixRef": "6dbaa56d^",
+      "bugSignature": "^app\\.test\\.tsx: AssertionError: expected 10 to be 60",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-351-gh-buttons-unpressable",
+      "class": "presets",
+      "title": "Gesture Handler 3's buttons cannot be pressed from Testing Library",
+      "source": "#351 (rc.4 report)",
+      "fixedBy": "#777 (merged)",
+      "preFixRef": "fbcebbc3^",
+      "bugSignature": "^app\\.test\\.tsx: AssertionError: a Gesture Handler 3 button was not pressed",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
     },
     {
       "id": "pre-banner-names-presets",
@@ -1296,10 +1423,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "f312a7e9^"
     },
     {
       "id": "pre-mock-stylesheet-compose",
@@ -1311,7 +1438,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "c50112c^"
@@ -1340,10 +1467,10 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "f312a7e9^"
     },
     {
       "id": "pre-rntl13-nested-text",
@@ -1358,10 +1485,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "838b1a86^"
     },
     {
       "id": "pre-screens-native-stack-header",
@@ -1376,10 +1503,25 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "838b1a86^"
+    },
+    {
+      "id": "res-esbuild-reexport-jsx",
+      "class": "transform/resolution",
+      "title": "A component library built by esbuild with JSX preserved imports as an empty namespace",
+      "source": "a survey of public projects that use vitest-native (a tsup-built primitives library)",
+      "fixedBy": "#769 (merged)",
+      "bugSignature": "^badge\\.test\\.tsx: (AssertionError: Badge\\.Root: expected 'undefined' to be 'function'.*|Error: Element type is invalid.*)$",
+      "preFixRef": "51d5899f^",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
     },
     {
       "id": "res-esm-cycle-default",
@@ -1392,7 +1534,7 @@
       "status": {
         "main": "PASS",
         "buggy": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "guard proven"
       }
     },
@@ -1417,7 +1559,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "4bda491^"
@@ -1432,7 +1574,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "4bda491^"
@@ -1458,7 +1600,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "4bda491^"
@@ -1474,8 +1616,52 @@
       "status": {
         "main": "PASS",
         "buggy": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "guard proven"
+      }
+    },
+    {
+      "id": "res-optional-peer-workspace",
+      "class": "transform/resolution",
+      "title": "An optional peer a workspace library loads is not compiled",
+      "source": "#975: a workspace library lists expo as an optional peer and imports it; the app declares only the library (\"SyntaxError: The requested module './EventEmitter' does not provide an export named 'EventEmitter'\")",
+      "fixedBy": "#976 (regression guard for #924)",
+      "buggyRef": "a833f71",
+      "links": {
+        "museum-ui": "packages/ui"
+      },
+      "bugSignature": "^optional-peer\\.test\\.ts: (SyntaxError: )?The requested module '\\./EventEmitter' does not provide an export named 'Emitter'",
+      "control": {
+        "why": "Listing museum-expo in museum-ui's dependencies, as a required edge, removes the precondition.",
+        "edits": [
+          {
+            "file": "packages/ui/package.json",
+            "find": "\"devDependencies\": {",
+            "replace": "\"dependencies\": {\n    \"museum-expo\": \"58.0.0\"\n  },\n  \"devDependencies\": {"
+          }
+        ]
+      },
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "buggy": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "guard proven"
+      }
+    },
+    {
+      "id": "res-package-js-jsx",
+      "class": "transform/resolution",
+      "title": "A package with JSX in a .js file that declares no react-native fails to load",
+      "source": "#763 (react-native-calendars 1.1314.0)",
+      "fixedBy": "#767 (merged)",
+      "preFixRef": "17ab16a6^",
+      "bugSignature": "^month\\.test\\.tsx: Failed to parse source for import analysis because the content contains invalid JS syntax",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1489,7 +1675,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -1498,7 +1684,7 @@
       "class": "transform/resolution",
       "title": "A library whose pnpm store directory names reanimated loses its .native files",
       "source": "#349 (bisected to #336: expo-router native-stack threw requireNativeViewManager on a pnpm Expo 58 app); reshaped to reanimated's resolver, the live risk once #419's library Jest resolvers are in the engine",
-      "fixedBy": "the engine consults a library's own Jest resolver only for that library's files (97183394, in #444); #363 reverted the first form (#336)",
+      "fixedBy": "the engine consults a library's own Jest resolver only for that library's files (97183394, in #444, closed unmerged); #363 reverted the first form (#336)",
       "fixRef": "origin/perf/library-registry",
       "requires": {
         "layout": "pnpm"
@@ -1523,7 +1709,7 @@
         "fix": "PASS",
         "buggy": "FAIL (bug)",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "guard proven"
       },
       "preFixRef": "0f2400e",
@@ -1534,8 +1720,7 @@
       "class": "transform/resolution",
       "title": "Reanimated in a pnpm store resolves its web build",
       "source": "#349",
-      "fixedBy": "#363 (merged: reverts #336, which introduced it); #349 keeps it fixed when #336 relands",
-      "fixRef": "origin/fix/library-resolver-pnpm-store",
+      "fixedBy": "#363 (merged: reverts #336, which introduced it)",
       "requires": {
         "layout": "pnpm"
       },
@@ -1547,12 +1732,11 @@
       "fixVerification": "requires-CI: a real pnpm install. Locally the fix cannot be shown: a COPY of reanimated outside bun's store fails to load its JS implementation on any build, with or without worklets in the directory name (Cannot read properties of undefined (reading 'get') in worklets' NativeWorkletsModule), so the local pnpm simulation reaches the bug but not a passing run.",
       "status": {
         "main": "PASS",
-        "fix": "FAIL (other)",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "2f1c5190^"
     },
     {
       "id": "res-registry-sloppy-modules",
@@ -1564,7 +1748,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "97615f3^"
@@ -1590,7 +1774,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "43139a6^"
@@ -1600,7 +1784,7 @@
       "class": "transform/resolution",
       "title": "A required React Native peer that nothing declares is not compiled",
       "source": "#296 and #508: an Expo app declares expo-router but not expo-linking, its required peer, which pnpm installs itself (\"Cannot require() ES Module …/expo-linking/build/Linking.js because it is not yet fully loaded\"; \"Cannot find module …/Linking.types\", #506)",
-      "fixedBy": "open (#508)",
+      "fixedBy": "#519 (merged)",
       "bugSignature": "^peer\\.test\\.ts: (Error: )?(Cannot find module '[^']*museum-linking/build/Linking\\.types'|Cannot require\\(\\) ES Module [^ ]*museum-linking)",
       "control": {
         "why": "Declaring museum-linking in the project makes it a candidate, detected on its own manifest, which removes the precondition.",
@@ -1612,11 +1796,13 @@
           }
         ]
       },
+      "preFixRef": "0dd12ca1^",
       "status": {
         "main": "PASS",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1640,7 +1826,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "43139a6^"
@@ -1678,7 +1864,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "c4f31b0^"
@@ -1704,7 +1890,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
       "preFixRef": "42712528^"
@@ -1722,10 +1908,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "8319b1fe^"
     },
     {
       "id": "pre-rntl13-native-stack-header",
@@ -1743,10 +1929,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "838b1a86^"
     },
     {
       "id": "cfg-explicit-max-workers",
@@ -1758,10 +1944,10 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "c9de6481^"
     },
     {
       "id": "cfg-group-conflict-fallback",
@@ -1792,17 +1978,17 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       },
-      "preFixRef": "0f2400e"
+      "preFixRef": "c9de6481^"
     },
     {
       "id": "cfg-jest-mock-transform-globals-off",
       "class": "config",
       "title": "jestMockTransform without globals: vi is not defined",
       "source": "config-axis matrix (feat/config-axis-matrix), 2026-10-27",
-      "fixedBy": "open",
+      "fixedBy": "open (#818)",
       "bugSignature": "^outer\\.test\\.ts: AssertionError: jest\\.mock under globals: false works or names the setting: expected 'fails: vi is not defined' to match",
       "control": {
         "why": "globals: true defines the global vi the hoisted call uses.",
@@ -1817,7 +2003,7 @@
       "status": {
         "main": "FAIL (bug)",
         "control": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "mainSignature": "outer.test.ts: AssertionError: jest.mock under globals: false works or names the setting: expected 'fails: vi is not defined' to match /^(works|names the setting)$/",
         "proof": "open (control passes)"
       }
@@ -1847,7 +2033,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -1876,7 +2062,60 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-undeclared-installed-package",
+      "class": "ownership",
+      "title": "An installed React Native package the app does not declare is loaded twice",
+      "source": "reproducing #351 (#688)",
+      "fixedBy": "#718 (merged)",
+      "bugSignature": "^one-instance\\.test\\.ts: AssertionError: one GestureDetector: expected \\[Function GestureDetector\\] to be \\[Function GestureDetector\\]",
+      "preFixRef": "5149f616^",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-workspace-undeclared-import",
+      "class": "ownership",
+      "title": "A workspace library a React Native sibling imports without declaring it is loaded twice",
+      "source": "a monorepo report (#692)",
+      "fixedBy": "#705 (merged)",
+      "links": {
+        "@m/feature": "packages/feature",
+        "@m/lib": "packages/lib"
+      },
+      "bugSignature": "^shared-store\\.test\\.ts: AssertionError: one store: expected null to be 'written by the test'",
+      "preFixRef": "5e7d47e4^",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-workspace-undeclared-cjs",
+      "class": "ownership",
+      "title": "A workspace library a React Native sibling's compiled CommonJS requires without declaring it is loaded twice",
+      "source": "#881: the sibling's runtime entry is tsc CommonJS output, `__importStar(require(\"@m/lib\"))`",
+      "fixedBy": "#996 (merged)",
+      "preFixRef": "bb4e50cc^",
+      "links": {
+        "@m/feature": "packages/feature",
+        "@m/lib": "packages/lib"
+      },
+      "bugSignature": "^shared-store\\.test\\.ts: AssertionError: one store: expected null to be 'written by the test'",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "bb4e50cc855100639ccb5968845c76375ec47c73",
         "proof": "landed proven"
       }
     },
@@ -1905,7 +2144,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -1931,7 +2170,7 @@
         "main": "PASS",
         "control": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -1940,8 +2179,8 @@
       "class": "transform/resolution",
       "title": "A workspace library's dependencies are not compiled for a package that imports it through a RegExp alias",
       "source": "a monorepo package importing a sibling workspace library's source through a resolve.alias whose find is a RegExp, without declaring it (\"Cannot find module '…/expo-asset/build/Asset.fx'\")",
-      "fixedBy": "open (fix/regex-alias-closure-seed)",
-      "fixRef": "fix/regex-alias-closure-seed",
+      "fixedBy": "#473 (merged)",
+      "preFixRef": "5f991ede^",
       "bugSignature": "^closure\\.test\\.ts: (Error: )?Cannot find module '[^']*museum-expo-asset/build/Asset\\.fx'",
       "control": {
         "why": "Declaring museum-image in the project itself makes it a seed of the walk, which removes the precondition.",
@@ -1956,9 +2195,9 @@
       "status": {
         "main": "PASS",
         "control": "PASS",
-        "fix": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -1972,7 +2211,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -1987,7 +2226,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2002,7 +2241,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2017,7 +2256,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2032,7 +2271,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2047,7 +2286,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2056,8 +2295,8 @@
       "class": "env-contract",
       "title": "A cold run warns that the generated root-mocks module's sourcemap points to missing files",
       "source": "#351 re-check (#732)",
-      "fixedBy": "#733",
-      "fixRef": "origin/fix/root-mocks-sourcemap",
+      "fixedBy": "#733 (merged)",
+      "preFixRef": "cf43f5f6^",
       "bugSignature": "^check\\.mjs: Sourcemap for \"<root>/vitest-native\\.root-mocks\\.mjs\" points to missing source files",
       "control": {
         "why": "With rootMocks off there is no generated module, so nothing can warn about its map.",
@@ -2068,6 +2307,13 @@
             "replace": "jestMockTransform({ rootMocks: false })"
           }
         ]
+      },
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -2075,14 +2321,14 @@
       "class": "env-contract",
       "title": "require() gets the real package after a factory-less jest.mock",
       "source": "review of #566 (#621)",
-      "fixedBy": "#656",
+      "fixedBy": "#656 (merged)",
       "bugSignature": "^automock-require\\.test\\.ts: AssertionError: museum-analytics, required: expected false to be true",
-      "fixRef": "5417c1f29c6226212c6f5cec600f4adf2a58b20b",
+      "preFixRef": "c43384f3^",
       "status": {
         "main": "PASS",
-        "fix": "PASS",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
-        "proof": "NOT PROVEN"
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
       }
     },
     {
@@ -2096,7 +2342,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2111,7 +2357,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2126,7 +2372,7 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
       }
     },
@@ -2141,8 +2387,216 @@
       "status": {
         "main": "PASS",
         "preFix": "FAIL (bug)",
-        "measuredOn": "2ff9feebaf1bf02c2e69d76775f6293fda6246b7",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
         "proof": "landed proven"
+      }
+    },
+    {
+      "id": "cfg-parallel-setup-files",
+      "class": "config",
+      "title": "A setup file that imports react-native fails under parallel setup files",
+      "source": "a survey of public projects that use vitest-native",
+      "fixedBy": "#766 (merged)",
+      "bugSignature": "^setup-order\\.test\\.ts: Unexpected token 'typeof'$",
+      "control": {
+        "why": "The app runs its setup files as a list, so the engine's setup finishes before the app's starts: the bug's precondition is gone.",
+        "edits": [
+          {
+            "file": "vitest.config.mts",
+            "find": "sequence: { setupFiles: \"parallel\" },",
+            "replace": "sequence: { setupFiles: \"list\" },"
+          }
+        ]
+      },
+      "preFixRef": "e477632c^",
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-712-navigation-ref-reset-root",
+      "class": "presets",
+      "title": "A navigation container ref has no resetRoot",
+      "source": "#712",
+      "fixedBy": "#829 (merged)",
+      "preFixRef": "1ad8a8dd^",
+      "bugSignature": "^app\\.test\\.tsx: TypeError: navigationRef\\.resetRoot is not a function",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "env-expo-snapshot-friendly-ref",
+      "class": "env-contract",
+      "title": "A snapshot prints the fiber tree behind an Expo ref",
+      "source": "#849",
+      "fixedBy": "#852 (merged)",
+      "preFixRef": "9def928e^",
+      "bugSignature": "^snapshot-ref\\.test\\.tsx: Error: Snapshot `a snapshot prints the ref as jest-expo does 1` mismatched",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-857-mock-interpolate-color",
+      "class": "presets",
+      "title": "Reanimated's interpolateColor throws under the mock engine",
+      "source": "#857",
+      "fixedBy": "#862 (merged)",
+      "preFixRef": "bca755b8^",
+      "bugSignature": "^color\\.test\\.tsx: (VitestNativeError: )?\\[vitest-native\\] reanimated's interpolateColor did not load",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-717-screens-transition-progress",
+      "class": "presets",
+      "title": "useTransitionProgress returns numbers, not Animated values",
+      "source": "#717",
+      "fixedBy": "#853 (merged)",
+      "preFixRef": "1b2b7d53^",
+      "bugSignature": "^fade\\.test\\.tsx: TypeError: progress\\.interpolate is not a function",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-714-bottom-sheet-scrollable-creator",
+      "class": "presets",
+      "title": "bottom-sheet's useBottomSheetScrollableCreator is missing",
+      "source": "#714",
+      "fixedBy": "#856 (merged)",
+      "preFixRef": "e6f9a828^",
+      "bugSignature": "^sheet\\.test\\.tsx: TypeError: \\(0 , [\\w$]+\\.useBottomSheetScrollableCreator\\) is not a function",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-828-native-stack-animated-header-height",
+      "class": "presets",
+      "title": "useAnimatedHeaderHeight is missing from the native-stack preset",
+      "source": "#828",
+      "fixedBy": "#865 (merged)",
+      "preFixRef": "5d237e3c^",
+      "bugSignature": "^header\\.test\\.tsx: TypeError: .*useAnimatedHeaderHeight\\) is not a function",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-835-jest-fake-timers-queue-microtask",
+      "class": "env-contract",
+      "title": "jest.useFakeTimers() leaves queueMicrotask real under jest-compat",
+      "source": "#835",
+      "fixedBy": "#869 (merged)",
+      "preFixRef": "b93dacda^",
+      "bugSignature": "^microtask\\.test\\.ts: AssertionError: expected \"vi\\.fn\\(\\)\" to not be called at all",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "pre-708-keyboard-controller-animated-keyboard",
+      "class": "presets",
+      "title": "keyboard-controller's useAnimatedKeyboard is missing",
+      "source": "#708",
+      "fixedBy": "#855 (merged)",
+      "preFixRef": "c74b3390^",
+      "bugSignature": "^keyboard\\.test\\.tsx: TypeError: \\(0 , [\\w$]+\\.useAnimatedKeyboard\\) is not a function",
+      "status": {
+        "main": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "2c79d4aa269b45d5785a6fa46892c514b5e9d694",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-expo-peer-test-only",
+      "class": "ownership",
+      "title": "A peer that only a library's tests import has two owners, and Expo's runtime installs mid-test",
+      "source": "#998",
+      "fixedBy": "#1004 (merged)",
+      "preFixRef": "2c7ff3ab^",
+      "bugSignature": "^test-only\\.test\\.ts: (AssertionError: )?Expo's runtime was installed at setup: expected 'undefined' to be 'function'",
+      "control": {
+        "why": "Declaring expo as a devDependency makes the engine detect it, which removes the precondition: Node owns expo once.",
+        "edits": [
+          {
+            "file": "package.json",
+            "find": "\"dependencies\": {\n    \"react-native\": \"*\"\n  }",
+            "replace": "\"dependencies\": {\n    \"react-native\": \"*\"\n  },\n  \"devDependencies\": {\n    \"expo\": \"58.0.0\"\n  }"
+          }
+        ]
+      },
+      "status": {
+        "main": "PASS",
+        "control": "PASS",
+        "preFix": "FAIL (bug)",
+        "measuredOn": "3620bf063294b1a8195a6e94a783521451015bda",
+        "proof": "landed proven"
+      }
+    },
+    {
+      "id": "own-workspace-nodenext-js",
+      "class": "ownership",
+      "title": "A Node-owned workspace library's NodeNext `./x.js` import of its own TypeScript ignores the project's alias",
+      "source": "#978: a TypeScript workspace library written for NodeNext, and the Jest project's `.js` moduleNameMapper as a resolve.alias",
+      "fixedBy": "#1015",
+      "fixRef": "077ce294",
+      "links": {
+        "@m/feature": "packages/feature",
+        "@m/lib": "packages/lib"
+      },
+      "bugSignature": "^shared-store\\.test\\.ts: .*Cannot find module .\\./store\\.js",
+      "status": {
+        "main": "FAIL (bug)",
+        "fix": "PASS",
+        "measuredOn": "6268ecafa168b5cff91ab259df62454abd1b311b",
+        "mainSignature": "shared-store.test.ts: Cannot find module './store.js'",
+        "proof": "fix proven"
+      }
+    },
+    {
+      "id": "cfg-hang-watch-fixtures",
+      "class": "config",
+      "title": "Every test that uses fixtures fails under the hot runtime, in the hang watch's hook",
+      "source": "#1042",
+      "fixedBy": "#1045",
+      "fixRef": "2d19eb80",
+      "bugSignature": "^fixture\\.test\\.ts: .*FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern.*received \"context\"",
+      "status": {
+        "main": "FAIL (bug)",
+        "fix": "PASS",
+        "measuredOn": "0b4aae09c105af72fda29f3853c3e5d05593df24",
+        "mainSignature": "fixture.test.ts: FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern, e.g. ({ task } => {}). Instead, received \"context\".",
+        "proof": "fix proven"
       }
     }
   ]

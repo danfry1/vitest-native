@@ -71,13 +71,13 @@ async function start(engine: "native" | "mock", root: string): Promise<unknown> 
   vi.stubEnv("VITEST_NATIVE_NO_REGISTRY", "1");
   const plugin = reactNative({ engine, hotRuntime: false }) as any;
   const vite = (await import("vite")) as { version: string };
-  await plugin.config.handler.call(
+  const cfg = await plugin.config.handler.call(
     { meta: { viteVersion: vite.version } },
     { root },
     { command: "serve", mode: "test" },
   );
   try {
-    await plugin.configResolved({ root, plugins: [], test: {} });
+    await plugin.configResolved({ ...cfg, root, plugins: [], test: {} });
     return null;
   } catch (error) {
     return error;
@@ -95,7 +95,7 @@ describe("starting the plugin", { timeout: 30_000 }, () => {
     expect(error?.code).toBe("UNSUPPORTED_PEER");
     expect(error?.message).toContain(
       "react-native 0.85.3 is not supported: the native engine supports react-native " +
-        "0.86–0.88. Upgrade react-native to 0.86 or later (Expo SDK 57 or later).",
+        "0.86–0.89. Upgrade react-native to 0.86 or later (Expo SDK 57 or later).",
     );
   });
 
@@ -124,7 +124,7 @@ describe("the supported React Native releases", () => {
 describe("unsupportedReactNativeMessage", () => {
   it("says nothing for a supported release", () => {
     expect(unsupportedReactNativeMessage("0.86.0")).toBeNull();
-    expect(unsupportedReactNativeMessage("0.88.0")).toBeNull();
+    expect(unsupportedReactNativeMessage("0.89.1")).toBeNull();
     expect(unsupportedReactNativeMessage("0.87.1-rc.2")).toBeNull();
     expect(isBelowSupportedReactNative("0.86.0")).toBe(false);
   });
@@ -133,14 +133,14 @@ describe("unsupportedReactNativeMessage", () => {
     expect(isBelowSupportedReactNative("0.85.3")).toBe(true);
     expect(unsupportedReactNativeMessage("0.85.3")).toBe(
       "react-native 0.85.3 is not supported: the native engine supports react-native " +
-        "0.86–0.88. Upgrade react-native to 0.86 or later (Expo SDK 57 or later).",
+        "0.86–0.89. Upgrade react-native to 0.86 or later (Expo SDK 57 or later).",
     );
   });
 
   it("only warns above the range", () => {
-    expect(isBelowSupportedReactNative("0.89.0")).toBe(false);
-    expect(unsupportedReactNativeMessage("0.89.0")).toMatch(
-      /^react-native 0\.89\.0 is newer than this release supports/,
+    expect(isBelowSupportedReactNative("0.90.0")).toBe(false);
+    expect(unsupportedReactNativeMessage("0.90.0")).toMatch(
+      /^react-native 0\.90\.0 is newer than this release supports/,
     );
   });
 

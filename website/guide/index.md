@@ -38,7 +38,7 @@ Migrating a large, deeply Jest-coupled suite *wholesale* is possible but **not t
 - **Typed** — the plugin options, helpers and matchers ship TypeScript types.
 
 ::: tip Beta
-A CI-gated behavioral cross-check runs the same assertions under the mock engine and real React Native across React Native 0.86–0.88, failing the build on any divergence. Some APIs may still shift before 1.0.
+A CI-gated behavioral cross-check runs the same assertions under the mock engine and real React Native across React Native 0.86–0.89, failing the build on any divergence. Some APIs may still shift before 1.0.
 :::
 
 Next: [Installation](/guide/install) → [Quick Start](/guide/quick-start).

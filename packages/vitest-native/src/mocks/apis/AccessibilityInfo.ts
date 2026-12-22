@@ -9,6 +9,10 @@ export function createAccessibilityInfoMock() {
     isInvertColorsEnabled: vi.fn(async () => false),
     isReduceMotionEnabled: vi.fn(async () => false),
     isReduceTransparencyEnabled: vi.fn(async () => false),
+    isHighTextContrastEnabled: vi.fn(async () => false),
+    isDarkerSystemColorsEnabled: vi.fn(async () => false),
+    isShowBordersEnabled: vi.fn(async () => false),
+    isAccessibilityServiceEnabled: vi.fn(async () => false),
     prefersCrossFadeTransitions: vi.fn(async () => false),
     addEventListener: vi.fn((_eventName: string, _handler: Function) => ({
       remove: mockFn(),

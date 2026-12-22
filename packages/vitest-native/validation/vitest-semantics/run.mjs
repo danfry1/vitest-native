@@ -541,7 +541,8 @@ try {
     // Vitest applies --maxWorkers and VITEST_MAX_WORKERS after the plugin's config hook
     // built the memory plan, so the plan (and each worker's heap threshold) was once
     // sized for four while Vitest ran six. A count the user chose is bounded by memory
-    // only, not by the automatic cap of four; a CI runner's memory admits six.
+    // only, not by the automatic count (four on a CI runner, which reports no core
+    // classes); a CI runner's memory admits six.
     [
       "--maxWorkers above the automatic cap gets a plan for that count",
       {
@@ -830,6 +831,51 @@ syncBuiltinESMExports();
       { test: { projects: ["projects/*"] }, args: [], before: clearCaches },
       HOT,
       (r) => r.status === 0 && r.passed === 2,
+    ],
+    [
+      // A React Native peer the project lists that only a test imports is Node's, as a
+      // declared one is (#998). vitest-native finds it once Vitest has resolved the test
+      // files, in configureVitest, and adds its directory to the server.deps.external
+      // array of the resolved config. Vitest has no API for that, so this row fails by
+      // name if Vitest stops reading that array. The package is ES module syntax in a
+      // `.js` file, which Vitest would otherwise inline: the test asks which module
+      // system evaluated it (Vite's runner defines __vite_ssr_import__; Node does not).
+      "a peer only a test imports is Node's (Vitest reads server.deps.external as configureVitest leaves it)",
+      {
+        plugin: { hotRuntime: false },
+        test: { include: ["peer/*.test.mjs"] },
+        before: () => {
+          const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+          manifest.peerDependencies = { "vn-test-peer": "*" };
+          write("package.json.peerless", fs.readFileSync(path.join(root, "package.json"), "utf8"));
+          write("package.json", `${JSON.stringify(manifest, null, 2)}\n`);
+          write(
+            "node_modules/vn-test-peer/package.json",
+            `${JSON.stringify({ name: "vn-test-peer", version: "1.0.0", main: "index.js", peerDependencies: { "react-native": "*" } })}\n`,
+          );
+          write(
+            "node_modules/vn-test-peer/index.js",
+            'export const owner = typeof __vite_ssr_import__ === "function" ? "vite" : "node";\n',
+          );
+          write(
+            "peer/peer.test.mjs",
+            `import fs from "node:fs";
+import { expect, test } from "vitest";
+import { owner } from "vn-test-peer";
+if (process.env.VN_MODE_FILE) fs.appendFileSync(process.env.VN_MODE_FILE, (typeof globalThis.__vitest_native_hot_reset === "function" ? "hot" : "isolated") + "\\n");
+test("the test-only peer is Node's", () => expect(owner).toBe("node"));
+`,
+          );
+        },
+        after: () => {
+          fs.renameSync(path.join(root, "package.json.peerless"), path.join(root, "package.json"));
+          for (const dir of ["node_modules/vn-test-peer", "peer"]) {
+            fs.rmSync(path.join(root, dir), { recursive: true, force: true });
+          }
+        },
+      },
+      "isolated",
+      (r) => r.status === 0 && r.passed === 1,
     ],
   ];
 

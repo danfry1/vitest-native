@@ -35,10 +35,11 @@ describe("native ownership guard", () => {
   it("rechecks Vitest's final resolved inline rules", async () => {
     const root = path.resolve(import.meta.dirname, "..");
     const plugin = reactNative({ engine: "native" });
-    await runPluginConfig(plugin, { root });
+    const cfg = await runPluginConfig(plugin, { root });
 
     await expect(
       plugin.configResolved?.({
+        ...cfg,
         root,
         plugins: [],
         test: { server: { deps: { inline: true } } },
@@ -49,10 +50,11 @@ describe("native ownership guard", () => {
   it("rejects an actual Vite transform of a Node-owned file", async () => {
     const root = path.resolve(import.meta.dirname, "..");
     const plugin = reactNative({ engine: "native" });
-    await runPluginConfig(plugin, { root });
+    const cfg = await runPluginConfig(plugin, { root });
     const nodeOwned = createRequire(import.meta.url).resolve("rn-singleton-lib");
 
-    expect(() => plugin.transform?.handler?.("export const x = 1", nodeOwned)).toThrow(
+    const context = { environment: { getTopLevelConfig: () => cfg } } as never;
+    expect(() => plugin.transform?.handler?.call(context, "export const x = 1", nodeOwned)).toThrow(
       /Vite attempted to transform.*assigns.*to Node.*second module instance/s,
     );
   });

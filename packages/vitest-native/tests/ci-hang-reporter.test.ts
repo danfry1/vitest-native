@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error — runtime .mjs, no types
 import HangReporter from "../scripts/ci/hang-reporter.mjs";
 // @ts-expect-error — runtime .mjs, no types
-import { describeRunning, runningFromLog } from "../scripts/ci/deadline.mjs";
+import { describeRunning, overdueFromLog, runningFromLog } from "../scripts/ci/deadline.mjs";
 
 const file = (id: string) => ({ moduleId: id });
 const test = (id: string, name: string) => ({ module: file(id), fullName: name });
@@ -121,5 +121,24 @@ describe("progress log", () => {
   it("reads a missing log as nothing running", () => {
     expect(runningFromLog("/nonexistent/progress.jsonl").size).toBe(0);
     expect(describeRunning(new Map())[0]).toMatch(/No test file was running/);
+  });
+
+  it("names the files running for the per-file limit or longer, from when they started", () => {
+    const log = write([
+      e({ event: "init", at: 0 }),
+      e({ event: "file-start", file: "slow", at: 1000 }),
+      e({ event: "file-start", file: "done", at: 1000 }),
+      e({ event: "file-start", file: "fresh", at: 9000 }),
+      // A test starting late does not restart its file's clock.
+      e({ event: "test-start", file: "slow", test: "waits", at: 9500 }),
+      e({ event: "file-end", file: "done", at: 2000 }),
+    ]);
+    expect([...overdueFromLog(log, 9000, 9999)]).toEqual([]);
+    expect([...overdueFromLog(log, 9000, 10_000)]).toEqual([["slow", "waits"]]);
+    expect([...overdueFromLog(log, 9000, 18_000)]).toEqual([
+      ["slow", "waits"],
+      ["fresh", null],
+    ]);
+    expect(overdueFromLog("/nonexistent/progress.jsonl", 1).size).toBe(0);
   });
 });

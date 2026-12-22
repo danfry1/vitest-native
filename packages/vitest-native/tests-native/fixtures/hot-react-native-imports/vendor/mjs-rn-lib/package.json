@@ -1,0 +1,8 @@
+{
+  "name": "mjs-rn-lib",
+  "version": "1.0.0",
+  "main": "index.mjs",
+  "peerDependencies": {
+    "react-native": "*"
+  }
+}

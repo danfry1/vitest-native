@@ -1,0 +1,18 @@
+{
+  "name": "bluesky",
+  "repository": "https://github.com/bluesky-social/social-app.git",
+  "commit": "336e533ee7ec4336228c233a36e81d40e536ae1b",
+  "packageManager": {
+    "name": "pnpm",
+    "version": "11.23.0",
+    "integrity": "sha512-8ACC5bKDoZm3Tgedoo0VXACP4jL0TIoG6n3foBTs9xn8Ni95DsxnsoEG3awq+yTEmpoHkVnaVgss59Hpjv0Rrw=="
+  },
+  "exemptions": { "file": "pnpm-workspace.yaml", "key": "minimumReleaseAgeExclude" },
+  "add": ["vitest@5.0.5", "vite@8.3.4", "@rolldown/plugin-babel@0.3.0"],
+  "reference": {
+    "version": "0.16.1",
+    "integrity": "sha512-Gjz5MZ6s40ITOqcaDDzocLD0ROLDzTc/CjKgWYPo8vWh+3UpAzpbgoi15RJauGHsYf0JX7kOrqPxSu0DbmPyag=="
+  },
+  "workload": { "jestPassed": 1278 },
+  "limits": { "files": 200, "bytes": 268435456 }
+}

@@ -62,7 +62,7 @@ function render(cells: Parameters<typeof reportsDir>[0]): string {
 
 /** Every cell the matrix workflow gates — the set the headline quantifies over. */
 const ALL_CELLS = (() => {
-  const rns = ["0.86", "0.87", "0.88"];
+  const rns = ["0.86", "0.87", "0.88", "0.89"];
   const cells = rns.flatMap((rn) => [
     { rn, flavor: "locked", vitest: "5.0.1" },
     { rn, flavor: "latest-supported", vitest: "5.0.1" },
@@ -99,6 +99,6 @@ describe("fidelity matrix cells", () => {
     const page = render(ALL_CELLS.filter((c) => c.flavor !== "latest-supported"));
     expect(page).toContain("Incomplete matrix data");
     expect(page).toContain("0.86-latest-supported");
-    expect(page).toContain("0.88-latest-supported");
+    expect(page).toContain("0.89-latest-supported");
   });
 });

@@ -22,6 +22,12 @@ export const ESCAPE_HATCHES = Object.freeze([
 const strings = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const absolute = (v) => typeof v === "string" && path.isAbsolute(v);
+const aliasFind = (v) =>
+  typeof v === "string" ||
+  (object(v) &&
+    (typeof v.prefix === "string" ||
+      typeof v.exact === "string" ||
+      (typeof v.source === "string" && typeof v.flags === "string")));
 
 /** Every field and its shape. Required fields are always written. */
 const SCHEMA = {
@@ -39,7 +45,11 @@ const SCHEMA = {
   hotReleaseGenerations: { valid: (v) => typeof v === "boolean" },
   registry: { valid: absolute },
   registryPending: {
-    valid: (v) => object(v) && absolute(v.file) && typeof v.since === "number",
+    valid: (v) =>
+      object(v) &&
+      absolute(v.file) &&
+      typeof v.since === "number" &&
+      (v.handoff === undefined || absolute(v.handoff)),
   },
   libraryRegistry: { valid: absolute },
   ownership: { valid: object },
@@ -52,9 +62,19 @@ const SCHEMA = {
   },
   ownershipGuard: { valid: object },
   projectDirs: { valid: strings },
+  scanFoundDependencies: {
+    valid: (v) =>
+      Array.isArray(v) &&
+      v.every((e) => Array.isArray(e) && e.length === 3 && strings(e) && absolute(e[0])),
+  },
+  // The project's aliases in the resolver's format (serializeResolutionAliases): a
+  // string find, a RegExp as { source, flags }, or tsconfig's { prefix } / { exact }.
   requireAliases: {
     valid: (v) =>
-      Array.isArray(v) && v.every((e) => Array.isArray(e) && e.length === 2 && strings(e)),
+      Array.isArray(v) &&
+      v.every(
+        (e) => Array.isArray(e) && e.length === 2 && aliasFind(e[0]) && typeof e[1] === "string",
+      ),
   },
   requireAliasesSkipped: { valid: strings },
   presetNames: { valid: strings },
@@ -250,22 +270,72 @@ const HANDLE = Symbol.for("vitest-native");
  * mtime from `since` means a complete registry is in place; the worker loads it like
  * any other and falls back to per-file loading if it cannot.
  *
+ * When the compiler built it under another key than the one the plugin looked for (a
+ * process that resolves React Native differently from plain Node, #542), the plugin
+ * writes where it is to `handoff`, a file of this run's, once the build is validated;
+ * a realm reads it only when `file` is not there, and takes the library registry built
+ * beside it from it too (activeLibraryRegistry).
+ *
  * Decided once per realm and shared by every module instance in it, so the setup file
  * and the jest-compat registry agree, and a realm that loaded React Native file by file
  * never switches to the registry's second copy of it partway through.
  */
 export function activeRegistry(context) {
+  return pendingDecision(context)?.registry ?? context?.registry ?? null;
+}
+
+/**
+ * The key in a registry file's name, when `file` is directly in `dir` and named
+ * `<prefix>-<hex key>.cjs` (prefix `rn-<platform>` or `lib-<platform>`); otherwise null.
+ * The one check of a registry location another process named: the compiler's answer
+ * (registry-process.mjs) and a hand-off file's (activeRegistry).
+ */
+export function registryKeyOf(dir, file, prefix) {
+  if (typeof file !== "string" || path.dirname(file) !== dir) return null;
+  const name = path.basename(file);
+  const match =
+    name.startsWith(`${prefix}-`) && /^([0-9a-f]+)\.cjs$/.exec(name.slice(prefix.length + 1));
+  return match ? match[1] : null;
+}
+
+/** The library registry beside activeRegistry's: the run's, or one a hand-off names. */
+export function activeLibraryRegistry(context) {
   if (!context) return null;
-  if (context.registry) return context.registry;
+  if (context.registry) return context.libraryRegistry ?? null;
+  return pendingDecision(context)?.libraryRegistry ?? null;
+}
+
+function pendingDecision(context) {
+  if (!context || context.registry) return null;
   const pending = context.registryPending;
   if (!pending) return null;
   const decisions = ((globalThis[HANDLE] ??= {}).registryDecisions ??= new Map());
   if (decisions.has(pending.file)) return decisions.get(pending.file);
   const meta = fs.statSync(`${pending.file}.json`, { throwIfNoEntry: false });
-  const file =
-    meta && meta.mtimeMs !== pending.since && fs.existsSync(pending.file) ? pending.file : null;
-  decisions.set(pending.file, file);
-  return file;
+  let decision =
+    meta && meta.mtimeMs !== pending.since && fs.existsSync(pending.file)
+      ? { registry: pending.file, libraryRegistry: null }
+      : null;
+  if (decision === null && pending.handoff) {
+    decision = handedOver(pending.handoff, path.dirname(pending.file), context.platform);
+  }
+  decisions.set(pending.file, decision);
+  return decision;
+}
+
+// Only registry files of this run's registry directory, named as the compiler names them:
+// a hand-off left by a killed run that reused this path names nothing else.
+function handedOver(handoff, dir, platform) {
+  try {
+    const { registry, libraryRegistry } = JSON.parse(fs.readFileSync(handoff, "utf8"));
+    const named = (file, prefix) =>
+      registryKeyOf(dir, file, `${prefix}-${platform}`) !== null && fs.existsSync(file);
+    if (!named(registry, "rn")) return null;
+    return { registry, libraryRegistry: named(libraryRegistry, "lib") ? libraryRegistry : null };
+  } catch {
+    // Not written yet (still compiling), or never: per-file loading.
+    return null;
+  }
 }
 
 /** Hot worker boot: record the project this worker serves. */

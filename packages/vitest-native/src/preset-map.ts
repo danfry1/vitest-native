@@ -2,7 +2,9 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { METRO_ASSET_EXTS } from "./native/assets.mjs";
+import { nodeRealpath, onForgetHeldPackage } from "./native/installed-realpath.mjs";
 import type * as Presets from "./presets/index.js";
+import type { PresetFactoryContext } from "./types.js";
 
 /** Valid preset factory names exported from `presets/index.ts`. */
 export type PresetName = keyof typeof Presets;
@@ -167,6 +169,11 @@ export interface LibraryMock {
   alsoFiles?: string[];
   /** The export the mock module is, when it is not the whole module ("default"). */
   exportKey?: string;
+  /**
+   * Names `extend` adds to the mock: public exports of the package its mock leaves out.
+   * They are export names of the module as the mock file's are.
+   */
+  addsNames?: string[];
   /** Whether the installed package can run its mock here; by default, whether `entry` resolves. */
   available?: (packageDir: string, projectRoot: string) => boolean;
   /**
@@ -179,8 +186,13 @@ export interface LibraryMock {
    * Corrections for names the library's mock gets wrong, as a copy of the loaded mock;
    * the mock module itself is left as the library ships it. Each is the library's own
    * code where it has one (see reanimated.ts), and every one is listed where it is made.
+   * Given the factory context, for corrections that make components or hooks.
    */
-  extend?: (mock: Record<string, any>, packageDir: string) => Record<string, any>;
+  extend?: (
+    mock: Record<string, any>,
+    packageDir: string,
+    context: PresetFactoryContext,
+  ) => Record<string, any>;
   /**
    * Whether the mock's module body sets up globals of the test environment
    * (worklets' sets `requestAnimationFrame`). Such a mock is built as each file is set
@@ -214,8 +226,8 @@ export function libraryMockDir(mock: LibraryMock, root: string): string | null {
       const candidate = path.join(at, "node_modules", mock.pkg);
       if (fs.existsSync(path.join(candidate, "package.json"))) {
         // Node's spelling (fs.realpathSync): the directory require() loads the preset's
-        // package from.
-        const real = fs.realpathSync(candidate);
+        // package from, the test worker's held answer.
+        const real = nodeRealpath(candidate);
         const available =
           mock.available ??
           ((d: string) => fs.existsSync(path.join(d, mock.file)) && entryResolves(mock, root));
@@ -229,9 +241,15 @@ export function libraryMockDir(mock: LibraryMock, root: string): string | null {
   return dir;
 }
 // Asked by a preset's module on every test file; the installed packages do not change
-// during a run.
+// during a run, except where a worker finds a held answer gone (a package reinstalled):
+// then the directories inside that package are dropped and worked out again.
 // Per mock: each has its own file, entry and availability, and a package can have more than one.
-const mockDirs = new WeakMap<LibraryMock, Map<string, string | null>>();
+const mockDirs = new Map<LibraryMock, Map<string, string | null>>();
+onForgetHeldPackage((gone) => {
+  for (const byRoot of mockDirs.values()) {
+    for (const [key, dir] of byRoot) if (dir !== null && gone(dir)) byRoot.delete(key);
+  }
+});
 
 /** Whether `require` of the mock's entry from `root` resolves (an `exports` map can refuse it). */
 function entryResolves(mock: LibraryMock, root: string): boolean {

@@ -99,6 +99,37 @@ const scratchResolution = (overrides: Record<string, string>) =>
     },
   );
 
+/**
+ * A chain longer than the resolution rounds (5), as the `@babel/*` helpers were: each
+ * link's scratch copy asks `^7.0.5` of the next, the repository's copy `^7.0.0`.
+ */
+const CHAIN = ["h0", "h1", "h2", "h3", "h4", "h5", "h6"];
+const CHAIN_REPO_LOCK = bunLock(
+  {},
+  Object.fromEntries(
+    CHAIN.map((name, i): [string, [string, Record<string, string>?]] => [
+      name,
+      [`${name}@7.0.0`, CHAIN[i + 1] ? { [CHAIN[i + 1]]: "^7.0.0" } : undefined],
+    ]),
+  ),
+);
+const chainResolution = (overrides: Record<string, string>) =>
+  bunLock(
+    { app: "1.0.0" },
+    {
+      app: ["app@1.0.0", { h0: "^7.0.0" }],
+      ...Object.fromEntries(
+        CHAIN.map((name, i): [string, [string, Record<string, string>?]] => {
+          const version = overrides[name] ?? "7.0.5";
+          return [
+            name,
+            [`${name}@${version}`, CHAIN[i + 1] ? { [CHAIN[i + 1]]: `^${version}` } : undefined],
+          ];
+        }),
+      ),
+    },
+  );
+
 describe("scratch-install", () => {
   it("refuses a top level that is not exact versions", async () => {
     const dir = scratch({ "react-native": "^0.86.3", vitest: "file:../vitest-native.tgz" });
@@ -141,9 +172,10 @@ describe("scratch-install", () => {
       satisfies,
     });
     // vite: one repo version inside ^8.3.0. codegen: RN asks for its own exact release.
-    // rolldown: vite 8.3.7 asks for 1.2.18 exactly (the second pass, under vite's override,
-    // resolves the repository's). debug: the repository resolves two versions. react: the approval's.
-    expect(overrides).toEqual({ vite: "8.3.5" });
+    // rolldown: vite 8.3.7 asks for 1.2.18 exactly, but the repository's vite asks for the
+    // repository's 1.2.15, so it follows vite's override in the same pass. debug: the
+    // repository resolves two versions. react: the approval's.
+    expect(overrides).toEqual({ vite: "8.3.5", rolldown: "1.2.15" });
   });
 
   it("refuses a resolution with a package younger than the cooldown, before installing", async () => {
@@ -179,7 +211,7 @@ describe("scratch-install", () => {
       repoLockText: REPO_LOCK,
       log() {},
     });
-    expect(result.overrides).toEqual({ vite: "8.3.5" });
+    expect(result.overrides).toEqual({ vite: "8.3.5", rolldown: "1.2.15" });
     expect(fs.readFileSync(path.join(dir, "bun.lock"), "utf8")).toContain('"vite@8.3.5"');
     expect(calls.at(-1)).toContain("--frozen-lockfile");
   });
@@ -200,9 +232,9 @@ describe("scratch-install", () => {
       ["bun", "install", "--lockfile-only", "--ignore-scripts", "--minimum-release-age=604800"],
       ["bun", "install", "--frozen-lockfile", "--ignore-scripts", "--minimum-release-age=604800"],
     ]);
-    // The second pass took the repository's vite, and vite brought the repository's
-    // rolldown with it, so a third pass found nothing more to override.
-    expect(result.overrides).toEqual({ vite: "8.3.5" });
+    // The first pass chose the repository's vite and, as it asks for it, the repository's
+    // rolldown; the second resolution found nothing more to override.
+    expect(result.overrides).toEqual({ vite: "8.3.5", rolldown: "1.2.15" });
     expect(fs.readFileSync(path.join(dir, "bunfig.toml"), "utf8")).toContain(
       "minimumReleaseAge = 604800",
     );
@@ -296,6 +328,65 @@ describe("scratch-install", () => {
     expect(String(error)).toContain("react-native@0.86.3 dependencies ^8.3.0");
     // One resolution, one with the override, one more that adds nothing new.
     expect(calls.filter((call) => call.includes("--lockfile-only")).length).toBe(2);
+  });
+
+  it("settles a chain of overrides in one pass, judging each asker as its override leaves it", () => {
+    // A newer line in the scratch tree asks `^7.0.5` of the next link; the repository's
+    // copy of each asks `^7.0.0`. Only an asker's own override frees the link below it.
+    const overrides = chooseOverrides({
+      repoLock: JSON.parse(CHAIN_REPO_LOCK.replace(/,(\s*[}\]])/g, "$1")),
+      scratchLock: JSON.parse(chainResolution({}).replace(/,(\s*[}\]])/g, "$1")),
+      topLevel: new Set(["app"]),
+      satisfies,
+    });
+    expect(overrides).toEqual(Object.fromEntries(CHAIN.map((name) => [name, "7.0.0"])));
+  });
+
+  it("installs a chain of overrides deeper than the resolution rounds", async () => {
+    const dir = scratch({ app: "1.0.0" });
+    const { exec, calls } = fakeBun(chainResolution);
+    const result = await scratchInstall(dir, {
+      exec,
+      satisfies,
+      publishTime: () => NOW - 30 * DAY,
+      now: NOW,
+      repoLockText: CHAIN_REPO_LOCK,
+      log() {},
+    });
+    expect(result.overrides).toEqual(Object.fromEntries(CHAIN.map((name) => [name, "7.0.0"])));
+    // One resolution, one with every override, one more that adds nothing new.
+    expect(calls.filter((call) => call.includes("--lockfile-only")).length).toBe(2);
+    expect(calls.at(-1)).toContain("--frozen-lockfile");
+  });
+
+  it("leaves both copies of a package needed on two majors, without an override", async () => {
+    const dir = scratch({ app: "1.0.0" });
+    // app asks x on 7, y asks it on 8; the repository has only 7.0.0.
+    const twoMajors = () =>
+      bunLock(
+        { app: "1.0.0" },
+        {
+          app: ["app@1.0.0", { x: "^7.0.0", y: "1.0.0" }],
+          x: ["x@7.0.5"],
+          y: ["y@1.0.0", { x: "^8.0.0" }],
+          "y/x": ["x@8.0.1"],
+        },
+      );
+    const { exec, calls } = fakeBun(twoMajors);
+    const result = await scratchInstall(dir, {
+      exec,
+      satisfies,
+      publishTime: () => NOW - 30 * DAY,
+      now: NOW,
+      repoLockText: bunLock({}, { x: ["x@7.0.0"] }),
+      log() {},
+    });
+    expect(result.overrides).toEqual({});
+    expect(
+      result.fresh.map((p: { name: string; version: string }) => `${p.name}@${p.version}`),
+    ).toEqual(["app@1.0.0", "x@7.0.5", "x@8.0.1", "y@1.0.0"]);
+    expect(calls.filter((call) => call.includes("--lockfile-only")).length).toBe(1);
+    expect(calls.at(-1)).toContain("--frozen-lockfile");
   });
 
   it("refuses a transitive package from git before checking ages or installing", async () => {

@@ -10,8 +10,8 @@
  *
  * The existing tests (registry-key.test.ts, transform-cache.test.ts) cover the
  * installed versions and the per-file disk key. This file covers the inputs they did
- * not: the format, package and transform versions and the boundary sources in the
- * registry key, the React Native version it is built for, Expo, the preset's name and
+ * not: the format, package and transform versions, the boundary sources and the stand-ins
+ * for files outside react-native in the registry key, the React Native version it is built for, Expo, the preset's name and
  * the Babel env in both keys, the optional export-namespace-from plugin, the files the
  * registry is seeded from, additional entries included (registry-location.test.ts
  * covers copies and symlinks end to end), the preset and @babel/core versions in the
@@ -125,6 +125,27 @@ describe("registry cache key ledger", () => {
         boundarySourceFor: (...args: unknown[]) => {
           const source = original.boundarySourceFor(...args);
           return source == null ? source : `${source}\n// edited`;
+        },
+      };
+    });
+    const edited = await import("../src/native/registry.mjs");
+    expect(keyWith(edited.registryKey, root)).not.toBe(before);
+  });
+
+  it("changes when a stand-in for a file outside react-native changes (expo-modules-core's Refs)", async () => {
+    const root = projectWith(BASE);
+    const before = keyWith(registryKey, root);
+    vi.resetModules();
+    vi.doMock("../src/native/boundary.mjs", async (importOriginal) => {
+      const original = await importOriginal<{
+        PACKAGE_STUBS: Record<string, Record<string, string>>;
+      }>();
+      const core = original.PACKAGE_STUBS["expo-modules-core"];
+      return {
+        ...original,
+        PACKAGE_STUBS: {
+          ...original.PACKAGE_STUBS,
+          "expo-modules-core": { ...core, "build/Refs.js": `${core["build/Refs.js"]}\n// edited` },
         },
       };
     });
@@ -363,6 +384,44 @@ describe("transform cache directory ledger", () => {
     expect(entries(root)).toHaveLength(2);
   });
 
+  // The fingerprint of the code that writes the interop keys it too, so an edit to that
+  // code needs no bump for warm caches to miss.
+  it("keys the interop's fingerprint on ESM-goal entries", async () => {
+    const root = transformRoot();
+    const file = goalPackage(root, "module");
+    transformRN(file, undefined, root);
+    expect(entries(root)).toHaveLength(1);
+    vi.resetModules();
+    vi.doMock("../src/native/esm-interop.mjs", async (importOriginal) => ({
+      ...(await importOriginal<Record<string, unknown>>()),
+      ESM_INTEROP_FINGERPRINT: "ledger-fingerprint",
+    }));
+    const edited = await import("../src/native/transform.mjs");
+    edited.transformRN(file, undefined, root);
+    expect(entries(root)).toHaveLength(2);
+  });
+
+  // A library's ES modules are stored compiled in the library registry, so the interop
+  // keys that layer as it keys the transform cache.
+  it("keys the library registry on the interop's revision and fingerprint", async () => {
+    const args = ["base", ["lib-a"], ["/r/node_modules/lib-a/index.js"]];
+    const { libraryRegistryKey } = await import("../src/native/registry.mjs");
+    const key = libraryRegistryKey(...args);
+    for (const mocked of [
+      { ESM_INTEROP_FINGERPRINT: "ledger-fingerprint" },
+      { ESM_INTEROP_RUNTIME: "vitest-native.esmInterop.ledger" },
+    ]) {
+      vi.resetModules();
+      vi.doMock("../src/native/esm-interop.mjs", async (importOriginal) => ({
+        ...(await importOriginal<Record<string, unknown>>()),
+        ...mocked,
+      }));
+      const edited = await import("../src/native/registry.mjs");
+      expect(edited.libraryRegistryKey(...args), JSON.stringify(mocked)).not.toBe(key);
+      vi.doUnmock("../src/native/esm-interop.mjs");
+    }
+  });
+
   it("keys the import.meta lowering's revision on entries that hold import.meta, and only those", async () => {
     const root = transformRoot();
     const dir = path.join(root, "node_modules", "meta-lib");
@@ -587,21 +646,24 @@ describe("transform output guard", () => {
 });
 
 /**
- * The ES-module interop plugin and its runtime helpers, fingerprinted per
- * ESM_INTEROP_RUNTIME. Babel appends the plugin to ESM-goal files on its own thread
- * (babel-toolchain.mjs), outside the options fingerprinted above, and its code is keyed
- * only by that token. Comment lines are left out so a comment edit needs no bump. When
- * this fails, rename ESM_INTEROP_RUNTIME in src/native/esm-interop.mjs and ADD a row.
+ * The ES-module interop plugin and its runtime, fingerprinted per ESM_INTEROP_RUNTIME.
+ * Babel appends the plugin to ESM-goal files on its own thread (babel-toolchain.mjs),
+ * outside the options fingerprinted above, and its code is keyed only by that token. The
+ * runtime is shared through globalThis under that token by every install in a process.
+ * Comment lines are left out so a comment edit needs no bump. When this fails, rename
+ * ESM_INTEROP_RUNTIME in src/native/esm-interop-runtime.mjs and ADD a row.
  */
 const INTEROP_FINGERPRINTS: Record<string, string> = {
   "vitest-native.esmInterop.2": "7dfaf9e53b94b8cc",
+  "vitest-native.esmInterop.3": "4ace0132593cb40e",
 };
 
 describe("ES-module interop guard", () => {
   it("records a fingerprint of the interop plugin's code for this ESM_INTEROP_RUNTIME", async () => {
     const { ESM_INTEROP_RUNTIME } = await import("../src/native/esm-interop.mjs");
-    const code = fs
-      .readFileSync(path.join(packageRoot, "src/native/esm-interop.mjs"), "utf8")
+    const code = ["src/native/esm-interop.mjs", "src/native/esm-interop-runtime.mjs"]
+      .map((file) => fs.readFileSync(path.join(packageRoot, file), "utf8"))
+      .join("\n")
       // Line endings as checked out (Windows may convert them) do not count.
       .split(/\r?\n/)
       .filter((line) => !/^\s*(?:\/\/|\/\*\*|\*)/.test(line))
@@ -613,7 +675,7 @@ describe("ES-module interop guard", () => {
     expect(reused, "this interop code was already recorded under another token").toBeUndefined();
     expect(
       fingerprint,
-      `the ES-module interop plugin changed under ${ESM_INTEROP_RUNTIME}, so warm caches would keep its old output. Rename ESM_INTEROP_RUNTIME in src/native/esm-interop.mjs and add a row for it with "${fingerprint}".`,
+      `the ES-module interop plugin changed under ${ESM_INTEROP_RUNTIME}, so warm caches would keep its old output. Rename ESM_INTEROP_RUNTIME in src/native/esm-interop-runtime.mjs and add a row for it with "${fingerprint}".`,
     ).toBe(INTEROP_FINGERPRINTS[ESM_INTEROP_RUNTIME]);
   });
 });

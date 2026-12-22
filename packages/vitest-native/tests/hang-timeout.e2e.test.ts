@@ -85,9 +85,9 @@ function vitest(root: string, harnessMs = 60_000) {
   );
 }
 
-const SPIN = `import fs from "node:fs";\ntest("spins forever", () => { fs.writeFileSync("worker.pid", String(process.pid)); for (;;) {} });\n`;
+const SPIN = `import fs from "node:fs";\ndescribe("outer", () => { describe("inner", () => { test("spins forever", () => { fs.writeFileSync("worker.pid", String(process.pid)); for (;;) {} }); }); });\n`;
 
-it("fails a test stuck in a synchronous loop, naming the test", async () => {
+it("fails a test stuck in a synchronous loop, naming the test and its describes", async () => {
   const root = project("hangTimeout: 3000", {
     "ok.check.js": `test("fine", () => {});\n`,
     "spin.check.js": SPIN,
@@ -96,7 +96,7 @@ it("fails a test stuck in a synchronous loop, naming the test", async () => {
   expect(code, output).toBe(1);
   expect(output).toContain("No test made progress for 3 s (hangTimeout)");
   // The test's name comes from the worker's synchronous record, not the batched events.
-  expect(output).toMatch(/Running: \S*spin\.check\.js › spins forever/);
+  expect(output).toMatch(/Running: \S*spin\.check\.js › outer > inner > spins forever/);
   expect(ms).toBeLessThan(45_000);
   await expectWorkerGone(root);
 }, 90_000);
@@ -163,6 +163,19 @@ it("leaves a healthy run alone", async () => {
   const { code, output } = await vitest(root);
   expect(code, output).toBe(0);
   expect(output).not.toContain("hangTimeout");
+}, 90_000);
+
+it("runs tests that use fixtures", async () => {
+  // Vitest reads the first parameter of every hook that runs for a test from `test.extend`,
+  // and refuses one that is not an object destructuring pattern.
+  const root = project("hangTimeout: 3000", {
+    "fixture.check.js":
+      `const extended = test.extend({ answer: async ({}, use) => { await use(42); } });\n` +
+      `extended("reads a fixture", ({ answer }) => { expect(answer).toBe(42); });\n`,
+  });
+  const { code, output } = await vitest(root);
+  expect(code, output).toBe(0);
+  expect(output).toMatch(/Tests\s+1 passed/);
 }, 90_000);
 
 it("is off with false, and by default where the hot runtime is not on", async () => {

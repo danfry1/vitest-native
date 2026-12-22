@@ -5,7 +5,15 @@
 //   fixtures (dispatch-target-lib and its siblings) from node_modules, as Node walks up;
 // - `dispatch-nested-lib`, with its own nested copy of dispatch-target-lib
 //   (fixtures/dispatch-target-lib-v2);
-// - `vn-installed-ts-lib`, an installed package that ships TypeScript source (#544).
+// - `vn-installed-ts-lib`, an installed package that ships TypeScript source (#544);
+// - `vn-shadow-esm`, an installed ES-module package that binds `Symbol` (#1002);
+// - `vn-esm-only-lib`, an ES-module package whose subpath has an `import` condition only,
+//   so `require` cannot resolve it, and `vn-esm-only-consumer`, which imports it (#896);
+// - `vn-esm-only-nested-consumer`, with its own nested copy of vn-esm-only-lib
+//   (fixtures/vn-esm-only-lib-v2), and the dual-package consumers and copies beside it
+//   (vn-dual-*, vn-esm-only-lib-v3) (#898);
+// - `vn-esm-only-linked-consumer`, whose copy of vn-esm-only-lib links outside
+//   node_modules (#899).
 //
 // Several configs run at once (scripts/run-scripts.mjs), and each runs this setup. A
 // package already built from the current fixtures (its stamp matches) is left alone:
@@ -86,6 +94,49 @@ export function setup() {
   place("vn-installed-ts-lib", ["vn-installed-ts-lib"], (dir) =>
     fs.cpSync(path.join(fixtures, "vn-installed-ts-lib"), dir, { recursive: true }),
   );
+  place("vn-shadow-esm", ["vn-shadow-esm"], (dir) =>
+    fs.cpSync(path.join(fixtures, "vn-shadow-esm"), dir, { recursive: true }),
+  );
+  for (const name of ["vn-esm-only-lib", "vn-esm-only-consumer"]) {
+    place(name, [name], (dir) => fs.cpSync(path.join(fixtures, name), dir, { recursive: true }));
+  }
+  place(
+    "vn-esm-only-nested-consumer",
+    ["vn-esm-only-nested-consumer", "vn-esm-only-lib-v2"],
+    (dir) => {
+      fs.cpSync(path.join(fixtures, "vn-esm-only-nested-consumer"), dir, { recursive: true });
+      fs.cpSync(
+        path.join(fixtures, "vn-esm-only-lib-v2"),
+        path.join(dir, "node_modules", "vn-esm-only-lib"),
+        { recursive: true },
+      );
+    },
+  );
+  for (const name of ["vn-dual-lib", "vn-dual-consumer"]) {
+    place(name, [name], (dir) => fs.cpSync(path.join(fixtures, name), dir, { recursive: true }));
+  }
+  for (const [name, copy, lib] of [
+    ["vn-dual-nested-consumer", "vn-dual-lib-v2", "vn-dual-lib"],
+    ["vn-esm-only-dual-consumer", "vn-esm-only-lib-v3", "vn-esm-only-lib"],
+  ]) {
+    place(name, [name, copy], (dir) => {
+      fs.cpSync(path.join(fixtures, name), dir, { recursive: true });
+      fs.cpSync(path.join(fixtures, copy), path.join(dir, "node_modules", lib), {
+        recursive: true,
+      });
+    });
+  }
+  // Its copy is a link to a directory outside node_modules, as a workspace or `file:`
+  // dependency is (#899).
+  place("vn-esm-only-linked-consumer", ["vn-esm-only-linked-consumer"], (dir) => {
+    fs.cpSync(path.join(fixtures, "vn-esm-only-linked-consumer"), dir, { recursive: true });
+    fs.mkdirSync(path.join(dir, "node_modules"), { recursive: true });
+    fs.symlinkSync(
+      path.join(fixtures, "vn-esm-only-lib-v2"),
+      path.join(dir, "node_modules", "vn-esm-only-lib"),
+      "junction",
+    );
+  });
   place("dispatch-consumer-lib", ["dispatch-consumer-lib"], (dir) =>
     fs.cpSync(path.join(fixtures, "dispatch-consumer-lib"), dir, { recursive: true }),
   );

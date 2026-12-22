@@ -151,7 +151,9 @@ describe("links to the docs", () => {
     );
     expect(wrong).toEqual([]);
     expect(SITE_URL).toBe("https://vitest-native.danfry.dev");
-  });
+    // A scan of the whole repository, not a unit: about 0.2 s locally, 5.9 s once on a
+    // loaded Windows runner (#1018), and it grows with the repository.
+  }, 30_000);
 
   it("lets a release note name the old address but not link it", () => {
     expect(misplaced(".changeset/x.md", `moved from \`${OLD_SITE}\``)).toBe(false);

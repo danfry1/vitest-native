@@ -8,6 +8,7 @@ import { CANARY_INSTALL_FLAGS } from "./release-age.mjs";
 import { HERO_RUN, HERO_TEST, heroRunLines, writeSnippets } from "./doc-snippets.mjs";
 import { scratchInstall } from "./scratch-install.mjs";
 import { floorBannerProblem } from "./support/engine-banner.mjs";
+import { expoLatestEntries, runEachExpoEntry } from "./support/expo-latest.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fixturesRoot = path.join(packageRoot, "consumer-tests");
@@ -25,6 +26,23 @@ function installedBin(root, name, bin = name) {
   const entry = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[bin];
   if (!entry) throw new Error(`${name} has no "${bin}" bin in ${dir}`);
   return path.join(dir, entry);
+}
+
+/**
+ * Runs the `vitest-native` command npm linked when it installed the packed tarball, the
+ * way a user's package script or `npx vitest-native` reaches it. installedBin() reads the
+ * manifest's path and runs that file directly, so it passes even when npm linked no
+ * command: npm rewrites a bin entry while publishing and drops one it cannot use.
+ */
+function runLinkedBin(root) {
+  const manifestPath = path.join(root, "package.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  manifest.scripts = { ...manifest.scripts, "vitest-native-bin": "vitest-native --help" };
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const output = runCaptured("npm", ["run", "--silent", "vitest-native-bin"], root);
+  if (!output.includes("Usage:\n  vitest-native init")) {
+    throw new Error("the linked vitest-native command did not print its usage");
+  }
 }
 
 function run(command, args, cwd) {
@@ -299,11 +317,8 @@ function runExpoPnpmSuites(tarball) {
 // cooldown (scripts/release-age.mjs, imported above). Expo's CLI runs offline, so the
 // versions it aligns to are the installed expo release's own list (as old as that
 // release), not its online API's, which names releases younger than the gate allows.
-/** Each supported SDK's fixture, with `expo` following that SDK to its newest patch. */
-const EXPO_LATEST = [
-  { fixture: "expo", expo: "~58.0.0" },
-  { fixture: "expo-sdk57", expo: "~57.0.0" },
-];
+// The list is one entry per SDK in SUPPORTED_EXPO_SDKS, each checked against the SDK its
+// fixture pins (scripts/support/expo-latest.mjs).
 
 /**
  * The newest SDK's fixture on the Expo prerelease in VN_EXPO_VERSION, which the canary
@@ -318,10 +333,12 @@ function expoNext() {
 
 /**
  * The Expo fixtures with `expo` set to each entry's version and `expo install --fix`
- * aligning the rest (expo-*, react-native, the router), as an app upgrading would.
+ * aligning the rest (expo-*, react-native, the router), as an app upgrading would. The
+ * prerelease leg then installs those versions afresh, as a new app on that SDK would.
  */
 function runExpoVersions(tarball, leg, entries) {
-  for (const { fixture, expo } of entries) {
+  // Every entry runs, so a red run shows which SDKs drifted, not only the first.
+  runEachExpoEntry(entries, ({ fixture, expo }, resolved) => {
     const fixtureRoot = path.join(tempRoot, `${fixture}-${leg}`);
     fs.cpSync(path.join(fixturesRoot, fixture), fixtureRoot, { recursive: true });
     if (fixture === "expo-sdk57") {
@@ -345,6 +362,15 @@ function runExpoVersions(tarball, leg, entries) {
       fixtureRoot,
       { EXPO_OFFLINE: "1" },
     );
+    if (leg === "expo-next") {
+      // Across SDKs, install the aligned versions afresh. The first install pairs the new expo
+      // with the fixture's older packages, and npm keeps what it nested for them:
+      // expo-modules-core 59 needs a newer react-native-worklets, so it stayed under expo/,
+      // where expo-asset, which requires it undeclared, could not find it (#1036).
+      fs.rmSync(path.join(fixtureRoot, "node_modules"), { recursive: true, force: true });
+      fs.rmSync(path.join(fixtureRoot, "package-lock.json"), { force: true });
+      runCaptured("npm", ["install", ...CANARY_INSTALL_FLAGS], fixtureRoot);
+    }
     // Expo aligns react but not react-test-renderer, which it does not manage;
     // RNTL refuses a renderer from another React release, and asks for exactly this.
     const reactVersion = JSON.parse(
@@ -364,15 +390,23 @@ function runExpoVersions(tarball, leg, entries) {
       JSON.parse(
         fs.readFileSync(path.join(fixtureRoot, "node_modules", name, "package.json"), "utf8"),
       ).version;
+    const versions = {
+      expo: version("expo"),
+      "react-native": version("react-native"),
+      "expo-router": version("expo-router"),
+    };
+    resolved(versions);
     console.log(
-      `\n${fixture}: expo ${version("expo")}, react-native ${version("react-native")}, expo-router ${version("expo-router")}`,
+      `\n${fixture}: ${Object.entries(versions)
+        .map(([name, v]) => `${name} ${v}`)
+        .join(", ")}`,
     );
     run("npm", ["test"], fixtureRoot);
     run("npm", ["run", "test:router"], fixtureRoot);
-  }
+  });
 }
 
-// The README's and the quick start's code, run as written (scripts/doc-snippets.mjs).
+// The code on the SNIPPET_PAGES pages, run as written (scripts/doc-snippets.mjs).
 // The app is the Expo SDK 58 template fixture, on RNTL 14, whose async render() is
 // what an unawaited snippet breaks. Its own config and tests are removed first, so the
 // run is nothing but what the pages show.
@@ -562,6 +596,7 @@ try {
     // engine detection, and preset scanning against the fixture's real installs;
     // migrate analyzes a minimal Jest config planted for the smoke).
     const cliFixture = path.join(tempRoot, "bare");
+    runLinkedBin(cliFixture);
     run(process.execPath, [installedBin(cliFixture, "vitest-native"), "doctor"], cliFixture);
 
     // `init` writes the config a new user starts from, so run a suite against exactly
@@ -616,8 +651,10 @@ try {
   if (runs("library-floors")) await runLibraryFloors(tarball);
   if (runs("expo-pnpm-suite")) runExpoPnpmSuites(tarball);
   // Only when asked for: they install the newest Expo patches, or an Expo prerelease, so
-  // they run on a schedule (compat-check.yml), never as part of a pull request's gate.
-  if (only === "expo-latest") runExpoVersions(tarball, only, EXPO_LATEST);
+  // they never run in a pull request's gate. expo-latest runs on every push to main
+  // (ci.yml expo-latest) and weekly (compat-check.yml); expo-next only in compat-check.yml's
+  // canary job.
+  if (only === "expo-latest") runExpoVersions(tarball, only, expoLatestEntries());
   if (only === "expo-next") runExpoVersions(tarball, only, expoNext());
 
   console.log("\nThe packed consumer fixtures passed.");

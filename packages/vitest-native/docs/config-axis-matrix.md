@@ -34,7 +34,7 @@ it in `when`. A build that does not read the flag (main before #370) prints "fla
 supported by this build" and exits 0 instead of measuring the flag off twice
 (`validation/config-axes/ownership.mjs`). A flag-on run whose flag never reaches
 `reactNative()` fails: the fixture's config writes a marker where it builds the option, and
-run.mjs reports a run without it. The `aliased-sibling-regex` entry names `ownershipModel:
+run.mjs reports a run without it. An entry known for the flag off only names `ownershipModel:
 off` for the same reason. A build that cannot be loaded, or throws for the requested value,
 fails the run instead of reading as unsupported. Ownership track A1 moves the axis into `runtime`.
 
