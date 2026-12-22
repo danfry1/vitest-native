@@ -69,7 +69,12 @@ describe("bounded registry compiler process", () => {
     const stat = fs.statSync(manifestFile);
     fs.writeFileSync(
       `${registryFile}.json`,
-      JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }),
+      JSON.stringify({
+        key,
+        count: 1,
+        size: fs.statSync(registryFile).size,
+        manifest: [[manifestFile, stat.mtimeMs, stat.size]],
+      }),
     );
     let compilerCalls = 0;
 
@@ -91,6 +96,15 @@ describe("bounded registry compiler process", () => {
     );
     expect(withLibrary).toEqual({ registry: registryFile, libraryRegistry: null });
     expect(compilerCalls).toBe(0);
+
+    // A crash after the rename can leave the file cut short beside metadata that is whole.
+    // Served, every worker would load React Native file by file, on every run.
+    fs.writeFileSync(registryFile, "");
+    await buildRegistryFor(options, async () => {
+      compilerCalls++;
+      return { ok: false, error: "not built here" };
+    });
+    expect(compilerCalls).toBe(1);
   });
 
   it("uses a private protocol channel so compiler stdout cannot corrupt the result", async () => {
@@ -499,7 +513,12 @@ describe("background registry build", () => {
       const stat = fs.statSync(manifestFile);
       fs.writeFileSync(
         `${registryFile}.json`,
-        JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }),
+        JSON.stringify({
+          key,
+          count: 1,
+          size: fs.statSync(registryFile).size,
+          manifest: [[manifestFile, stat.mtimeMs, stat.size]],
+        }),
       );
       return registryFile;
     }
@@ -756,7 +775,12 @@ describe("background registry build", () => {
     const stat = fs.statSync(manifestFile);
     fs.writeFileSync(
       `${registryFile}.json`,
-      JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }),
+      JSON.stringify({
+        key,
+        count: 1,
+        size: fs.statSync(registryFile).size,
+        manifest: [[manifestFile, stat.mtimeMs, stat.size]],
+      }),
     );
     held.finish();
     expect(await waiting).toEqual({ registry: registryFile, libraryRegistry: null });
@@ -800,7 +824,12 @@ describe("background registry build", () => {
       const stat = fs.statSync(manifestFile);
       fs.writeFileSync(
         `${registryFile}.json`,
-        JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }),
+        JSON.stringify({
+          key,
+          count: 1,
+          size: fs.statSync(registryFile).size,
+          manifest: [[manifestFile, stat.mtimeMs, stat.size]],
+        }),
       );
       held.finish();
       expect(await waiting).toEqual({ registry: registryFile, libraryRegistry: null });
@@ -827,7 +856,12 @@ describe("background registry build", () => {
     const stat = fs.statSync(manifestFile);
     fs.writeFileSync(
       `${registryFile}.json`,
-      JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }),
+      JSON.stringify({
+        key,
+        count: 1,
+        size: fs.statSync(registryFile).size,
+        manifest: [[manifestFile, stat.mtimeMs, stat.size]],
+      }),
     );
     const library = path.join(options.projectRoot, "node_modules", "vn-warm-library");
     fs.mkdirSync(library);
@@ -1025,7 +1059,7 @@ describe("a parent that resolves React Native differently from the child (#542)"
       fs.writeFileSync(registryFile, "module.exports = {};\\n");
       const manifestFile = options.projectRoot + "/package.json";
       const stat = fs.statSync(manifestFile);
-      fs.writeFileSync(registryFile + ".json", JSON.stringify({ key, count: 1, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }));
+      fs.writeFileSync(registryFile + ".json", JSON.stringify({ key, count: 1, size: fs.statSync(registryFile).size, manifest: [[manifestFile, stat.mtimeMs, stat.size]] }));
       fs.appendFileSync(process.env.VN_542_COMPILES, registryFile + "\\n");
       return registryFile;
     };
@@ -1281,7 +1315,7 @@ describe("a parent that resolves React Native differently from the child (#542)"
     }
   }, 60_000);
 
-  it("removes a hand-off a killed run with this pid left at the path it uses", async () => {
+  it("never uses a hand-off path another run with this pid can have used", async () => {
     // No hand-off is written when the child builds under this process's own key, so a
     // stale one left there would be what the workers read.
     const p = project();
@@ -1302,7 +1336,7 @@ describe("a parent that resolves React Native differently from the child (#542)"
         }
         return startRegistryBuild(p.options, child);
       });
-      expect(planted, started.pending!.handoff).toContain(started.pending!.handoff);
+      expect(planted).not.toContain(started.pending!.handoff);
       expect(fs.existsSync(started.pending!.handoff!)).toBe(false);
       await settleRegistryBuilds(30_000);
       expect(fs.existsSync(started.pending!.handoff!)).toBe(false);

@@ -29,6 +29,7 @@ import Module, { createRequire } from "node:module";
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { writeFileAtomically } from "../atomic-write.mjs";
 import { projectContext } from "../context.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import {
@@ -684,7 +685,11 @@ function registryDir(projectRoot, failOnError) {
 function cachedLayer(registryFile, key) {
   try {
     const meta = JSON.parse(fs.readFileSync(`${registryFile}.json`, "utf8"));
-    if (meta.key === key && fs.existsSync(registryFile) && manifestValid(meta.manifest)) {
+    if (
+      meta.key === key &&
+      fs.statSync(registryFile).size === meta.size &&
+      manifestValid(meta.manifest)
+    ) {
       return meta;
     }
   } catch {
@@ -770,39 +775,16 @@ function publishLayer({ registryFile, key, roots, inline, options, library, pinn
 
   const files = [...modules.keys()];
   const code = emit(files, modules, { library });
-  publishAtomically(registryFile, `${code}\n`);
-  publishAtomically(`${registryFile}.json`, JSON.stringify({ key, count: files.length, manifest }));
+  const contents = `${code}\n`;
+  writeFileAtomically(registryFile, contents);
+  // Last, so that a registry counts only once it is whole. Its size tells one a crash cut
+  // short from the one this describes.
+  const size = Buffer.byteLength(contents);
+  writeFileAtomically(
+    `${registryFile}.json`,
+    JSON.stringify({ key, count: files.length, size, manifest }),
+  );
   return files.length;
-}
-
-// Write via a unique temp file then rename: several workers may race here on a
-// cold cache, and a reader must never observe a partially written registry.
-function publishAtomically(destination, contents) {
-  const temporaryFile = `${destination}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(temporaryFile, contents);
-    try {
-      fs.renameSync(temporaryFile, destination);
-    } catch (error) {
-      // POSIX rename replaces an existing file atomically. Windows rejects that
-      // shape, which two cold compiler processes can hit together. Remove only
-      // the already-published destination and retry; metadata is committed last,
-      // so readers never accept a half-published new registry as valid.
-      if (
-        process.platform !== "win32" ||
-        !["EEXIST", "EPERM", "EACCES"].includes(error?.code) ||
-        !fs.existsSync(destination)
-      ) {
-        throw error;
-      }
-      fs.rmSync(destination, { force: true });
-      fs.renameSync(temporaryFile, destination);
-    }
-  } finally {
-    // A failed write or publication must not leave a growing trail of PID
-    // temp files. A fatal process kill is recovered by the next cache miss.
-    fs.rmSync(temporaryFile, { force: true });
-  }
 }
 
 function layerOptions({ projectRoot, platform, reactNativeVersion, assetExts, sourceExts }) {
@@ -1162,8 +1144,13 @@ export function buildLibraryRegistry({
 /** The reason a library registry build of `key` failed, while its inputs are unchanged. */
 function recordedFailure(failureFile, key) {
   if (!fs.existsSync(failureFile)) return null;
-  const record = JSON.parse(fs.readFileSync(failureFile, "utf8"));
-  return record.key === key && manifestValid(record.manifest) ? String(record.reason) : null;
+  try {
+    const record = JSON.parse(fs.readFileSync(failureFile, "utf8"));
+    return record.key === key && manifestValid(record.manifest) ? String(record.reason) : null;
+  } catch {
+    // A damaged record says nothing about the build: attempt it again.
+    return null;
+  }
 }
 
 /** Record a failed library registry build, against the files it read. */
@@ -1174,7 +1161,7 @@ function recordFailure(failureFile, key, error, alwaysRead) {
     if (st) manifest.push([file, st.mtimeMs, st.size]);
   }
   const reason = String(error?.message ?? error).split("\n")[0];
-  publishAtomically(failureFile, JSON.stringify({ key, reason, manifest }));
+  writeFileAtomically(failureFile, JSON.stringify({ key, reason, manifest }));
 }
 
 /**

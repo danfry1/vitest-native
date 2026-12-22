@@ -33,6 +33,7 @@ import {
 import { ESM_EXPORTS_MARK, ESM_INTEROP_FINGERPRINT, ESM_INTEROP_RUNTIME } from "./esm-interop.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { resolveTransformPreset } from "./babel-preset.mjs";
+import { writeFileAtomically } from "../atomic-write.mjs";
 import { projectContext } from "../context.mjs";
 
 // Toolchain state is scoped PER PROJECT ROOT, not per process. It used to be a
@@ -961,7 +962,10 @@ function transformFailure(err, file, platform) {
 // workers, and the provider calls enableSourceMaps() in the main process. A map costs
 // about half again Babel's time and several times the output's size, which a run
 // without coverage would pay for nothing.
-const SOURCE_MAP_TOKEN = "inline-source-map-1";
+//
+// Revision 2: an entry's last line (entryEnd) follows the map. An earlier version expects
+// the map at the very end, so sharing these entries would drop their files from its report.
+const SOURCE_MAP_TOKEN = "inline-source-map-2";
 let sourceMapsEnabled = false;
 
 /** The main process's coverage provider compiles for the report as the workers did. */
@@ -993,6 +997,20 @@ export function heldTransform(file, projectRoot, platform = "ios") {
 /** transformRN's in-memory key, shared with heldTransform so the two cannot differ. */
 function memoryKey(platform, file, st) {
   return `${platform}\0${file}\0${st.mtimeMs}\0${st.size}`;
+}
+
+/**
+ * The last line of a disk entry: how much code comes before it. A crash can leave an entry
+ * empty, cut short or filled with zeros. Served, that is a module with no exports or a
+ * syntax error on every run. It is a comment, so a version that doesn't know it can still
+ * load the entry.
+ */
+const entryEnd = (length) => `\n//vitest-native:${length}`;
+
+/** The code in a disk entry, or null when the entry isn't whole. */
+function readEntry(entry) {
+  const end = entry.lastIndexOf("\n");
+  return end !== -1 && entry.slice(end) === entryEnd(end) ? entry.slice(0, end) : null;
 }
 
 export function transformRN(file, src, projectRoot, platform = "ios") {
@@ -1055,11 +1073,8 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
   const key = hash.digest("hex");
   const cachePath = path.join(ctx.cacheDir, key + ".js");
   try {
-    const cached = fs.readFileSync(cachePath, "utf8");
-    // An empty entry is a write that never finished (a crash, or a version whose worker
-    // threads could share a temporary file). Served, it is a module with no exports. A file
-    // that compiles to nothing is stored as a newline, below.
-    if (cached !== "") {
+    const cached = readEntry(fs.readFileSync(cachePath, "utf8"));
+    if (cached !== null) {
       ctx.mem.set(memKey, cached);
       return cached;
     }
@@ -1101,21 +1116,11 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
     // the file, platform, and owning package instead of a bare Babel stack.
     throw transformFailure(err, file, platform);
   }
-  // A file of types compiles to nothing. A newline tells its entry from a broken one.
-  if (out === "") out = "\n";
-  // Atomic write: multiple worker threads may transform the same RN file
-  // concurrently on a cold cache. Write to a unique temp file then rename
-  // (atomic on POSIX same-dir) so a concurrent reader never sees a partial file.
-  // Unique means random: threads share a pid, containers sharing a cache can too, and
-  // each has its own copy of this module, so a counter here repeats in all of them.
-  const tmp = `${cachePath}.${crypto.randomUUID()}.tmp`;
+  // Several worker threads may compile the same file at once on a cold cache.
   try {
-    fs.writeFileSync(tmp, out);
-    fs.renameSync(tmp, cachePath);
+    writeFileAtomically(cachePath, out + entryEnd(out.length));
   } catch {
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {}
+    // An unwritable cache only costs the next worker the compile.
   }
   ctx.mem.set(memKey, out);
   return out;

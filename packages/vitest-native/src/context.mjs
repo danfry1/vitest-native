@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeFileAtomically } from "./atomic-write.mjs";
 import { VitestNativeError } from "./errors.mjs";
 
 export const CONTEXT_ENV = "VITEST_NATIVE_CONTEXT";
@@ -138,30 +139,25 @@ const PRUNE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /** Files this process wrote or reused: never pruned while it runs. */
 const inUse = new Set();
 
+/** Whether `file` already holds `body`. A damaged one would fail every run that reused it. */
+function reuse(file, body) {
+  try {
+    if (fs.readFileSync(file, "utf8") !== body) return false;
+    // Mark it fresh, or another run's pruning would remove it mid-run.
+    const now = new Date();
+    fs.utimesSync(file, now, now);
+    return true;
+  } catch {
+    // Missing, or removed by another run's pruning since.
+    return false;
+  }
+}
+
 function writeIn(dir, key, body) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${key}.json`);
   inUse.add(file);
-  if (fs.existsSync(file)) {
-    // Reused: mark it fresh, or another run's pruning would remove it mid-run.
-    const now = new Date();
-    fs.utimesSync(file, now, now);
-    return file;
-  }
-  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(tmp, body, { mode: 0o600 });
-    try {
-      fs.renameSync(tmp, file);
-    } catch (error) {
-      // Another run wrote the same content first (Windows refuses the overwrite).
-      if (!((error.code === "EPERM" || error.code === "EEXIST") && fs.existsSync(file))) {
-        throw error;
-      }
-    }
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
+  if (!reuse(file, body)) writeFileAtomically(file, body, { mode: 0o600 });
   for (const name of fs.readdirSync(dir)) {
     const old = path.join(dir, name);
     try {
@@ -324,7 +320,7 @@ function pendingDecision(context) {
 }
 
 // Only registry files of this run's registry directory, named as the compiler names them:
-// a hand-off left by a killed run that reused this path names nothing else.
+// a damaged or foreign hand-off names nothing else.
 function handedOver(handoff, dir, platform) {
   try {
     const { registry, libraryRegistry } = JSON.parse(fs.readFileSync(handoff, "utf8"));

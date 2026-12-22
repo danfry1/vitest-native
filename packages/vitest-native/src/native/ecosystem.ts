@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { writeFileAtomically } from "../atomic-write.mjs";
 import { dependencyFingerprint } from "../fs-module-cache.js";
 import { babelParser, isPlainJavaScript, type Parse } from "./plain-javascript.js";
 import { AUTO_DETECT_PRESETS } from "../preset-map.js";
@@ -330,12 +331,9 @@ function ensureDir(dir: string): boolean {
   }
 }
 
-/** Written to a temporary name and renamed, so a concurrent reader never sees half. */
 function writeNames(file: string, names: string[]): boolean {
   try {
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(names));
-    fs.renameSync(tmp, file);
+    writeFileAtomically(file, JSON.stringify(names));
     return true;
   } catch {
     // An unwritable cache only costs the next run the scan.
