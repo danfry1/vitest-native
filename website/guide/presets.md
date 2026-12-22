@@ -153,9 +153,11 @@ CanvasKit loads before each test file, as Skia's Jest environment does, so a pro
 
 ## Mock resets
 
+Preset mocks keep working through `vi.resetAllMocks()` and `mockReset: true`. A reset clears the calls each spy recorded, but a builder still chains, so `LinearTransition.springify().damping(20)` returns the transition, and a `Gesture.Pan()` built at module scope keeps its `onStart(...)`. Every preset's mock functions are built with their implementation (`vi.fn(impl)`), which Vitest restores on a reset. A package test (`tests/preset-mock-reset.test.ts`) walks every preset and fails if a reset drops one.
+
 ## Supported library versions
 
-The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships. CI runs each library at its floor in an Expo SDK 57 consumer project, and at the newest version in its range in the conformance check. A version outside its range may work, but nothing checks it. react-native-svg is checked at 15.16.0 so far; its floor, 15.15.4, is checked once the Expo SDK 57 consumer test installs it.
+The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships. CI runs each library at its floor in an Expo SDK 57 consumer project, and at the newest version in its range in the conformance check. A version outside its range may work, but nothing checks it.
 
 | Library | Supported |
 |---|---|
@@ -163,8 +165,6 @@ The versions these libraries are supported at under the native engine. Each floo
 | `react-native-worklets` | `>=0.10.0 <1` |
 | `react-native-gesture-handler` | `>=2.32.0 <4` |
 | `react-native-svg` | `>=15.15.4 <16` |
-
-Preset mocks keep working through `vi.resetAllMocks()` and `mockReset: true`. A reset clears the calls each spy recorded, but a builder still chains, so `LinearTransition.springify().damping(20)` returns the transition, and a `Gesture.Pan()` built at module scope keeps its `onStart(...)`. Every preset's mock functions are built with their implementation (`vi.fn(impl)`), which Vitest restores on a reset. A package test (`tests/preset-mock-reset.test.ts`) walks every preset and fails if a reset drops one.
 
 ## Migrating from manual mocks
 

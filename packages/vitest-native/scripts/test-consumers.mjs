@@ -506,6 +506,11 @@ try {
           path.join(packageRoot, "tests", "support", "expo-runtime-surface.ts"),
           path.join(fixtureRoot, "src", "lib", "expo-runtime-surface.ts"),
         );
+        // The workspace runs this at the newest react-native-svg, this fixture at the floor.
+        fs.copyFileSync(
+          path.join(packageRoot, "tests-native", "svg.test.tsx"),
+          path.join(fixtureRoot, "src", "svg.test.tsx"),
+        );
       }
       addPackedDependency(fixtureRoot, tarball);
       run("npm", ["install"], fixtureRoot);
