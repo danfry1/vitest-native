@@ -27,7 +27,7 @@ name: Bug museum
 # can change a verdict.
 on:
   pull_request:
-    branches: [main]
+    branches: [release/0.16]
     # ready_for_review starts a run when a draft leaves draft; the job's `if` skips
     # drafts, so the 8-minute museum runs only on pull requests that are up for merge.
     types: [opened, synchronize, reopened, ready_for_review]
@@ -44,7 +44,7 @@ on:
   # dependency that moved under an exhibit shows up within a week. Both are the record
   # the "two weeks green on main" condition above is judged by.
   push:
-    branches: [main]
+    branches: [release/0.16]
     paths:
       - 'packages/vitest-native/src/**'
       - 'packages/vitest-native/package.json'

@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [release/0.16]
   pull_request:
-    branches: [main]
+    branches: [release/0.16]
   # The merge queue tests each queued group before it lands; every required check
   # must report on it, or the group waits forever.
   merge_group:
