@@ -72,6 +72,7 @@ describe("workflow skills", () => {
   it("names only paths that exist", () => {
     const sources = [
       path.join(repoRoot, "CONTRIBUTING.md"),
+      path.join(repoRoot, "RELEASING.md"),
       ...skillDirs.map((dir) => path.join(SKILLS, dir, "SKILL.md")),
     ];
     const checked: string[] = [];
@@ -86,9 +87,7 @@ describe("workflow skills", () => {
     // Floors per source, so a skill that stops naming any file is noticed: CONTRIBUTING.md
     // names the files its practices rest on, and the skills together name at least as many.
     expect(checked.filter((t) => t.startsWith("CONTRIBUTING.md")).length).toBeGreaterThanOrEqual(8);
-    expect(checked.filter((t) => !t.startsWith("CONTRIBUTING.md")).length).toBeGreaterThanOrEqual(
-      12,
-    );
+    expect(checked.filter((t) => t.startsWith(".claude")).length).toBeGreaterThanOrEqual(12);
   });
 });
 

@@ -1,5 +1,6 @@
 // Parent-side controller for bounded cold registry compilation.
 import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   _warnRegistryUnavailable,
@@ -7,6 +8,7 @@ import {
   buildRegistry,
   registryLocation,
 } from "./registry.mjs";
+import { registryKeyOf } from "../context.mjs";
 import { runBoundedProcess } from "./bounded-process.mjs";
 import { cacheRootFor } from "./transform.mjs";
 
@@ -104,6 +106,47 @@ export function _setRegistryBuildOptions(options = {}) {
 export function registryWaitForced() {
   return seams.wait === true;
 }
+/**
+ * Where the compiler says it built React Native's registry and the library registry,
+ * when it computed them from its own inputs: those may differ from this process's when
+ * this process resolves React Native differently (a resolver patch, #542), and the build
+ * is stored under the key of the inputs it was built from. Taken only for files of this
+ * process's registry directory with the expected names; otherwise this process's own
+ * locations. Either way the cache contract every reader uses validates the entry.
+ */
+function builtLocations(result, location, { platform = "ios" }) {
+  const dir = path.dirname(location.registryFile);
+  const take = (returned, prefix) =>
+    returned &&
+    typeof returned.key === "string" &&
+    registryKeyOf(dir, returned.registryFile, prefix) === returned.key
+      ? {
+          key: returned.key,
+          registryFile: returned.registryFile,
+          metaFile: `${returned.registryFile}.json`,
+        }
+      : undefined;
+  return {
+    location: take(result?.location, `rn-${platform}`) ?? location,
+    libraryLocation: take(result?.libraryLocation, `lib-${platform}`),
+  };
+}
+
+/**
+ * Tell this run's workers where a background build is (activeRegistry, context.mjs): the
+ * file is written whole (a rename), and only once the build is validated.
+ */
+function handOver(handoff, registry, libraryRegistry) {
+  handoffs.add(handoff);
+  try {
+    const temp = `${handoff}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({ registry, libraryRegistry }));
+    fs.renameSync(temp, handoff);
+  } catch (error) {
+    _warnRegistryUnavailable(error?.message ?? error);
+  }
+}
+
 function compilerInput(options) {
   return seams.compilerDelayMs > 0 ? { ...options, testDelayMs: seams.compilerDelayMs } : options;
 }
@@ -120,6 +163,9 @@ const BACKGROUND_PRIORITY = 19;
  */
 const inFlight = new Map();
 let exitHookInstalled = false;
+// This process's hand-off files (startRegistryBuild), removed when it exits.
+const handoffs = new Set();
+let handoffCount = 0;
 
 /**
  * Registries whose compile already failed in this process, by registry file. A failure
@@ -209,6 +255,10 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
     if (warm.registry) return { wait: true };
     if (failed.has(registryFile)) return {};
 
+    // Where a build stored under another key than this one is handed to the workers.
+    const handoff = `${registryFile}.run-${process.pid}-${++handoffCount}.json`;
+    // One a killed run with this pid left: its workers would read the old location.
+    fs.rmSync(handoff, { force: true });
     const controller = new AbortController();
     const started = performance.now();
     const done = (async () => {
@@ -222,15 +272,19 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
         });
         // A concurrent run's compiler may have published it instead, visible a moment
         // later where rename cannot replace a file (Windows), as in buildRegistryFor.
-        let built = cachedRegistries(options, location);
+        const at = builtLocations(result, location, options);
+        let built = cachedRegistries(options, at.location, at.libraryLocation);
         if (!built.complete && !result.ok && !result.cancelled) {
           for (const delayMs of [10, 20, 40, 80]) {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
-            built = cachedRegistries(options, location);
+            built = cachedRegistries(options, at.location, at.libraryLocation);
             if (built.complete) break;
           }
         }
         if (built.registry) {
+          if (at.location.registryFile !== registryFile) {
+            handOver(handoff, built.registry, built.complete ? built.libraryRegistry : null);
+          }
           if (options.diagnostics) {
             console.log(
               `[vitest-native] (native) precompiled RN registry in the background ` +
@@ -262,7 +316,7 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
       }
     })();
     const build = {
-      pending: { file: registryFile, since },
+      pending: { file: registryFile, since, handoff },
       done,
       cancel: () => controller.abort(),
     };
@@ -274,6 +328,7 @@ export function startRegistryBuild(options, compiler = compileRegistryInChild) {
       // uncaught error) takes the compiler with it: nothing outlives the run.
       process.once("exit", () => {
         for (const running of inFlight.values()) running.cancel();
+        for (const file of handoffs) fs.rmSync(file, { force: true });
       });
     }
     if (options.diagnostics) {
@@ -349,7 +404,7 @@ export function isCI(env = process.env) {
  * reader uses (key + manifest), without building anything. `complete` is false when
  * React Native's registry or a requested library registry is missing.
  */
-function cachedRegistries(options, location) {
+function cachedRegistries(options, location, libraryLocation) {
   const registry = buildRegistry({
     ...options,
     location,
@@ -363,6 +418,7 @@ function cachedRegistries(options, location) {
   try {
     const libraryRegistry = buildLibraryRegistry({
       ...options,
+      location: libraryLocation,
       cacheOnly: true,
       failOnError: true,
       diagnostics: false,
@@ -466,11 +522,13 @@ async function compileForWait(options, location, compiler) {
     // compiler in a concurrent cold-cache race into success once the winner's
     // atomic metadata write becomes visible (notably on Windows, where rename
     // cannot replace an existing target).
-    let built = cachedRegistries(options, location);
+    // Where the compiler built it, keyed by the inputs it built from (builtLocations).
+    const at = builtLocations(result, location, options);
+    let built = cachedRegistries(options, at.location, at.libraryLocation);
     if (!built.complete && !result.ok) {
       for (const delayMs of [10, 20, 40, 80]) {
         await new Promise((resolve) => setTimeout(resolve, delayMs));
-        built = cachedRegistries(options, location);
+        built = cachedRegistries(options, at.location, at.libraryLocation);
         if (built.complete) break;
       }
     }

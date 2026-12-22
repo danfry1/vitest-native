@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import Module, { isBuiltin } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
+import { forgetHeldPackage, isHeldPath, nodeRealpath } from "./installed-realpath.mjs";
 import { packageNameOf } from "./match.mjs";
 import { resolvePlatformFile } from "./resolve.mjs";
 import { VitestNativeError } from "../errors.mjs";
@@ -241,11 +242,17 @@ export function workerSharedResolver(
   const cores = (globalThis[WORKER_CORES] ??= new Map());
   const key = resolverInputsHash(inputs);
   let core = cores.get(key);
-  if (core === undefined) cores.set(key, (core = createResolverCore(inputs)));
+  // A worker's real paths under node_modules are the ones every other caller in the worker
+  // gets (installed-realpath.mjs), so a resolution and a require agree on a file. A held
+  // answer found gone drops its package from the worker's held answers too.
+  if (core === undefined) {
+    const installed = { realpath: nodeRealpath, forget: forgetHeldPackage };
+    cores.set(key, (core = createResolverCore(inputs, { installed })));
+  }
   return core.view(realm, { memo: true, shadowFile, globalFolders });
 }
 
-function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
+function createResolverCore(inputs, { viteAliasesApplied = false, installed = null } = {}) {
   const { projectRoot, platform } = inputs;
   const sourceExts = inputs.sourceExts ?? ["js", "jsx", "json", "ts", "tsx"];
   const aliases = (inputs.aliases ?? []).filter(
@@ -254,6 +261,7 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
       // tsconfig `paths` (the `exact` and `prefix` kinds) are not Vite aliases.
       (typeof find === "object" && find !== null && ("prefix" in find || "exact" in find)),
   );
+  const expandAlias = compileResolutionAliases(aliases) ?? ((specifier) => specifier);
   const preserveSymlinks = inputs.preserveSymlinks === true;
   const ownJestSupport = new Set(inputs.ownJestSupport ?? []);
   // `react-native` first, as Metro and Jest's preset match it, then the realm-wide set.
@@ -280,7 +288,9 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
   // way Node's realpath cache makes it cheap: one lstat per path segment not seen before,
   // the parent's real path held. A symbolic link costs one readlink, its target resolved
   // from the link's real directory; anything else is its parent's real path plus its name.
+  // In a worker, a node_modules path is the worker's held answer instead (`installed`).
   function realPath(file, hops = 0) {
+    if (installed !== null && isHeldPath(file)) return installed.realpath(file);
     let real = realDirs.get(file);
     if (real !== undefined) return real;
     const parent = path.dirname(file);
@@ -296,6 +306,16 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
     return real;
   }
   const realDir = realPath;
+  // A held answer found gone: its package was removed or reinstalled. Drop what led to it
+  // here (the package directories, manifests and real directories held), and drop its
+  // package from the worker's held real paths (and the lookups built on them), so every
+  // caller in the worker works its files out afresh, and gets the same answer.
+  const forgetHeldAnswer = (file) => {
+    dirs.clear();
+    manifests.clear();
+    realDirs.clear();
+    if (file !== undefined) installed?.forget(file);
+  };
   // A file is one more segment; it is held too, as Node's cache holds every path it saw.
   const realFile = realPath;
 
@@ -374,12 +394,19 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
         counters.hits++;
         return held;
       }
-      if (held !== undefined) memo.delete(key);
+      if (held !== undefined) {
+        memo.delete(key);
+        forgetHeldAnswer(held);
+      }
     }
     counters.misses++;
     let result = null;
     try {
-      const expanded = expandResolutionAlias(request, aliases);
+      let expanded = expandAlias(request);
+      // A replacement is text, as in Vite: `./…` resolves against the importer.
+      if (expanded !== request && expanded.startsWith(".")) {
+        expanded = path.resolve(fromDir, expanded);
+      }
       if (path.isAbsolute(expanded)) {
         result =
           resolvePlatformFile(expanded, platform, sourceExts) ??
@@ -519,10 +546,10 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
     function forget(request, parentFile) {
       const fromDir =
         parentFile && path.isAbsolute(parentFile) ? path.dirname(parentFile) : projectRoot;
-      memo.delete(`${globalFolders ? "g" : "-"}\0${fromDir}\0${request}`);
-      dirs.clear();
-      manifests.clear();
-      realDirs.clear();
+      const key = `${globalFolders ? "g" : "-"}\0${fromDir}\0${request}`;
+      const held = memo.get(key);
+      memo.delete(key);
+      forgetHeldAnswer(held);
     }
 
     return {
@@ -544,13 +571,13 @@ function createResolverCore(inputs, { viteAliasesApplied = false } = {}) {
  * The project's aliases in the resolver's format, preserving Vite's order and its
  * matching rules: a string `find` matches the whole request or a prefix followed by
  * `/`; a RegExp `find` matches as RegExp.test does and its replacement uses
- * String.replace (capture groups included). Custom resolvers cannot cross into a
- * worker and are listed as skipped.
+ * String.replace (capture groups included). As in Vite, a replacement is text: one
+ * starting with `.` resolves against the importer. Custom resolvers cannot cross into
+ * a worker and are listed as skipped.
  *
  * @param {unknown[]} alias  `{ find, replacement }` entries, in Vite's order
- * @param {string} root  project root, for relative replacements
  */
-export function serializeResolutionAliases(alias, root) {
+export function serializeResolutionAliases(alias) {
   const entries = [];
   const skipped = [];
   for (const item of alias) {
@@ -564,12 +591,31 @@ export function serializeResolutionAliases(alias, root) {
       skipped.push(String(find));
       continue;
     }
+    // Vite's normalizeSingleAlias: a string `find` and a replacement that both end in
+    // `/` lose it, so `{ "~/": "/abs/src/" }` matches `~/a` as `~` → `/abs/src`.
+    const trimmed = typeof find === "string" && find.endsWith("/") && replacement.endsWith("/");
     entries.push([
-      find instanceof RegExp ? { source: find.source, flags: find.flags } : find,
-      replacement.startsWith(".") ? path.resolve(root, replacement) : replacement,
+      find instanceof RegExp
+        ? { source: find.source, flags: find.flags }
+        : trimmed
+          ? find.slice(0, -1)
+          : find,
+      trimmed ? replacement.slice(0, -1) : replacement,
     ]);
   }
   return { entries, skipped };
+}
+
+/**
+ * `test.alias` and `resolve.alias` as one list, in the order Vite applies them. Vitest
+ * moves `test.alias` into `resolve.alias` through Vite's mergeAlias: two objects merge
+ * as `{ ...resolve.alias, ...test.alias }`, anything else lists `test.alias` first.
+ */
+export function mergedAliasList(testAlias, resolveAlias) {
+  const plain = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  return plain(testAlias) && plain(resolveAlias)
+    ? aliasList({ ...resolveAlias, ...testAlias })
+    : [...aliasList(testAlias), ...aliasList(resolveAlias)];
 }
 
 /** Vite's `resolve.alias` in either of its shapes, as a list. */
@@ -588,27 +634,50 @@ export function aliasList(value) {
  * Vite string alias.
  */
 export function expandResolutionAlias(specifier, entries) {
-  for (const [find, replacement] of entries) {
+  return (compileResolutionAliases(entries) ?? ((s) => s))(specifier);
+}
+
+/**
+ * expandResolutionAlias as a function of the specifier, its RegExps built once: for a
+ * caller that applies the same entries to every request. Null when there are none.
+ *
+ * @param {Array<[unknown, string]>} entries
+ * @returns {((specifier: string) => string) | null}
+ */
+export function compileResolutionAliases(entries) {
+  if (entries.length === 0) return null;
+  const matchers = entries.map(([find, replacement]) => {
     if (typeof find === "object" && find !== null && "exact" in find) {
-      if (specifier === find.exact) return replacement;
-    } else if (typeof find === "object" && find !== null && "prefix" in find) {
-      if (specifier.startsWith(find.prefix)) {
-        return `${replacement.replace(/\/$/, "")}/${specifier.slice(find.prefix.length)}`;
-      }
-    } else if (typeof find === "object" && find !== null) {
+      return (specifier) => (specifier === find.exact ? replacement : null);
+    }
+    if (typeof find === "object" && find !== null && "prefix" in find) {
+      return (specifier) =>
+        specifier.startsWith(find.prefix)
+          ? `${replacement.replace(/\/$/, "")}/${specifier.slice(find.prefix.length)}`
+          : null;
+    }
+    if (typeof find === "object" && find !== null) {
       const re = new RegExp(find.source, find.flags);
-      if (re.test(specifier)) {
-        return specifier.replace(new RegExp(find.source, find.flags), replacement);
-      }
-    } else if (
-      typeof find === "string" &&
+      return (specifier) => {
+        re.lastIndex = 0;
+        if (!re.test(specifier)) return null;
+        re.lastIndex = 0;
+        return specifier.replace(re, replacement);
+      };
+    }
+    return (specifier) =>
       specifier.startsWith(find) &&
       (specifier.length === find.length || specifier[find.length] === "/")
-    ) {
-      return replacement + specifier.slice(find.length);
+        ? specifier.replace(find, replacement)
+        : null;
+  });
+  return (specifier) => {
+    for (const match of matchers) {
+      const expanded = match(specifier);
+      if (expanded !== null) return expanded;
     }
-  }
-  return specifier;
+    return specifier;
+  };
 }
 
 /** The `--conditions` / `-C` values in a list of Node options. */

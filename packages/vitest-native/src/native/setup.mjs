@@ -14,6 +14,7 @@ import { animatedMatchers } from "../matchers.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import {
   CONTEXT_ENV,
+  activeLibraryRegistry,
   activeRegistry,
   assertBootContext,
   requireProjectContext,
@@ -312,14 +313,14 @@ if (!globalThis.__vitest_native_loader_registered) {
 // serve — a computed require, a package in `transform` — falls through to the
 // hooks below, so this is purely a faster path to the same modules.
 // A registry still compiling in the background (activeRegistry) has no library registry
-// yet: runContext.libraryRegistry is set only beside a registry the run started with.
+// yet, unless a hand-off names the one built beside it (activeLibraryRegistry).
 const registryFile = activeRegistry(runContext);
 if (registryFile) {
   const installed = installRegistry(
     registryFile,
     projectRoot,
     sourceExts,
-    runContext.libraryRegistry,
+    activeLibraryRegistry(runContext),
   );
   if (diagnostics) {
     console.log(

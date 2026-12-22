@@ -1,9 +1,7 @@
 /**
  * A partial mock through a regex `resolve.alias` (`^@partial-mock/(.*)$`, set in
- * vitest.regex-alias.config.mts), the shape Jest's `moduleNameMapper` migrates to. A synchronous
- * requireActual resolves through Node, which can only be given string aliases, so this
- * threw REQUIRE_ACTUAL_ALIAS_UNSUPPORTED; through Vite the alias applies as it does to
- * the imports.
+ * vitest.regex-alias.config.mts), the shape Jest's `moduleNameMapper` migrates to. The
+ * alias applies to the factory's requireActual as it does to the imports.
  */
 import { describe, expect, it } from "vitest";
 import { other, read } from "@partial-mock/api";

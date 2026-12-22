@@ -80,17 +80,37 @@ describe("CI caches", () => {
   });
 
   it("are saved only on main", () => {
-    const saves = workflowFiles().flatMap(([file, text]) =>
-      steps(text)
-        .filter((step) => /uses:\s*actions\/cache\/save@/.test(step))
-        .map((step) => [file, step.match(/^\s*if:\s*(.+)$/m)?.[1] ?? ""] as const),
-    );
+    // A workflow with cache-mode: none may only try a save, to show it refused (corpus.yml).
+    const saves = workflowFiles()
+      .filter(([, text]) => !/^cache-mode:\s*none\s*$/m.test(text))
+      .flatMap(([file, text]) =>
+        steps(text)
+          .filter((step) => /uses:\s*actions\/cache\/save@/.test(step))
+          .map((step) => [file, step.match(/^\s*if:\s*(.+)$/m)?.[1] ?? ""] as const),
+      );
     // Two in save-caches and two in the RN matrix.
     expect(saves.length).toBeGreaterThanOrEqual(4);
     const unguarded = saves.filter(
       ([, cond]) => !cond.startsWith("github.ref == 'refs/heads/main' &&"),
     );
     expect(unguarded).toEqual([]);
+  });
+
+  it("are only tried, never relied on, in a workflow with no cache access", () => {
+    const tried = workflowFiles()
+      .filter(([, text]) => /^cache-mode:\s*none\s*$/m.test(text))
+      .flatMap(([file, text]) =>
+        steps(text)
+          .filter((step) => /uses:\s*actions\/cache\/(save|restore)@/.test(step))
+          .map((step) => [file, field(step, "continue-on-error"), field(step, "key")]),
+      );
+    expect(tried).toEqual([
+      [
+        ".github/workflows/corpus.yml",
+        "true",
+        "corpus-cache-probe-${{ github.run_id }}-${{ github.run_attempt }}",
+      ],
+    ]);
   });
 
   it("key the transform cache on the package's version and source, per job", () => {

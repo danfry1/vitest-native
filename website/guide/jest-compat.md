@@ -82,7 +82,7 @@ A `jest.useFakeTimers(options)` at the top level of a setup file loses its optio
 
 ## One module registry per test file
 
-Jest keeps one module registry per test file, so a `jest.mock(spec, factory)` applies to every way the file loads that module. Under Vitest, imports go through Vite, while `require()`, `jest.requireActual` and whatever those load go through Node. With `jestMockTransform()` and `jestCompatSetup`, both loaders share one per-file registry of `jest.mock` factories, keyed by the resolved file (string `resolve.alias` entries and platform extensions included). Registrations last for the test file, also when Vitest reuses a worker (`isolate: false`, a watch rerun, or the hot runtime):
+Jest keeps one module registry per test file, so a `jest.mock(spec, factory)` applies to every way the file loads that module. Under Vitest, imports go through Vite, while `require()`, `jest.requireActual` and whatever those load go through Node. With `jestMockTransform()` and `jestCompatSetup`, both loaders share one per-file registry of `jest.mock` factories, keyed by the resolved file (`resolve.alias` entries, string and RegExp, and platform extensions included). Registrations last for the test file, also when Vitest reuses a worker (`isolate: false`, a watch rerun, or the hot runtime):
 
 | In your Jest test | Under jest-compat |
 |---|---|

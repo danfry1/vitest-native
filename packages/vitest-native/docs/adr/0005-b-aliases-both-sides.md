@@ -2,8 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-28
-- **Implemented:** Partly: only under `experimental.ownershipModel`, where RegExp aliases and tsconfig `paths` reach Node's side; an alias a worker cannot apply is refused at startup rather than warned about.
-- **Enforced by:** `packages/vitest-native/tests-native/vitest.regex-alias.config.mts`, `packages/vitest-native/tests/tsconfig-path-aliases.test.ts`, `packages/vitest-native/tests/require-actual-aliases.test.ts`, `packages/vitest-native/validation/bug-museum/exhibits/own-alias-regex`
+- **Implemented:** Partly: without the flag, every alias Vite applies (string, RegExp and tsconfig `paths`, first match in Vite's order) applies before resolution to what project and workspace files require through Node, and to `jest.requireActual` (#978). Only under `experimental.ownershipModel` does it also reach installed libraries, and is an alias a worker cannot apply refused at startup rather than skipped.
+- **Enforced by:** `packages/vitest-native/tests-native/vitest.regex-alias.config.mts`, `packages/vitest-native/tests/tsconfig-path-aliases.test.ts`, `packages/vitest-native/tests-native/regex-alias/node-aliases.test.ts`, `packages/vitest-native/tests-native/jest-globals-require/aliases.test.js`, `packages/vitest-native/validation/bug-museum/exhibits/own-alias-regex`
 - **Related:** [0005-a](0005-a-shared-resolver.md) (depends on)
 
 ## Decision

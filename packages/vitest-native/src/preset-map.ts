@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { METRO_ASSET_EXTS } from "./native/assets.mjs";
+import { nodeRealpath, onForgetHeldPackage } from "./native/installed-realpath.mjs";
 import type * as Presets from "./presets/index.js";
 import type { PresetFactoryContext } from "./types.js";
 
@@ -234,8 +235,8 @@ export function libraryMockDir(mock: LibraryMock, root: string): string | null {
       const candidate = path.join(at, "node_modules", mock.pkg);
       if (fs.existsSync(path.join(candidate, "package.json"))) {
         // Node's spelling (fs.realpathSync): the directory require() loads the preset's
-        // package from.
-        const real = fs.realpathSync(candidate);
+        // package from, the test worker's held answer.
+        const real = nodeRealpath(candidate);
         const available =
           mock.available ??
           ((d: string) => fs.existsSync(path.join(d, mock.file)) && entryResolves(mock, root));
@@ -249,9 +250,15 @@ export function libraryMockDir(mock: LibraryMock, root: string): string | null {
   return dir;
 }
 // Asked by a preset's module on every test file; the installed packages do not change
-// during a run.
+// during a run, except where a worker finds a held answer gone (a package reinstalled):
+// then the directories inside that package are dropped and worked out again.
 // Per mock: each has its own file, entry and availability, and a package can have more than one.
-const mockDirs = new WeakMap<LibraryMock, Map<string, string | null>>();
+const mockDirs = new Map<LibraryMock, Map<string, string | null>>();
+onForgetHeldPackage((gone) => {
+  for (const byRoot of mockDirs.values()) {
+    for (const [key, dir] of byRoot) if (dir !== null && gone(dir)) byRoot.delete(key);
+  }
+});
 
 /** Whether `require` of the mock's entry from `root` resolves (an `exports` map can refuse it). */
 function entryResolves(mock: LibraryMock, root: string): boolean {

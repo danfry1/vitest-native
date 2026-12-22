@@ -43,7 +43,11 @@ import { nodeDispatch } from "../node-dispatch.mjs";
 import { fetchSync } from "./bridge-client.mjs";
 import { BRIDGE_PROVIDE_KEY } from "./bridge-server.mjs";
 import { rootSpellings, under } from "./root-spelling.mjs";
-import { createNativeOwnershipPolicy, parseNativeOwnershipManifest } from "./ownership.mjs";
+import {
+  createNativeOwnershipPolicy,
+  parseNativeOwnershipManifest,
+  workerPackageLookup,
+} from "./ownership.mjs";
 
 const worker = () => globalThis.__vitest_worker__;
 const evaluatedModules = () => worker()?.evaluatedModules;
@@ -103,6 +107,7 @@ export function isViteOwned(file) {
       reactNativeRoots: manifest?.reactNativeRoots ?? [],
       ecosystemPackages: manifest?.nodeTransformPackages ?? [],
       serverDepsInlineAll: manifest?.enforcement === "overridden-by-inline-all",
+      ...workerPackageLookup(),
     });
   }
   return policy.decideFile(file).owner !== "node";

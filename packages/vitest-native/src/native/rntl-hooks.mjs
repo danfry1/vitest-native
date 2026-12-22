@@ -35,10 +35,10 @@
 //
 // runExternalModule is Vitest's module-evaluator method in Vitest 5; if it goes
 // away, nothing is wrapped and tests-native/hot-jest-compat fails on the RNTL surface.
-import fs from "node:fs";
 import Module from "node:module";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { nodeRealpath } from "./installed-realpath.mjs";
 import { noteRntlEntryImported, RNTL_DONT_CLEANUP, RNTL_ENTRY } from "../rntl-support.mjs";
 
 const WRAPPED = Symbol.for("vitest-native.rntl-hooks");
@@ -60,8 +60,8 @@ function entryFile(id) {
 function cachedEntry(file) {
   if (Module._cache[file]) return file;
   try {
-    // Node's spelling (fs.realpathSync): the key Module._cache holds the file under.
-    const real = fs.realpathSync(file);
+    // Node's spelling (nodeRealpath): the key Module._cache holds the file under.
+    const real = nodeRealpath(file);
     return Module._cache[real] ? real : null;
   } catch {
     return null;

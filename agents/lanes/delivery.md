@@ -24,6 +24,7 @@ CI, scripts, dependencies, the build, changesets and releasing. This lane owns t
 ## Conventions
 - **Build with `bun run build`.** It runs `bun --bun tsdown`, then copies the static types and writes the build stamp.
 - **Pin npm through the setup action,** never with `npm install -g` in a workflow.
+- **A real app's code runs only in the containers `validation/corpus/host.sh` starts** (`corpus.yml`), with the flags and read-only mounts `tests/corpus-ci.test.ts` pins; its output comes back only through `corpus.mjs copy-out`. A workflow with `cache-mode: none` may try a cache save only to show it refused (`tests/ci-caches.test.ts`).
 - **Only `main` saves caches.** The setup action only restores them; a job that uses it passes its own `cache-scope` and ends with `./.github/actions/save-caches` (`tests/ci-caches.test.ts`).
 - **Changesets must pass `check-changeset`,** which decides when one is needed. `check-changeset.mjs --lint <file>` checks style; `check-changeset.mjs origin/main` checks the committed head, so run that after `git commit`.
 - **Build-file lists live in one place,** `scripts/verbatim-runtime.mjs`, shared by tsdown and the size check.
@@ -45,4 +46,4 @@ CI, scripts, dependencies, the build, changesets and releasing. This lane owns t
 
 ## Not ours (rerun once, then report)
 - CDN 404s right after a publish.
-- Cold-Babel 5 s timeouts, and slow Windows runners.
+- Cold-Babel 5 s timeouts, and slow Windows runners. A slow runner is slow before our code runs (restoring the bun cache takes several times longer than 15–30 s), and every test file slows, not one. The same tree's pull request run, which tests the merge ref, settles it if main has not moved since. The registry precompile warnings come from tests that drive the fallback, in every run on every OS, so they signal neither (#1008).

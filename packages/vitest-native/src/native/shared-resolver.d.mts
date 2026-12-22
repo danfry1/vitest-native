@@ -116,17 +116,22 @@ export declare function workerSharedResolver(
   options?: { shadowFile?: string | null; globalFolders?: boolean },
 ): SharedResolver;
 
-export declare function serializeResolutionAliases(
-  alias: unknown[],
-  root: string,
-): { entries: ResolutionAlias[]; skipped: string[] };
+export declare function serializeResolutionAliases(alias: unknown[]): {
+  entries: ResolutionAlias[];
+  skipped: string[];
+};
 
 export declare function aliasList(value: unknown): unknown[];
+
+export declare function mergedAliasList(testAlias: unknown, resolveAlias: unknown): unknown[];
 
 export declare function expandResolutionAlias(
   specifier: string,
   entries: ResolutionAlias[],
 ): string;
+export declare function compileResolutionAliases(
+  entries: ResolutionAlias[],
+): ((specifier: string) => string) | null;
 
 export declare function conditionsIn(options: string[]): string[];
 export declare function nodeOptionsList(value: unknown): string[];

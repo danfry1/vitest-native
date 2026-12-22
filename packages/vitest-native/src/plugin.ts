@@ -25,10 +25,9 @@ import { VitestNativeError, VitestNativeTypeError } from "./errors.mjs";
 import { assertSupportedNode } from "./node-range.js";
 import { presetFromModule } from "./preset-modules.mjs";
 import { BUILT_IN_PRESET } from "./presets/built-in.js";
-import { serializableAliases } from "./jest-compat/aliases.mjs";
 import { tsconfigPathAliases } from "./native/tsconfig-paths.mjs";
 import {
-  aliasList,
+  mergedAliasList,
   checkResolverInputs,
   identityKey,
   ownershipShadowFile,
@@ -1013,6 +1012,8 @@ const RN_EXPORT_NAMES = [
   "Easing",
   "I18nManager",
   "DeviceEventEmitter",
+  "useAppState",
+  "useVerticalBarEdgeIOS",
   "useColorScheme",
   "useWindowDimensions",
   // Native
@@ -2716,45 +2717,51 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
         fields.restoreMocks = true;
       }
       const env: Record<string, string> = {};
-      // jest.requireActual resolves through Node, which does not apply resolve.alias.
-      // Hand the serializable entries to the compat setup so an aliased specifier
-      // (`@/services/api`) reaches the same file the suite's imports do.
       const userAlias = (userConfig as { resolve?: { alias?: unknown } }).resolve?.alias;
-      const requireAliases = serializableAliases(userAlias, resolvedRoot);
-      // Where aliases point, for the closure walk: every resolve.alias entry, including
-      // the RegExp ones the compat layer above cannot apply, then tsconfig `paths`.
+      // Where aliases point, for the closure walk: every resolve.alias entry, then
+      // tsconfig `paths`.
       const aliasTargets = aliasReachedPaths(userAlias, resolvedRoot);
       // tsconfig `paths` too, whenever Vite resolves them for imports: the user turned
       // `resolve.tsconfigPaths` on, or the plugin does for an Expo project (below).
       const userTsconfigPaths = (userConfig.resolve as { tsconfigPaths?: unknown } | undefined)
         ?.tsconfigPaths;
-      if (userTsconfigPaths === true || expoTsconfigPaths(resolvedRoot, userTsconfigPaths)) {
-        const pathAliases = tsconfigPathAliases(resolvedRoot).entries;
-        requireAliases.entries.push(...pathAliases);
-        aliasTargets.push(
-          ...pathAliases.map(([, target]) => target).filter((target) => path.isAbsolute(target)),
-        );
-      }
+      const pathAliases =
+        userTsconfigPaths === true || expoTsconfigPaths(resolvedRoot, userTsconfigPaths)
+          ? tsconfigPathAliases(resolvedRoot).entries
+          : [];
+      aliasTargets.push(
+        ...pathAliases.map(([, target]) => target).filter((target) => path.isAbsolute(target)),
+      );
+      // Every alias the project's imports see, in Vite's order: `test.alias` and
+      // `resolve.alias` as Vite merges them (mergedAliasList), then tsconfig `paths` (as
+      // wildcard prefixes, whose match differs from a Vite string alias). Node applies them
+      // to what project files require, as Vite does to what they import (native/hooks.mjs),
+      // and jest.requireActual too (#978). One that cannot cross into a worker (a custom
+      // resolver, a function replacement) is listed as skipped, for the error that
+      // explains a miss.
+      const nodeAliases = serializeResolutionAliases(
+        mergedAliasList((userConfig as { test?: { alias?: unknown } }).test?.alias, userAlias),
+      );
+      nodeAliases.entries.push(
+        ...pathAliases
+          .sort((a, b) => b[0].length - a[0].length)
+          // Marked as tsconfig's own kinds, not Vite string aliases: Vite applies
+          // tsconfig paths after the plugins, so its realm must still apply them.
+          .map(([find, replacement]): ResolutionAlias => [
+            find.endsWith("/") ? { prefix: find } : { exact: find },
+            replacement,
+          ]),
+      );
       // Under experimental.ownershipModel the resolver's record below is the only one.
       if (!(ownershipModel && engine === "native")) {
-        if (requireAliases.entries.length > 0) fields.requireAliases = requireAliases.entries;
-        if (requireAliases.skipped.length > 0)
-          fields.requireAliasesSkipped = requireAliases.skipped;
+        if (nodeAliases.entries.length > 0) fields.requireAliases = nodeAliases.entries;
+        if (nodeAliases.skipped.length > 0) fields.requireAliasesSkipped = nodeAliases.skipped;
       }
       if (ownershipModel && engine === "native") {
         fields.ownershipModel = ownershipModel;
-        // Every alias the project's imports see, in Vite's order: `test.alias` first,
-        // then `resolve.alias`, then tsconfig `paths` (as wildcard prefixes, whose match
-        // differs from a Vite string alias). One that cannot cross into a worker (a
-        // custom resolver, a function replacement) is refused by name: under the flag
-        // the realms must resolve alike, and Node could not apply it.
-        const shared = serializeResolutionAliases(
-          [
-            ...aliasList((userConfig as { test?: { alias?: unknown } }).test?.alias),
-            ...aliasList(userConfig.resolve?.alias),
-          ],
-          resolvedRoot,
-        );
+        // Under the flag the realms must resolve alike, so an alias Node could not apply
+        // is refused by name.
+        const shared = nodeAliases;
         if (shared.skipped.length > 0) {
           throw new VitestNativeTypeError(
             "INVALID_OPTION",
@@ -2762,18 +2769,6 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
               .map((find) => `"${find}"`)
               .join(", ")} in Node's loaders (a custom resolver, or a replacement that ` +
               `is not a string). Rewrite it as a string or RegExp alias, or leave the flag off.`,
-          );
-        }
-        if (userTsconfigPaths === true || expoTsconfigPaths(resolvedRoot, userTsconfigPaths)) {
-          shared.entries.push(
-            ...tsconfigPathAliases(resolvedRoot)
-              .entries.sort((a, b) => b[0].length - a[0].length)
-              // Marked as tsconfig's own kinds, not Vite string aliases: Vite applies
-              // tsconfig paths after the plugins, so its realm must still apply them.
-              .map(([find, replacement]): ResolutionAlias => [
-                find.endsWith("/") ? { prefix: find } : { exact: find },
-                replacement,
-              ]),
           );
         }
         pendingResolverInputs.set(directoryKey(resolvedRoot), {
@@ -2786,15 +2781,18 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       }
       const reactNativeVersion = resolvePackageVersion("react-native", resolvedRoot);
       if (reactNativeVersion) fields.reactNativeVersion = reactNativeVersion;
-      // The native modules a device would have registered, read once here from the
-      // installed React Native rather than by every worker (see native-modules.mjs).
+      // Both engines guard ownership: the native engine per file (native/ownership-ledger.mjs),
+      // the mock engine per installed package (mock-package-ledger.mjs).
+      const guard = ownershipGuardConfig(options, resolvedRoot);
+      fields.ownershipGuard = guard;
       if (engine === "native") {
+        // The native guard's allow list, summarised after the run (OwnershipSummaryReporter).
+        ownershipAllow.set(resolvedRoot, guard.allow);
+        // The native modules a device would have registered, read once here from the
+        // installed React Native rather than by every worker (see native-modules.mjs).
         fields.knownNativeModules = knownNativeModulesFor(resolvedRoot);
         fields.nativeModuleSpecs = nativeModuleSpecsFor(resolvedRoot);
         if (options?.nativeModules === "permissive") fields.nativeModules = "permissive";
-        const guard = ownershipGuardConfig(options, resolvedRoot);
-        ownershipAllow.set(resolvedRoot, guard.allow);
-        fields.ownershipGuard = guard;
         fields.expoSdks = [SUPPORTED_EXPO_SDKS.minimum, SUPPORTED_EXPO_SDKS.maximum];
       }
       // Asset extensions for the Node require hook (matches the Vite graph): a CJS
@@ -3352,11 +3350,6 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
       }
 
       // --- mock engine (existing behaviour) ---
-      if (options?.ownership !== undefined) {
-        console.warn(
-          `[vitest-native] 'ownership' only applies to engine:'native' (resolved engine: '${engine}'); ignoring. The mock engine has one module system.`,
-        );
-      }
       if (hotRuntimeRequested && hotRuntimeExplicit) {
         console.warn(
           `[vitest-native] 'hotRuntime' only applies to engine:'native' (resolved engine: '${engine}'); ignoring.`,
@@ -4344,6 +4337,14 @@ export function reactNative(options?: VitestNativeOptions): Plugin {
           `react-native through Node's require, which a VM pool's context does not route ` +
           `to the React Native mock. Use 'threads' (the default) or 'forks', or turn the ` +
           `preset off: reactNative({ presets: { skia: false } }).`,
+      );
+    }
+    // The mock engine's package check listens on the same hooks, so it sees nothing here.
+    if (options?.ownership !== undefined && !nativeRoots.has(root) && isVmPool(pool)) {
+      console.warn(
+        `[vitest-native] 'ownership' has no effect on the '${pool}' pool: Node's module hooks, ` +
+          `which the check needs, don't run in a VM pool's context, so a package loaded twice ` +
+          `is not reported. Use 'threads' (the default) or 'forks' to check for it.`,
       );
     }
     const selection = hotSelections.get(root);

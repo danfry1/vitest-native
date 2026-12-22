@@ -252,10 +252,10 @@ jobs:
           # facades depend on that load result (generationFacade in native/loader.mjs).
           - os: ubuntu-latest
             node-version: '24'
-          # Node 26 is the active LTS line (26.13.0, October 2026), so it runs the full
+          # Node 26 is the active LTS line (26.15.0, December 2026), so it runs the full
           # gate too: the loader hooks' behaviour has changed between Node lines before.
           - os: ubuntu-latest
-            node-version: 26.13.0
+            node-version: 26.15.0
 
     steps:
       - name: Record the job's start time
@@ -419,7 +419,7 @@ jobs:
         # Omits each per-file restore in turn and requires the isolation suite to fail
         # naming it, so a restore that stops being checked is caught. Fourteen suite
         # runs, so one Linux leg on the newest Node line carries it.
-        if: runner.os == 'Linux' && matrix.node-version == '26.13.0' && needs.classify.outputs.native != 'false'
+        if: runner.os == 'Linux' && matrix.node-version == '26.15.0' && needs.classify.outputs.native != 'false'
         shell: bash
         run: node packages/vitest-native/scripts/ci/with-deadline.mjs 300 -- bun run --filter vitest-native test:native:hot:state-manifest
 
@@ -625,7 +625,7 @@ jobs:
           persist-credentials: false
 
       # release.yml's setup-node pin and Node version.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           package-manager-cache: false
           node-version: 22.22.3

@@ -827,8 +827,7 @@ function manifestsFrom(projectRoot: string): { dir: string; manifest: Record<str
 
 /**
  * The paths a `resolve.alias` config points into, whatever each entry's `find` is: a
- * string, or a RegExp (an alias Vite applies to imports, which `jest.requireActual`
- * cannot, so serializableAliases leaves it out of the compat layer's list). These seed
+ * string, or a RegExp. These seed
  * the closure walk through the workspace members that contain them (ReachedPackages).
  *
  * A replacement may substitute part of the match (`/abs/packages/ui/src$1`): only the

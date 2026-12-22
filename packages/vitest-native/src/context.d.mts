@@ -19,7 +19,7 @@ export interface ProjectContextFields {
   hotReleaseGenerations?: boolean;
   registry?: string;
   /** A registry compiling in the background on a cache miss (see activeRegistry). */
-  registryPending?: { file: string; since: number };
+  registryPending?: { file: string; since: number; handoff?: string };
   /** The library registry layered on `registry` (registry.mjs, buildLibraryRegistry). */
   libraryRegistry?: string;
   ownership?: Record<string, unknown>;
@@ -33,7 +33,8 @@ export interface ProjectContextFields {
    * run as published (#883).
    */
   scanFoundDependencies?: [string, string, string][];
-  requireAliases?: [string, string][];
+  /** The project's aliases, in Vite's order (serializeResolutionAliases), with the flag off. */
+  requireAliases?: import("./native/shared-resolver.mjs").ResolutionAlias[];
   /** The project sets test.restoreMocks: jest-compat restores jest.replaceProperty() before each test. */
   restoreMocks?: true;
   requireAliasesSkipped?: string[];
@@ -64,6 +65,10 @@ export declare function ensureProjectContext(ref: string, fields: ProjectContext
 export declare function projectContext(ref?: string): Readonly<ProjectContextFields> | null;
 export declare function requireProjectContext(ref?: string): Readonly<ProjectContextFields>;
 export declare function activeRegistry(
+  context: Readonly<ProjectContextFields> | null,
+): string | null;
+export declare function registryKeyOf(dir: string, file: unknown, prefix: string): string | null;
+export declare function activeLibraryRegistry(
   context: Readonly<ProjectContextFields> | null,
 ): string | null;
 export declare function markBootContext(ref?: string): void;

@@ -13,7 +13,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
-// @ts-expect-error — runtime .mjs, no types
 import { holdForThisWorker, nodeRealpath } from "../src/native/installed-realpath.mjs";
 
 // This file stands for a test worker, whose entry turns holding on.
@@ -216,13 +215,14 @@ it("gives fs.realpathSync's answer for every path of every generated install", (
   expect(compared).toBeGreaterThan(installed);
 }, 60_000); // About 1 s here; a Windows runner's filesystem calls are many times slower.
 
-it("resolves `..` after a symlinked directory by name, as fs.realpathSync does", () => {
+it("resolves `..` after a symlinked directory as fs.realpathSync does", () => {
   // node_modules/link -> ../elsewhere/inner. Both node_modules/a/f.js and elsewhere/a/f.js
-  // exist, so node_modules/link/../a/f.js has a wrong answer to give: the link target's
-  // parent's a/f.js. fs.realpathSync resolves `..` by name first.
+  // exist, so node_modules/link/../a/f.js has two possible answers. Node 26.14 and later
+  // follow the link and give elsewhere's, except on Windows; earlier versions resolve `..`
+  // by name first and give node_modules'. nodeRealpath gives whichever fs does.
   const root = path.join(scratch, "detour");
   const nm = path.join(root, "app", "node_modules");
-  const byName = write(path.join(nm, "a", "f.js"));
+  write(path.join(nm, "a", "f.js"));
   write(path.join(root, "elsewhere", "a", "f.js"));
   fs.mkdirSync(path.join(root, "elsewhere", "inner"), { recursive: true });
   linkDir(path.join(root, "elsewhere", "inner"), path.join(nm, "link"));
@@ -233,7 +233,6 @@ it("resolves `..` after a symlinked directory by name, as fs.realpathSync does",
       ...outcome(fs.realpathSync, file),
     });
   }
-  expect(nodeRealpath(asked)).toBe(fs.realpathSync(byName));
 });
 
 it("gives fs.realpathSync's answer for each named shape, asked in either order", () => {

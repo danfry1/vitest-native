@@ -19,6 +19,7 @@ import {
   workerSharedResolver,
   resolverInputsHash,
   serializeResolutionAliases,
+  mergedAliasList,
 } from "../src/native/shared-resolver.mjs";
 import { reactNative } from "../src/index.js";
 import { runPluginConfig } from "./plugin-config.js";
@@ -622,6 +623,10 @@ describe("aliases", () => {
       { find: "@/components", replacement: "/fixture/ui" },
       { find: /^#([^/]+)\/(.*)$/, replacement: "/fixture/packages/$1/src/$2" },
       { find: "~/", replacement: "/fixture/app" },
+      // Both ending in `/`: Vite drops it from each (normalizeSingleAlias), so `~node/a`
+      // matches. A relative replacement stays text, for the importer to resolve.
+      { find: "~node/", replacement: "/fixture/tsl/" },
+      { find: "rel-a", replacement: "./rel" },
     ];
     const config = await resolveConfig(
       { configFile: false, root: import.meta.dirname, resolve: { alias: aliases } },
@@ -630,13 +635,16 @@ describe("aliases", () => {
     const plugin = config.plugins.find((p: { name: string }) => p.name === "alias");
     const hook =
       typeof plugin.resolveId === "function" ? plugin.resolveId : plugin.resolveId.handler;
-    const serial = serializeResolutionAliases(aliases, import.meta.dirname).entries;
+    const serial = serializeResolutionAliases(aliases).entries;
     const requests = [
       "@/components/Button",
       "@/services/api",
       "#ui/button",
       "#ui/button",
       "~/screens/Home",
+      "~node/a",
+      "~node/",
+      "rel-a/x",
       "@scope/package",
       "plain",
     ];
@@ -657,12 +665,45 @@ describe("aliases", () => {
     }
   });
 
+  it("merge test.alias and resolve.alias in the order Vite's mergeConfig gives", async () => {
+    const req = createRequire(path.resolve(import.meta.dirname, "../package.json"));
+    const { mergeConfig } = await import(pathToFileURL(req.resolve("vite")).href);
+    // Vitest's own config plugin moves `test.alias` into `resolve.alias` this way.
+    const viteOrder = (testAlias: unknown, resolveAlias: unknown) =>
+      mergeConfig({ resolve: { alias: resolveAlias } }, { resolve: { alias: testAlias } }).resolve
+        .alias as Array<{ find: unknown; replacement: unknown }> | Record<string, string>;
+    const shapes: Array<[unknown, unknown]> = [
+      // Two objects: resolve.alias's keys first, a key in both takes test.alias's value.
+      [
+        { "@t": "/t", "@both": "/from-test" },
+        { "@r": "/r", "@both": "/from-resolve" },
+      ],
+      [[{ find: "@t", replacement: "/t" }], [{ find: "@r", replacement: "/r" }]],
+      [{ "@t": "/t" }, [{ find: "@r", replacement: "/r" }]],
+      [[{ find: "@t", replacement: "/t" }], { "@r": "/r" }],
+    ];
+    for (const [testAlias, resolveAlias] of shapes) {
+      const vite = viteOrder(testAlias, resolveAlias);
+      const asList = Array.isArray(vite)
+        ? vite.map(({ find, replacement }) => [find, replacement])
+        : Object.entries(vite);
+      expect(
+        (
+          mergedAliasList(testAlias, resolveAlias) as Array<{ find: unknown; replacement: unknown }>
+        ).map(({ find, replacement }) => [find, replacement]),
+      ).toEqual(asList);
+    }
+    expect(mergedAliasList({ "@t": "/t", "@both": "/x" }, { "@r": "/r", "@both": "/y" })).toEqual([
+      { find: "@r", replacement: "/r" },
+      { find: "@both", replacement: "/x" },
+      { find: "@t", replacement: "/t" },
+    ]);
+  });
+
   it("lists an alias a worker could not apply", () => {
     expect(
-      serializeResolutionAliases(
-        [{ find: "x", replacement: "/y", customResolver: () => null }],
-        "/root",
-      ).skipped,
+      serializeResolutionAliases([{ find: "x", replacement: "/y", customResolver: () => null }])
+        .skipped,
     ).toEqual(["x"]);
   });
 });

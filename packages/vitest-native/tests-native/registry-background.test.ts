@@ -71,6 +71,7 @@ function project(
   files = ["a.test.mjs"],
   test: Record<string, unknown> = {},
   plugin = BACKGROUND,
+  prelude = "",
 ) {
   const root = path.join(scratch, `p${count++}`);
   for (const name of ["react", "react-native", "@babel/core", "@react-native/babel-preset"]) {
@@ -91,6 +92,7 @@ function project(
     `import { reactNative } from ${JSON.stringify(pathToFileURL(path.join(packageRoot, "dist/index.mjs")).href)};\n` +
       `import { _setRegistryBuildOptions } from ${JSON.stringify(registryProcessUrl)};\n` +
       `_setRegistryBuildOptions({ compilerDelayMs: Number(process.env.${DELAY}) || 0 });\n` +
+      prelude +
       `export default { plugins: [reactNative(${plugin})], test: ${JSON.stringify({
         globals: true,
         include: ["*.test.mjs"],
@@ -282,6 +284,34 @@ describe("native engine: the registry builds in the background on a cold cache",
     expect(next.code, next.output).toBe(0);
     expect(records(p.out).at(-1)).toEqual({ installed: true, before: false });
   }, 180_000);
+
+  it("hands later files a registry built under another key than this process looked for (#542)", async () => {
+    // A resolver patch in the Vitest process: it answers react-native with the same file
+    // under the project's link to it, where plain Node answers its real path. The
+    // compiler child keys the build by the real path, so this process's own lookup
+    // misses on every run; the child finds its build, and the workers must get that.
+    const prelude =
+      `import Module from "node:module";\nimport fs from "node:fs";\nimport path from "node:path";\n` +
+      `const linked = path.join(process.cwd(), "node_modules", "react-native");\n` +
+      `const real = fs.realpathSync(linked);\n` +
+      `const resolveFilename = Module._resolveFilename;\n` +
+      `Module._resolveFilename = function (request, ...rest) {\n` +
+      `  const file = resolveFilename.call(this, request, ...rest);\n` +
+      `  return request === "react-native" ? path.join(linked, path.relative(real, file)) : file;\n` +
+      `};\n`;
+    const p = project(["a.test.mjs", "b.test.mjs"], {}, BACKGROUND, prelude);
+    const first = await start(p, { PROBE_WAIT: "1" }).done;
+    expect(first.code, first.output).toBe(0);
+    expect(published(p.root)).toBe(true);
+    // The next run: the first file is held long enough for the child to answer.
+    const next = await start(p, { PROBE_HOLD_MS: "4000", PROBE_HOLD: path.join(p.root, "held") }).done;
+    expect(next.code, next.output).toBe(0);
+    expect(records(p.out).at(-1), next.output).toEqual({ installed: true, before: false });
+    expect(next.output).not.toContain("could not precompile");
+    // Its hand-off file goes with the process.
+    expect(fs.readdirSync(registryDir(p.root)).filter((f) => f.includes(".run-"))).toEqual([]);
+    if (posix) expect(await settled(next.pid)).toEqual([]);
+  }, 240_000);
 
   it("finishes the build at close so the next run is warm", async () => {
     const p = project();

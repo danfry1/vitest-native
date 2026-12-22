@@ -5,7 +5,12 @@
 import fs from "node:fs";
 import { Worker } from "node:worker_threads";
 import { readInput } from "./bounded-process.mjs";
-import { buildLibraryRegistry, buildRegistry } from "./registry.mjs";
+import {
+  buildLibraryRegistry,
+  buildRegistry,
+  libraryRegistryLocation,
+  registryLocation,
+} from "./registry.mjs";
 
 // A watchdog thread ends this process if its parent dies or it runs longer than the
 // parent would ever wait (registry-process.mjs gives it 120 s), not counting time the
@@ -32,8 +37,13 @@ try {
   const { testDelayMs, ...options } = readInput();
   if (testDelayMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, testDelayMs);
   const started = performance.now();
+  // Keyed by this process's own inputs, which are the ones the build reads, and returned:
+  // the parent reads the registry where it was built, even when its own resolution of
+  // React Native differs (a resolver patch in its process, #542).
+  const location = registryLocation(options);
   const registryFile = buildRegistry({
     ...options,
+    location,
     diagnostics: false,
     failOnError: true,
   });
@@ -46,11 +56,14 @@ try {
   // The library registry is layered on React Native's and built in the same child,
   // after it. Its failure is reported apart, so it never costs React Native's.
   let libraryRegistryFile = null;
+  let libraryLocation = null;
   let libraryError;
   if (registryFile && (options.libraryEntries?.length ?? 0) > 0) {
     try {
+      libraryLocation = libraryRegistryLocation(options);
       libraryRegistryFile = buildLibraryRegistry({
         ...options,
+        location: libraryLocation,
         diagnostics: false,
         failOnError: true,
       });
@@ -61,7 +74,9 @@ try {
   respond({
     ok: registryFile !== null,
     registryFile,
+    location,
     libraryRegistryFile,
+    libraryLocation,
     libraryError,
     count,
     durationMs: Math.round(performance.now() - started),
