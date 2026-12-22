@@ -207,7 +207,7 @@ describe("transform disk cache", () => {
   );
 
   it("compiles a file again when its cache entry is empty", () => {
-    // What a process killed mid-write left behind when two threads shared a temporary name.
+    // What a crash mid-write leaves behind.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-empty-entry-"));
     try {
       const file = path.join(dir, "mod.js");
@@ -218,6 +218,31 @@ describe("transform disk cache", () => {
       const out = transformRN(file, src, projectRoot);
       expect(out).toContain("module.exports");
       expect(fs.readFileSync(entry, "utf8")).toBe(out);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("serves a file of types from the cache, though it compiles to nothing", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-types-only-"));
+    try {
+      const file = path.join(dir, "types.ts");
+      const src = `// ${crypto.randomUUID()}\nexport type A = string;`;
+      fs.writeFileSync(file, src);
+      const out = transformRN(file, src, projectRoot);
+      expect(out.trim()).toBe("");
+      // The next worker, with nothing in memory: a miss would compile and write it again.
+      vi.resetModules();
+      const next = (await import("../src/native/transform.mjs")) as {
+        transformRN: typeof transformRN;
+      };
+      const write = vi.spyOn(fs, "writeFileSync");
+      try {
+        expect(next.transformRN(file, src, projectRoot)).toBe(out);
+        expect(write).not.toHaveBeenCalled();
+      } finally {
+        write.mockRestore();
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
