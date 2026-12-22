@@ -4,26 +4,43 @@ next: '0.17'
 
 # Roadmap
 
-This page says where vitest-native is heading. These are goals, not promises: a goal ships once it
-is measured and checked against real apps, and not before. The issues behind each goal, and how
-far along they are, are on the [GitHub milestones](https://github.com/danfry1/vitest-native/milestones).
+vitest-native aims to be the best way to test React Native: you add it to a suite, trust what it
+tells you, and get the answer quickly, in that order. These are goals, not promises: a goal ships
+once it is measured and checked against real apps, and not before. The issues behind each goal,
+and how far along they are, are on the
+[GitHub milestones](https://github.com/danfry1/vitest-native/milestones).
 
 ## Next: 0.17
 
-0.17 has two goals, and nothing else is in its scope.
+**Add it to your suite and trust the result.**
 
-- **A warm run close to Jest's speed on large suites.** Each step removes work a run repeats, such
-  as looking up or reading the same file again. Correctness never trades for speed. The 0.17
-  release page will report what was measured against Jest, and how; this page quotes no number
-  before then.
-- **One owner per package by default.** Under the native engine, a package can load twice in one
-  test file, once through Vite and once through Node's `require`, and a `vi.mock` may not reach
-  the second copy (see [what `vi.mock` reaches](/guide/mocking#what-vi-mock-reaches)). The goal
-  is that each package loads once and every mock reaches it, as under Jest, with an option to keep
-  today's behaviour. It becomes the default only if it passes its comparison on real apps and is
-  no slower.
+- **Libraries behave as they do in your app.** react-native-svg runs as itself under the native
+  engine instead of a hand-written stand-in, and every export of React Native reaches the
+  libraries that use it.
+- **No test file affects the next one.** Under the opt-in [hot runtime](/guide/hot-runtime),
+  matchers and React Native Testing Library options set in one file no longer reach later files.
+- **Docs that match what you installed.** This site will describe the released version, and the
+  setup pages, `init` and `doctor` will give the same advice.
+- **Speed you can check.** Warm runs of large suites get faster by not repeating work, and never
+  by giving up correctness. The 0.17 release page will report what was measured against Jest, and
+  how; this page quotes no number before then.
 
 Follow the work on the [0.17.0 milestone](https://github.com/danfry1/vitest-native/milestone/7).
+
+## Then: 0.18
+
+**Mocks and libraries work as you expect.**
+
+- **A mock reaches every copy of a package.** Under the native engine, a package can load twice in
+  one test file, once through Vite and once through Node's `require`, and a `vi.mock` may not
+  reach the second copy (see [what `vi.mock` reaches](/guide/mocking#what-vi-mock-reaches)). The
+  goal is that each package loads once, as under Jest. It becomes the default only if it passes
+  its comparison on real apps and is no slower.
+- **Real libraries before stand-ins.** Where a library can run as itself, it should. Reanimated is
+  next: whether the real library should be the default, in place of its mock.
+- **Tests for a development build.** An option to make a native module read as absent, so a suite
+  can model a development build instead of Expo Go
+  ([#418](https://github.com/danfry1/vitest-native/issues/418)).
 
 ## After that: the hot runtime by default
 
