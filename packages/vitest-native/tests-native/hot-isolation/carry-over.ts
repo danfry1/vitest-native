@@ -3,18 +3,18 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { threadId } from "node:worker_threads";
-import { configure, render, resetToDefaults, screen } from "@testing-library/react-native";
+import { configure, render, screen } from "@testing-library/react-native";
 import * as imported from "dispatch-cycle-lib";
 import { createElement } from "react";
 import { Text } from "react-native";
 import { afterAll, expect, it } from "vitest";
 
 // Shared by 21/22 here (hot) and the carry-over pair in hot-fresh-runtime (freshRuntime):
-// state the hot runtime keeps from one file to the next, listed under "Known
-// differences" in website/guide/hot-runtime.md. These pin today's behaviour, not the
-// goal: the per-file isolation that fixes them (#725) turns a test red, and its line
-// leaves the guide in the same change. Each file reads what an earlier one left, then
-// leaves the same behind; whichever runs second asserts it saw it, then cleans up.
+// state that crosses, or once crossed, from one file to the next. The package instances
+// still do and are listed under "Known differences" in website/guide/hot-runtime.md: that
+// test pins today's behaviour, not the goal, so the isolation that fixes it (#725) turns it
+// red, and its line leaves the guide in the same change. Each file reads what an earlier
+// one left, then leaves the same behind; whichever runs second checks what it saw.
 const req = createRequire(import.meta.url);
 const seen = Symbol.for("vn.carry-over.marked");
 
@@ -34,7 +34,7 @@ function claimFirst(): string | null {
 
 type Fn = (() => string) & { [seen]?: true };
 
-export async function carryOver({ fresh = false } = {}) {
+export async function carryOver() {
   const previous = claimFirst();
   const required = req("dispatch-cycle-lib") as { fn: Fn };
   const importedFn = imported.fn as Fn;
@@ -57,11 +57,8 @@ export async function carryOver({ fresh = false } = {}) {
   const second = previous !== null;
   if (second) {
     fs.rmSync(marker, { force: true });
-    // Undo what can be undone for later files on the worker. resetToDefaults() matters
-    // only under hot, where RNTL stays loaded; Vitest has no public way to remove a
-    // matcher.
+    // For later files on the worker.
     afterAll(() => {
-      resetToDefaults();
       delete required.fn[seen];
       delete importedFn[seen];
     });
@@ -69,15 +66,16 @@ export async function carryOver({ fresh = false } = {}) {
 
   // Exactly one file of the pair takes each path. A file that took the first path finds
   // nothing left behind, so if both did, the later one fails here: it sees the earlier
-  // file's required mark and matcher, which both modes keep.
+  // file's required mark, which both modes keep.
   it("runs as one file of a pair in one worker", () => {
     if (second) expect(previous).toBe(String(threadId));
-    else expect({ hiddenFound, matcherKept, requiredKept, importKept }).toEqual({
-      hiddenFound: false,
-      matcherKept: false,
-      requiredKept: false,
-      importKept: false,
-    });
+    else
+      expect({ hiddenFound, matcherKept, requiredKept, importKept }).toEqual({
+        hiddenFound: false,
+        matcherKept: false,
+        requiredKept: false,
+        importKept: false,
+      });
   });
 
   it("finds the hidden element once this file calls configure()", () => {
@@ -91,12 +89,11 @@ export async function carryOver({ fresh = false } = {}) {
     expect(importKept, "the imported instance is new").toBe(false);
   });
 
-  // freshRuntime loads RNTL again for every file, so its configuration starts over.
-  it(`RNTL configure() in an earlier file ${fresh ? "does not apply" : "still applies"} (#807)`, () => {
-    if (second) expect(hiddenFound).toBe(!fresh);
+  it("RNTL configure() in an earlier file does not apply (#807)", () => {
+    expect(hiddenFound).toBe(false);
   });
 
-  it("a matcher an earlier file added with expect.extend is still there (#808)", () => {
-    if (second) expect(matcherKept).toBe(true);
+  it("a matcher an earlier file added with expect.extend is gone (#808)", () => {
+    expect(matcherKept).toBe(false);
   });
 }
