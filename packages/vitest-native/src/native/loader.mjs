@@ -160,11 +160,12 @@ const generationOf = () => (genView ? Atomics.load(genView, 0) : 0);
 // CommonJS entry, and Node's ESM registry would otherwise keep the previous file's
 // copy behind every `import` of it. Any other file outside node_modules is the
 // project's own source, which Vite owns, or this engine and the test stack in-repo,
-// which must stay resident, so nothing else there is stamped. A workspace package
-// named like a resident one (a vendored fork of React, React Native, the testing
-// library or the test stack) stays resident, as it would under node_modules; its name
-// is the Node-loaded package whose directory, already looked up by the policy, holds
-// the file. The answer depends only on the path, so it is kept per file.
+// which must stay resident, so nothing else there is stamped, except a vendored React
+// Native, which runs again per file as an installed one does (versionable). A workspace
+// package named like a resident one (a vendored fork of React, the testing library or
+// the test stack) stays resident, as it would under node_modules; its name is the
+// Node-loaded package whose directory, already looked up by the policy, holds the file.
+// The answer depends only on the path, so it is kept per file.
 const workspaceStamp = new Map();
 function nodeOwnedPerFile(file) {
   let stamp = workspaceStamp.get(file);
@@ -187,12 +188,11 @@ function nodeOwnedPerFile(file) {
 function versionable(url) {
   if (!genView || !url.startsWith("file:")) return false;
   const norm = fileURLToPath(url).replace(/\\/g, "/");
+  // React Native runs again for every file (its registry is reset, registry.mjs), so an
+  // unstamped import would keep the first file's module beside the one a require() gets.
+  if (ownershipPolicy().isReactNativeFile(norm)) return true;
   if (!NODE_MODULES_PATH.test(norm)) return nodeOwnedPerFile(norm);
-  // React Native itself is preloaded once per worker and shared deliberately —
-  // re-instantiating it per file would undo the reason the worker stays warm.
-  if (ownershipPolicy().isReactNativeFile(norm) || isRuntimeResidentFile(norm)) return false;
-  if (isTestRuntimeResidentFile(norm)) return false;
-  return true;
+  return !isRuntimeResidentFile(norm) && !isTestRuntimeResidentFile(norm);
 }
 
 let SHARED_RESOLVER = null;
