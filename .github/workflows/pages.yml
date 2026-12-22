@@ -37,17 +37,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     permissions:
-      pages: write
-      id-token: write
+      contents: read
+      pages: read
 
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,5 +72,21 @@ jobs:
         with:
           path: ${{ inputs.full_site && 'website/.vitepress/dist' || format('{0}/redirect-site', runner.temp) }}
 
+  # A job of its own, as in GitHub's Pages starter workflow: straight after the upload,
+  # deploy-pages can look for the artifact before GitHub lists it, and fail with "No
+  # artifacts named github-pages" (actions/deploy-pages#451). Only this job can write to Pages.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
