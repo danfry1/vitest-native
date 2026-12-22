@@ -21,7 +21,7 @@ export default {
     h(DefaultTheme.Layout, null, {
       'nav-bar-title-after': () => h(SiteVersion),
       'doc-before': () => h(UnreleasedNote),
-      'home-hero-before': () => h(UnreleasedNote),
+      'home-hero-before': () => h(UnreleasedNote, { class: 'on-home' }),
       'home-hero-actions-after': () => [h(HeroInstall), h(SupportLine)],
       'home-hero-image': () => h(HeroDemo),
     }),

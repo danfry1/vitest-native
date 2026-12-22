@@ -79,13 +79,14 @@ export function publishLiveDocs({ cwd, latest, ref = "" }) {
   }
 }
 
-/**
- * What is wrong with the public site's front page for a release, or null. The page names its
- * version from 0.17.0 (website/.vitepress/theme/components/SiteVersion.vue).
- */
+/** Whether a release's site shows its version: from 0.17.0, in SiteVersion.vue. */
+export function namesItsVersion(release) {
+  const [major, minor] = release.split(".").map(Number);
+  return major > 0 || minor >= 17;
+}
+
+/** What is wrong with the public site's front page for a release, or null. */
 export function siteProblem(html, latest) {
-  const [major, minor] = latest.split(".").map(Number);
-  if (major === 0 && minor < 17) return null;
   const shown = /class="site-version"[^>]*>([^<]*)</.exec(html)?.[1] ?? "no version";
   return shown === `v${latest}` ? null : `The public site shows ${shown}, but npm's latest is ${latest}.`;
 }
@@ -97,7 +98,11 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   if (!response.ok) throw new Error(`${REGISTRY}: HTTP ${response.status}`);
   const { version } = await response.json();
   const did = publishLiveDocs({ cwd: process.cwd(), latest: version, ref });
-  if (did === "current") {
+  // FETCH_HEAD is the branch, which was current. Vercel needs a few minutes to build a new one.
+  const age = () =>
+    Date.now() / 1000 -
+    Number(execFileSync("git", ["log", "-1", "--format=%ct", "FETCH_HEAD"], { encoding: "utf8" }));
+  if (did === "current" && !ref && namesItsVersion(version) && age() > 15 * 60) {
     const site = await fetch(SITE_URL, { signal: AbortSignal.timeout(30_000) });
     if (!site.ok) throw new Error(`${SITE_URL}: HTTP ${site.status}`);
     const problem = siteProblem(await site.text(), version);

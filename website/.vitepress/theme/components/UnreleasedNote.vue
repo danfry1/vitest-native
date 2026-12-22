@@ -19,6 +19,16 @@ import { data } from '../../version.data'
   line-height: 1.6;
   background: var(--vp-c-bg-soft);
 }
+/* The home page has no column around it. */
+.unreleased.on-home {
+  max-width: 1152px;
+  margin: 24px;
+}
+@media (min-width: 1248px) {
+  .unreleased.on-home {
+    margin: 24px auto;
+  }
+}
 .unreleased a {
   color: var(--vp-c-brand-1);
   text-decoration: underline;
