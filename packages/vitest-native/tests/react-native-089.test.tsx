@@ -4,7 +4,8 @@ import { act, render, screen } from "@testing-library/react-native";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as RN from "react-native";
 
-const { AccessibilityInfo, AppState, StatusBar, Text, useAppState, useVerticalBarEdgeIOS } = RN as any;
+const { AccessibilityInfo, AppState, StatusBar, Text, useAppState, useVerticalBarEdgeIOS } =
+  RN as any;
 
 beforeEach(() => AppState._reset());
 
@@ -47,6 +48,7 @@ describe("AccessibilityInfo", () => {
     // Exported before 0.89, and missing from the mock until now.
     "isHighTextContrastEnabled",
     "isDarkerSystemColorsEnabled",
+    "isAccessibilityServiceEnabled",
   ])("%s resolves to false", async (name) => {
     await expect(AccessibilityInfo[name]()).resolves.toBe(false);
   });
