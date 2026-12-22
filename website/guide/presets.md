@@ -39,7 +39,7 @@ export default defineConfig({
 })
 ```
 
-Presets apply under **both** engines, with exceptions under the native engine. `expo`, `gestureHandler` and `flashList` step aside: the Expo packages run as themselves against the engine's Expo runtime, and gesture-handler and flash-list run as themselves with their own Jest setup, as a Jest suite lists it. Setting the preset to `true` (for example `presets: { expo: true }`) turns it back on. Setting `gestureHandler` or `flashList` to `false` leaves their own Jest setup running: it is the library's, not a preset, and their native layer cannot load without it. Several other presets serve their library's own test mock under the native engine; each row says which.
+Presets apply under **both** engines, with exceptions under the native engine. `expo`, `gestureHandler`, `flashList` and `svg` step aside: the Expo packages run as themselves against the engine's Expo runtime, gesture-handler and flash-list run as themselves with their own Jest setup, as a Jest suite lists it, and react-native-svg runs as written. Setting the preset to `true` (for example `presets: { expo: true }`) turns it back on. Setting `gestureHandler` or `flashList` to `false` leaves their own Jest setup running: it is the library's, not a preset, and their native layer cannot load without it. Several other presets serve their library's own test mock under the native engine; each row says which.
 
 ## Turning a preset off
 
@@ -77,7 +77,7 @@ Reanimated has two ways to run under Jest, and a suite is written against one of
 | `presets.deviceInfo()` | `react-native-device-info` | string/bool/number getters with sync + async variants |
 | `presets.mmkv()` | `react-native-mmkv` | in-memory `MMKV` + `useMMKV*` hooks, for mmkv 2 only: the library tests itself from v3 (its own in-memory backend under Vitest), so the preset steps aside |
 | `presets.netInfo()` | `@react-native-community/netinfo` | Native engine: netinfo's own test mock (`jest/netinfo-mock.js`), as a Jest suite installs it: a connected cellular network. Mock engine: connected-wifi state, `fetch`/`refresh`/`addEventListener`/`useNetInfo`, state-type enums |
-| `presets.svg()` | `react-native-svg` | `Svg`, `Path`, `Circle`, `Rect`, `G`, … as host components |
+| `presets.svg()` | `react-native-svg` | Native engine: none needed, react-native-svg runs as itself and renders the host components it renders under Jest (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …). Mock engine: `Svg`, `Path`, `Circle`, `Rect`, `G`, … as host components named after each component, and no filters, `Shape`, `SvgFromXml`, `SvgAst` or XML utilities |
 | `presets.webview()` | `react-native-webview` | `WebView` (default + named) host component |
 | `presets.vectorIcons()` | `@react-native-vector-icons/common` | `createIconSet` and the dynamic font loader shared by the v10+ scoped icon sets (not the legacy unscoped `react-native-vector-icons`) |
 | `presets.flashList()` | `@shopify/flash-list` | Native engine: none needed, the real list runs with its own `jestSetup.js` measuring its layout, as a Jest suite lists it. Mock engine: `FlashList` rendering its data through `renderItem`, the ref surface, v2 recycler hooks |
@@ -85,6 +85,20 @@ Reanimated has two ways to run under Jest, and a suite is written against one of
 | `presets.keyboardController()` | `react-native-keyboard-controller` | Native engine: keyboard-controller's own test mock (`react-native-keyboard-controller/jest`), as a Jest suite installs it. Mock engine: `KeyboardProvider`, `KeyboardAvoidingView`, `KeyboardAwareScrollView`, `KeyboardStickyView`, `KeyboardToolbar`; the imperative `KeyboardController` is inert |
 | `presets.unistyles()` | `react-native-unistyles`, `react-native-unistyles/reanimated` | Unistyles 3: `StyleSheet.configure`/`create` with themes, variants and compound variants, `useUnistyles`, `withUnistyles`, `UnistylesRuntime` theme switching, `mq` with `Display`/`Hide`; matches the library's own Jest mock and follows its source where that mock does less |
 | `presets.skia()` | `react-native-skia`, `@shopify/react-native-skia` | Skia's own test mock (`Mock(CanvasKit)`) over CanvasKit, Skia compiled to WebAssembly: the `Skia` API computes with real Skia, `Canvas` and its drawing render as Views; plus Skia's Reanimated helpers (`usePathValue`, `useTexture`, …) and a `matchFont` that returns a font |
+
+## react-native-svg
+
+Under the native engine react-native-svg runs as itself, as under Jest. Tests written against the preset may need changes:
+
+- Its components render the host components react-native-svg renders (`RNSVGSvgView`, or `RNSVGSvgViewAndroid` on Android, `RNSVGGroup`, `RNSVGCircle`, …), not hosts named `Svg` or `Circle`. Snapshots that contain an SVG change: check the diff, then run `vitest -u`.
+- Props arrive processed. `fill="red"` becomes `{ type: 0, payload: 0xffff0000 }` (a signed number, `-65536`, on Android), so `toHaveProp('fill', 'red')` no longer matches; assert on the rendered tree instead.
+- `SvgCss`, `SvgCssUri`, `SvgWithCss`, `SvgWithCssUri`, `LocalSvg`, `WithLocalSvg`, `inlineStyles` and `loadLocalRawResource` throw when used from `react-native-svg`, as they do in the app: react-native-svg moved them. Import them from `react-native-svg/css`.
+- `SvgUri`, and `SvgCssUri` from `react-native-svg/css`, call `fetch(uri)` for any URI that is not a `data:` URI. Under the preset they did nothing. Mock `fetch` in those tests. They report a failure through the `console.error` in place when react-native-svg loaded, so a spy a test adds later does not see it; pass `onError` instead.
+- `extendPresetMock('react-native-svg', …)` has no effect while the preset is off. Mock the package with `vi.mock` for your own code's imports. For a library's imports too, such as an icon set's, use `jest.mock` with [`jestMockTransform()`](/guide/jest-compat), or keep the preset. With `jestMockTransform()`, a root `__mocks__/react-native-svg` applies, as under Jest; the preset used to hide it.
+
+To keep the preset, set `presets: { svg: true }`.
+
+The mock engine keeps the preset.
 
 ## React Navigation
 
@@ -143,17 +157,18 @@ CanvasKit loads before each test file, as Skia's Jest environment does, so a pro
 
 ## Mock resets
 
+Preset mocks keep working through `vi.resetAllMocks()` and `mockReset: true`. A reset clears the calls each spy recorded, but a builder still chains, so `LinearTransition.springify().damping(20)` returns the transition, and a `Gesture.Pan()` built at module scope keeps its `onStart(...)`. Every preset's mock functions are built with their implementation (`vi.fn(impl)`), which Vitest restores on a reset. A package test (`tests/preset-mock-reset.test.ts`) walks every preset and fails if a reset drops one.
+
 ## Supported library versions
 
-The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships; a version outside its range may work, but nothing checks it.
+The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships. CI runs each library at the version an Expo SDK 57 consumer project installs, and at the newest version in its range in the conformance check. A version outside its range may work, but nothing checks it.
 
 | Library | Supported |
 |---|---|
 | `react-native-reanimated` | `>=4.5.0 <5` |
 | `react-native-worklets` | `>=0.10.0 <1` |
 | `react-native-gesture-handler` | `>=2.32.0 <4` |
-
-Preset mocks keep working through `vi.resetAllMocks()` and `mockReset: true`. A reset clears the calls each spy recorded, but a builder still chains, so `LinearTransition.springify().damping(20)` returns the transition, and a `Gesture.Pan()` built at module scope keeps its `onStart(...)`. Every preset's mock functions are built with their implementation (`vi.fn(impl)`), which Vitest restores on a reset. A package test (`tests/preset-mock-reset.test.ts`) walks every preset and fails if a reset drops one.
+| `react-native-svg` | `>=15.15.4 <16` |
 
 ## Migrating from manual mocks
 

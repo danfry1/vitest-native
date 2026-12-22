@@ -38,6 +38,7 @@
 import Module from "node:module";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { addCompileStep } from "./compile-steps.mjs";
 import { nodeRealpath } from "./installed-realpath.mjs";
 import { noteRntlEntryImported, RNTL_DONT_CLEANUP, RNTL_ENTRY } from "../rntl-support.mjs";
 
@@ -202,10 +203,12 @@ export function withRntlJest(content) {
 export function installRntlJest(vi) {
   if (globalThis[BRIDGE]) return;
   Object.defineProperty(globalThis, BRIDGE, { value: createRntlJest(vi), configurable: true });
-  const compile = Module.prototype._compile;
-  Module.prototype._compile = function (content, filename, ...rest) {
-    return compile.call(this, rntlSource(content, filename, rest[0]), filename, ...rest);
-  };
+  addCompileStep(
+    (compile) =>
+      function (content, filename, ...rest) {
+        return compile.call(this, rntlSource(content, filename, rest[0]), filename, ...rest);
+      },
+  );
 }
 
 /**
