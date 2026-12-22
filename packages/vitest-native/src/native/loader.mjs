@@ -190,9 +190,21 @@ function isReactNativeIndex(file) {
   return rnPath !== null && RN_INDEX.test(rnPath);
 }
 
-/** The names React Native's index exports, from its own `get X()` declarations. */
-function reactNativeIndexNames(source) {
-  const names = new Set([...source.matchAll(/\bget\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]));
+/**
+ * The names React Native's index exports: the members of its `module.exports = { … }`
+ * (getters, and since 0.86 a plain method), read at their two-space indent. With `hidden`,
+ * also those it adds with `Object.defineProperty`, which `Object.keys` leaves out, so an
+ * `export *` compiled to CommonJS does not pass them on.
+ */
+function reactNativeIndexNames(source, { hidden = false } = {}) {
+  const [, members = ""] = /^module\.exports = \{\n([\s\S]*?)^\}/m.exec(source) ?? [];
+  const found = [
+    ...members.matchAll(/^ {2}(?:get\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^>\n]*>)?\s*[(:,]/gm),
+    ...(hidden
+      ? source.matchAll(/\bObject\.defineProperty\(\s*module\.exports,\s*["']([\w$]+)["']/g)
+      : []),
+  ];
+  const names = new Set(found.map((m) => m[1]));
   names.delete("default");
   names.delete("__esModule");
   return [...names];
@@ -1204,10 +1216,10 @@ function loadModule(url, context, nextLoad) {
     // real getters stay lazy (no eager load of RN's whole surface). The require()
     // of react-native here goes through the separate Module._extensions hook
     // (hooks.mjs), not this loader, so there's no recursion. Names come from the
-    // index's own `get X()` declarations.
+    // index's own source (reactNativeIndexNames).
     if (RN_INDEX.test(rnPath)) {
       const src = fs.readFileSync(file, "utf8");
-      const names = reactNativeIndexNames(src);
+      const names = reactNativeIndexNames(src, { hidden: true });
       const facade = [
         `const { createRequire } = require("node:module");`,
         `module.exports = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
