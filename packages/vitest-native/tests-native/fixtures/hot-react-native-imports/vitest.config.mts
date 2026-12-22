@@ -7,7 +7,7 @@ export default defineConfig({
     jestMockTransform(),
     reactNative({
       hotRuntime: { allowUnboundedMemory: true },
-      transform: ["mjs-rn-lib", "mjs-dynamic-lib"],
+      transform: ["mjs-rn-lib", "mjs-dynamic-lib", "mjs-star-lib"],
     }),
   ],
   test: {

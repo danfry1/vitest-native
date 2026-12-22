@@ -185,9 +185,17 @@ function nodeOwnedPerFile(file) {
   return stamp;
 }
 /** React Native's main index, whose exports are lazy getters (see loadModule). */
-function isReactNativeIndex(url) {
-  const rnPath = ownershipPolicy().reactNativePathFor(fileURLToPath(url));
+function isReactNativeIndex(file) {
+  const rnPath = ownershipPolicy().reactNativePathFor(file);
   return rnPath !== null && RN_INDEX.test(rnPath);
+}
+
+/** The names React Native's index exports, from its own `get X()` declarations. */
+function reactNativeIndexNames(source) {
+  const names = new Set([...source.matchAll(/\bget\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]));
+  names.delete("default");
+  names.delete("__esModule");
+  return [...names];
 }
 
 /** Should this resolved file carry a generation stamp? */
@@ -472,7 +480,8 @@ function resolveAfter(resolved, context) {
       // A require() from compiled code this loader served as source: served as Node's
       // CommonJS loader serves a require, behind no generation facade (#847).
       if (requiredFromServedSource(context.parentURL)) {
-        const lazy = requireOnly(context.parentURL) && isReactNativeIndex(resolved.url);
+        const lazy =
+          requireOnly(context.parentURL) && isReactNativeIndex(fileURLToPath(resolved.url));
         return {
           ...resolved,
           url: `${resolved.url}?vnhot=${gen}${NODE_SERVED}${lazy ? REQUIRE_ONLY : ""}`,
@@ -728,6 +737,11 @@ function compiledReexports(file, code, seen = new Set([file])) {
     const target = resolvedOrNull(file, specifier);
     if (target === null || seen.has(target) || !path.isAbsolute(target)) continue;
     seen.add(target);
+    // Its getters are not exports the lexer sees.
+    if (isReactNativeIndex(target)) {
+      for (const name of reactNativeIndexNames(readOrNull(target) ?? "")) names.add(name);
+      continue;
+    }
     // Failing to compile: the require compiles it, and reports its own error.
     const compiled = compiledCodeOrFailure(target);
     if (compiled === COMPILE_FAILED) continue;
@@ -1193,9 +1207,7 @@ function loadModule(url, context, nextLoad) {
     // index's own `get X()` declarations.
     if (RN_INDEX.test(rnPath)) {
       const src = fs.readFileSync(file, "utf8");
-      const names = [
-        ...new Set([...src.matchAll(/\bget\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1])),
-      ].filter((n) => n !== "default" && n !== "__esModule");
+      const names = reactNativeIndexNames(src);
       const facade = [
         `const { createRequire } = require("node:module");`,
         `module.exports = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
