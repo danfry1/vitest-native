@@ -876,7 +876,8 @@ let runnerImportSite = null;
 // Each is kept with whether its code has an `import()`, which arrives here looking the
 // same as its require()s. Only an `import()` needs a namespace with named exports.
 const compiledSourceModules = new Map();
-const DYNAMIC_IMPORT = /\bimport\b\s*(?:\/\*[\s\S]*?\*\/\s*)*\(/;
+// A comment after `import` counts as one: at worst the index is read whole.
+const DYNAMIC_IMPORT = /\bimport\s*[(/]/;
 function requiredFromServedSource(parentURL) {
   return typeof parentURL === "string" && compiledSourceModules.has(parentURL.replace(STAMP, ""));
 }
