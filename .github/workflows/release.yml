@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
           # Full history: the tag-on-main gate compares the tagged commit against
-          # origin/main, which a shallow checkout cannot see.
+          # origin/release/0.16, which a shallow checkout cannot see.
           fetch-depth: 0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -44,7 +44,7 @@ jobs:
           node-version: 22.22.3
 
       # Here only to fail a wrong tag before the test suite; `publish` runs it again.
-      - name: Tag is on main and names the package version
+      - name: Tag is on release/0.16 and names the package version
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: .github/scripts/release-gate.sh "$TAG_NAME"
@@ -145,7 +145,7 @@ jobs:
           node-version: 22.22.3
           registry-url: https://registry.npmjs.org
 
-      - name: Tag is on main and names the package version
+      - name: Tag is on release/0.16 and names the package version
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: .github/scripts/release-gate.sh "$TAG_NAME"

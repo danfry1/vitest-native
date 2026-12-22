@@ -20,9 +20,9 @@ name: Config-axis matrix
 
 on:
   push:
-    branches: [main]
+    branches: [release/0.16]
   pull_request:
-    branches: [main]
+    branches: [release/0.16]
   merge_group:
   workflow_dispatch:
   schedule:
