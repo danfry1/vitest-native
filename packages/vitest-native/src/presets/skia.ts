@@ -6,7 +6,7 @@ import { VitestNativeError } from "../errors.mjs";
 import { esmExportNames } from "./esm-export-names.js";
 import { builtInPreset } from "./built-in.js";
 import { projectContext } from "../context.mjs";
-import { nodeRealpath } from "../native/installed-realpath.mjs";
+import { forgetHeldPackage, nodeRealpath } from "../native/installed-realpath.mjs";
 
 // Skia draws through a JSI binding to its C++, which throws at import in Node
 // ("Native Skia Module failed to correctly install JSI Bindings"). Skia supports tests
@@ -59,7 +59,13 @@ const OPT_OUT =
 function packageDir(name: string, root: string): string | null {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, "node_modules", name);
-    if (fs.existsSync(path.join(candidate, "package.json"))) return nodeRealpath(candidate);
+    if (fs.existsSync(path.join(candidate, "package.json"))) {
+      const dir = nodeRealpath(candidate);
+      if (fs.existsSync(path.join(dir, "package.json"))) return dir;
+      // The held copy is gone: the package was reinstalled during the run. Asked afresh.
+      forgetHeldPackage(dir);
+      return nodeRealpath(candidate);
+    }
     if (dir === path.dirname(dir)) break;
   }
   // A layout without node_modules directories (Yarn Plug'n'Play) resolves only

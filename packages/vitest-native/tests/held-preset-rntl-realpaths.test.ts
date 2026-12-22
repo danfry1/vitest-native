@@ -80,6 +80,19 @@ it("the skia preset reads the held copy", () => {
   expect(names).toEqual(["fromCopy1"]);
 });
 
+it("the skia preset reads the new copy once a reinstall removed the held one", () => {
+  const name = "@shopify/react-native-skia";
+  const pkg = linkedPackage("skia-reinstalled", name, (version) => ({
+    "lib/module/index.js": `export const fromCopy${version} = 1;\n`,
+  }));
+  nodeRealpath(pkg.link);
+  const old = pkg.real("1");
+  pkg.relink();
+  fs.rmSync(old, { recursive: true });
+  const names = skia().modules[name].exportsFor!({ projectRoot: pkg.project, platform: "ios" });
+  expect(names).toEqual(["fromCopy2"]);
+});
+
 it("the reanimated preset finds the index Node loaded by its held real path", () => {
   const pkg = linkedPackage("reanimated", "react-native-reanimated", () => ({
     "src/index.ts": "",
