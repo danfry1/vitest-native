@@ -217,9 +217,9 @@ it("gives fs.realpathSync's answer for every path of every generated install", (
 
 it("resolves `..` after a symlinked directory as fs.realpathSync does", () => {
   // node_modules/link -> ../elsewhere/inner. Both node_modules/a/f.js and elsewhere/a/f.js
-  // exist, so node_modules/link/../a/f.js has a wrong answer to give: the link target's
-  // parent's a/f.js. Node 26.14 and later follow the link, except on Windows; earlier versions
-  // resolve `..` by name first. Either way the answer is fs's, never a held directory's.
+  // exist, so node_modules/link/../a/f.js has two possible answers. Node 26.14 and later
+  // follow the link and give elsewhere's, except on Windows; earlier versions resolve `..`
+  // by name first and give node_modules'. nodeRealpath gives whichever fs does.
   const root = path.join(scratch, "detour");
   const nm = path.join(root, "app", "node_modules");
   write(path.join(nm, "a", "f.js"));
