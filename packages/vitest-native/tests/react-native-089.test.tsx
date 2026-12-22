@@ -1,10 +1,10 @@
-// The hooks React Native exports from 0.89, under the mock engine.
+// What React Native adds in 0.89, under the mock engine.
 import React from "react";
 import { act, render, screen } from "@testing-library/react-native";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as RN from "react-native";
 
-const { AppState, StatusBar, Text, useAppState, useVerticalBarEdgeIOS } = RN as any;
+const { AccessibilityInfo, AppState, StatusBar, Text, useAppState, useVerticalBarEdgeIOS } = RN as any;
 
 beforeEach(() => AppState._reset());
 
@@ -38,5 +38,16 @@ describe("useVerticalBarEdgeIOS", () => {
     vi.mocked(StatusBar.getVerticalBarEdgeIOS).mockReturnValueOnce("leading");
     await render(<Edge />);
     expect(screen.getByTestId("edge").props.children).toBe("leading");
+  });
+});
+
+describe("AccessibilityInfo", () => {
+  it.each([
+    "isShowBordersEnabled",
+    // Exported before 0.89, and missing from the mock until now.
+    "isHighTextContrastEnabled",
+    "isDarkerSystemColorsEnabled",
+  ])("%s resolves to false", async (name) => {
+    await expect(AccessibilityInfo[name]()).resolves.toBe(false);
   });
 });
