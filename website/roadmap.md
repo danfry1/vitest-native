@@ -42,7 +42,7 @@ Follow the work on the [0.17.0 milestone](https://github.com/danfry1/vitest-nati
   can model a development build instead of Expo Go
   ([#418](https://github.com/danfry1/vitest-native/issues/418)).
 
-Follow the work on the [0.18.0 milestone](https://github.com/danfry1/vitest-native/milestone/10).
+Follow the work on the [0.18 milestone](https://github.com/danfry1/vitest-native/milestone/10).
 
 ## After that: the hot runtime by default
 
