@@ -203,7 +203,6 @@ function ctxFor(projectRoot) {
     cacheDir,
     babel: null,
     mem: new Map(),
-    writeSeq: 0,
   };
   contexts.set(root, ctx);
   return ctx;
@@ -1057,8 +1056,13 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
   const cachePath = path.join(ctx.cacheDir, key + ".js");
   try {
     const cached = fs.readFileSync(cachePath, "utf8");
-    ctx.mem.set(memKey, cached);
-    return cached;
+    // An empty entry is a write that never finished (a crash, or a version whose worker
+    // threads could share a temporary file). Served, it is a module with no exports. A file
+    // that compiles to nothing is stored as a newline, below.
+    if (cached !== "") {
+      ctx.mem.set(memKey, cached);
+      return cached;
+    }
   } catch {}
 
   let out;
@@ -1097,10 +1101,14 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
     // the file, platform, and owning package instead of a bare Babel stack.
     throw transformFailure(err, file, platform);
   }
+  // A file of types compiles to nothing. A newline tells its entry from a broken one.
+  if (out === "") out = "\n";
   // Atomic write: multiple worker threads may transform the same RN file
   // concurrently on a cold cache. Write to a unique temp file then rename
   // (atomic on POSIX same-dir) so a concurrent reader never sees a partial file.
-  const tmp = `${cachePath}.${process.pid}.${ctx.writeSeq++}.tmp`;
+  // Unique means random: threads share a pid, containers sharing a cache can too, and
+  // each has its own copy of this module, so a counter here repeats in all of them.
+  const tmp = `${cachePath}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(tmp, out);
     fs.renameSync(tmp, cachePath);
