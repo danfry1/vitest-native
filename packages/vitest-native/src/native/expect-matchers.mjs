@@ -6,6 +6,8 @@
 // `expect.addEqualityTesters` appends to a shared list. Without a reset, a matcher one
 // file added passed in a later file that never added it (#808). Jest and per-file
 // isolation give each file only what its setup files add.
+import Module from "node:module";
+
 const JEST_MATCHERS = Symbol.for("$$jest-matchers-object");
 const ASYMMETRIC_MATCHERS = Symbol.for("asymmetric-matchers-object");
 
@@ -46,6 +48,45 @@ export function captureMatchers(expect) {
   return {
     objects: objects.map((target) => ({ target, baseline: descriptors(target) })),
     testers: testers && { list: testers, baseline: [...testers] },
+  };
+}
+
+// Source Node compiles as an ES module without being told: a package with no `type`.
+const ESM_SYNTAX = /^\s*(?:import|export)\b/m;
+
+/**
+ * Keeps, in `snapshot`, what a module that stays loaded for the worker's life adds while
+ * it runs: it never runs again to add it back, so removing it would leave every later file
+ * without it. Those are the resident packages (a React Native Testing Library copy outside
+ * the project root extends `expect` from its entry) and an ES module reached through
+ * `require()`, which Node's ESM registry holds. Node compiles both through `_compile`.
+ */
+export function keepResidentMatchers(snapshot, isResident) {
+  const compile = Module.prototype._compile;
+  let running = false;
+  Module.prototype._compile = function (content, filename, format, ...rest) {
+    const stays =
+      !running &&
+      (format === "module" ||
+        isResident(filename) ||
+        (format == null && typeof content === "string" && ESM_SYNTAX.test(content)));
+    if (!stays) return compile.call(this, content, filename, format, ...rest);
+    const before = snapshot.objects.map(({ target }) => descriptors(target));
+    const testers = new Set(snapshot.testers?.list);
+    running = true;
+    try {
+      return compile.call(this, content, filename, format, ...rest);
+    } finally {
+      running = false;
+      for (const [index, { target, baseline }] of snapshot.objects.entries()) {
+        for (const [key, descriptor] of descriptors(target)) {
+          if (!sameDescriptor(before[index].get(key), descriptor)) baseline.set(key, descriptor);
+        }
+      }
+      for (const tester of snapshot.testers?.list ?? []) {
+        if (!testers.has(tester)) snapshot.testers.baseline.push(tester);
+      }
+    }
   };
 }
 

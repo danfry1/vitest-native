@@ -11,7 +11,13 @@ import { installRntlJest } from "./rntl-hooks.mjs";
 import { installRegistry } from "./registry.mjs";
 import * as presetFactories from "../presets.mjs";
 import { animatedMatchers } from "../matchers.mjs";
-import { captureMatchers, matcherDifference, restoreMatchers } from "./expect-matchers.mjs";
+import {
+  captureMatchers,
+  keepResidentMatchers,
+  matcherDifference,
+  restoreMatchers,
+} from "./expect-matchers.mjs";
+import { isRuntimeResidentFile } from "./ownership.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import {
   CONTEXT_ENV,
@@ -39,6 +45,12 @@ import { holdForThisWorker } from "./installed-realpath.mjs";
 
 // Non-enumerable key on the preset container: the mocks built so far in this file.
 const PRESETS_BUILT = Symbol.for("vitest-native.presets-built");
+
+const runContext = requireProjectContext();
+// Under the hot runtime, does an ES module a file imports run again for the next one? On
+// by default (installLoaderHooks below); VITEST_NATIVE_HOT_ESM_GEN=0 opts out too.
+const esmGenerations =
+  runContext.hotEsmGeneration !== false && process.env.VITEST_NATIVE_HOT_ESM_GEN !== "0";
 
 // Hot runtime: the worker resets state left by the PREVIOUS file at the file
 // boundary (runner onBeforeCollect), before any setup file — including the user's,
@@ -68,23 +80,30 @@ if (globalThis.__vitest_native_hot_reset) {
   });
   // Matchers and equality testers a test file adds to `expect` (#808): see
   // native/expect-matchers.mjs. Captured when this first registers, so after the first
-  // file's own setup files, which every later file runs again.
-  globalThis.__vitest_native_register_state?.({
-    id: "vitest.expect-matchers",
-    capture: () => captureMatchers(expect),
-    restore: (snapshot) => restoreMatchers(snapshot),
-    verify: (snapshot) => {
-      const difference = matcherDifference(snapshot);
-      if (difference) throw new VitestNativeError("HOT_STATE_RESTORE_FAILED", difference);
-    },
-  });
+  // file's own setup files, which every later file runs again. Not without ESM
+  // generations: an ES module then runs once per worker, and the matchers one adds when
+  // it is imported would be gone from the second file on.
+  if (esmGenerations) {
+    globalThis.__vitest_native_register_state?.({
+      id: "vitest.expect-matchers",
+      capture: () => {
+        const snapshot = captureMatchers(expect);
+        keepResidentMatchers(snapshot, isRuntimeResidentFile);
+        return snapshot;
+      },
+      restore: (snapshot) => restoreMatchers(snapshot),
+      verify: (snapshot) => {
+        const difference = matcherDifference(snapshot);
+        if (difference) throw new VitestNativeError("HOT_STATE_RESTORE_FAILED", difference);
+      },
+    });
+  }
   // RNTL's per-file hooks (cleanup, act environment) for a resident RNTL are
   // registered by the worker when a file imports it: see native/rntl-hooks.mjs. Do
   // NOT import or require RNTL here instead — a load from setup in the first file
   // creates the evaluation-order hazard that corrupted rendering (Rocket.Chat).
 }
 
-const runContext = requireProjectContext();
 // A test worker: real paths under node_modules are held from here (installed-realpath.mjs).
 holdForThisWorker();
 // Under the hot runtime a worker serves many files, all from the project it booted for.
@@ -296,11 +315,7 @@ if (!globalThis.__vitest_native_loader_registered) {
   // the hot worker before this setup file runs, and nothing bumps the counter
   // otherwise. Set VITEST_NATIVE_HOT_ESM_GEN=0 to opt out (and to mutation-test the
   // isolation gate that covers this).
-  if (
-    globalThis.__vitest_native_hot_reset &&
-    runContext.hotEsmGeneration !== false &&
-    process.env.VITEST_NATIVE_HOT_ESM_GEN !== "0"
-  ) {
+  if (globalThis.__vitest_native_hot_reset && esmGenerations) {
     // The hot-generation channel: the counter, and what the in-thread loader adds to
     // it for its generation facades (loader.mjs initialize).
     const counter = new Int32Array(new SharedArrayBuffer(4));
