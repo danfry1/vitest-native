@@ -663,13 +663,12 @@ describe("the plugin's side of the guard", () => {
     ).not.toThrow();
   });
 
-  it("says `ownership` does nothing under the mock engine", async () => {
+  it("does not say the mock engine ignores `ownership`, which it applies per package", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const plugin = reactNative({ engine: "mock", ownership: "error" }) as any;
     await plugin.config.handler.call({}, { root: process.cwd() }, SERVE);
-    expect(warn.mock.calls.map(([m]) => String(m)).join("\n")).toContain(
-      "'ownership' only applies to engine:'native'",
-    );
+    const printed = warn.mock.calls.map(([m]) => String(m));
+    expect(printed.filter((m) => m.includes("'ownership'"))).toEqual([]);
     // And keeps the mock engine's transform (Flow strip) ahead of esbuild.
     expect(plugin.transform.order).toBe("pre");
   });
