@@ -130,6 +130,7 @@ case "$cmd" in
     src="$RUNNER_TEMP/src-$name"
     git worktree add --detach "$src" "$sha"
     (cd "$src" && bun install --frozen-lockfile && bun run build)
+    mkdir -p "$BUILDS/$name" # npm pack does not create its destination.
     (cd "$src/packages/vitest-native" && npm pack --ignore-scripts --pack-destination "$BUILDS/$name")
     mv "$BUILDS/$name"/*.tgz "$BUILDS/$name.tgz" && rmdir "$BUILDS/$name"
     echo "$name $sha $(sha256sum "$BUILDS/$name.tgz" | cut -d' ' -f1)" | tee -a "$REPORT/builds.txt"
