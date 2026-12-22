@@ -6,6 +6,7 @@
 // `expect.addEqualityTesters` appends to a shared list. Without a reset, a matcher one
 // file added passed in a later file that never added it (#808). Jest and per-file
 // isolation give each file only what its setup files add.
+import { types } from "node:util";
 import { addCompileStep } from "./compile-steps.mjs";
 
 const JEST_MATCHERS = Symbol.for("$$jest-matchers-object");
@@ -51,8 +52,11 @@ export function captureMatchers(expect) {
   };
 }
 
-// Source Node compiles as an ES module without being told: a package with no `type`.
-const ESM_SYNTAX = /^\s*(?:import|export)\b/m;
+// A package with no `type` may hold an ES module, which Node finds out by compiling it. This
+// matches every one of them, and CommonJS that has either word; the result tells them apart.
+const MAYBE_ESM = /\b(?:import|export)\b/;
+// An ES module that chooses what `require()` returns, so the result is not its namespace.
+const NAMES_ITS_EXPORTS = /\bas\s*["']module\.exports["']/;
 
 /**
  * Keeps, in `snapshot`, what a module that stays loaded for the worker's life adds while
@@ -66,31 +70,40 @@ export function keepResidentMatchers(snapshot, isResident) {
   addCompileStep(
     (compile) =>
       function (content, filename, format, ...rest) {
-        const stays =
-          !running &&
-          (format === "module" ||
-            isResident(filename) ||
-            (format == null && typeof content === "string" && ESM_SYNTAX.test(content)));
-        if (!stays) return compile.call(this, content, filename, format, ...rest);
+        const stays = format === "module" || isResident(filename);
+        const mayStay = format == null && typeof content === "string" && MAYBE_ESM.test(content);
+        if (running || !(stays || mayStay))
+          return compile.call(this, content, filename, format, ...rest);
         const before = snapshot.objects.map(({ target }) => descriptors(target));
         const testers = new Set(snapshot.testers?.list);
-        running = true;
+        // A module that only may stay leaves the ones it requires to be judged themselves.
+        running = stays;
         try {
           return compile.call(this, content, filename, format, ...rest);
         } finally {
           running = false;
-          for (const [index, { target, baseline }] of snapshot.objects.entries()) {
-            for (const [key, descriptor] of descriptors(target)) {
-              if (!sameDescriptor(before[index].get(key), descriptor))
-                baseline.set(key, descriptor);
-            }
-          }
-          for (const tester of snapshot.testers?.list ?? []) {
-            if (!testers.has(tester)) snapshot.testers.baseline.push(tester);
-          }
+          if (
+            stays ||
+            types.isModuleNamespaceObject(this.exports) ||
+            NAMES_ITS_EXPORTS.test(content)
+          )
+            keepAdded(snapshot, before, testers);
         }
       },
   );
+}
+
+/** Adds to `snapshot` what changed since `before` and `testers` were read. */
+function keepAdded(snapshot, before, testers) {
+  for (const [index, { target, baseline }] of snapshot.objects.entries()) {
+    for (const [key, descriptor] of descriptors(target)) {
+      if (!sameDescriptor(before[index].get(key), descriptor)) baseline.set(key, descriptor);
+    }
+  }
+  const { list = [], baseline } = snapshot.testers ?? {};
+  for (const tester of list) {
+    if (!testers.has(tester) && !baseline.includes(tester)) baseline.push(tester);
+  }
 }
 
 /** Removes what files added since the capture, and puts back what they replaced. */

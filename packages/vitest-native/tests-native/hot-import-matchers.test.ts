@@ -19,11 +19,11 @@ const HOT = "hotRuntime: { allowUnboundedMemory: true, esmGeneration: true }";
 const RNTL = "node_modules/@testing-library/react-native";
 
 it.each([
-  ["hot", HOT, [], 18],
-  ["hot, freshRuntime", HOT.replace("esmGeneration", "freshRuntime"), [], 18],
+  ["hot", HOT, [], 24],
+  ["hot, freshRuntime", HOT.replace("esmGeneration", "freshRuntime"), [], 24],
   // ES modules then run once per worker, so no matcher is cleared.
-  ["hot, no ESM generations", HOT.replace("true }", "false }"), ["**/leak-*"], 15],
-  ["per file", "hotRuntime: false", [], 18],
+  ["hot, no ESM generations", HOT.replace("true }", "false }"), ["**/leak-*"], 18],
+  ["per file", "hotRuntime: false", [], 24],
 ])(
   "%s: every file has the matchers its imports add",
   (_, replace, exclude, count) => {
