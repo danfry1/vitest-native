@@ -508,8 +508,8 @@ try {
         );
         // The workspace runs this at the newest react-native-svg, this fixture at the floor.
         fs.copyFileSync(
-          path.join(packageRoot, "tests-native", "svg.test.tsx"),
-          path.join(fixtureRoot, "src", "svg.test.tsx"),
+          path.join(packageRoot, "tests", "support", "svg-checks.tsx"),
+          path.join(fixtureRoot, "src", "lib", "svg-checks.tsx"),
         );
       }
       addPackedDependency(fixtureRoot, tarball);
