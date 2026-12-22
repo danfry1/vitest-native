@@ -6,7 +6,7 @@
 // `expect.addEqualityTesters` appends to a shared list. Without a reset, a matcher one
 // file added passed in a later file that never added it (#808). Jest and per-file
 // isolation give each file only what its setup files add.
-import Module from "node:module";
+import { addCompileStep } from "./compile-steps.mjs";
 
 const JEST_MATCHERS = Symbol.for("$$jest-matchers-object");
 const ASYMMETRIC_MATCHERS = Symbol.for("asymmetric-matchers-object");
@@ -62,32 +62,35 @@ const ESM_SYNTAX = /^\s*(?:import|export)\b/m;
  * `require()`, which Node's ESM registry holds. Node compiles both through `_compile`.
  */
 export function keepResidentMatchers(snapshot, isResident) {
-  const compile = Module.prototype._compile;
   let running = false;
-  Module.prototype._compile = function (content, filename, format, ...rest) {
-    const stays =
-      !running &&
-      (format === "module" ||
-        isResident(filename) ||
-        (format == null && typeof content === "string" && ESM_SYNTAX.test(content)));
-    if (!stays) return compile.call(this, content, filename, format, ...rest);
-    const before = snapshot.objects.map(({ target }) => descriptors(target));
-    const testers = new Set(snapshot.testers?.list);
-    running = true;
-    try {
-      return compile.call(this, content, filename, format, ...rest);
-    } finally {
-      running = false;
-      for (const [index, { target, baseline }] of snapshot.objects.entries()) {
-        for (const [key, descriptor] of descriptors(target)) {
-          if (!sameDescriptor(before[index].get(key), descriptor)) baseline.set(key, descriptor);
+  addCompileStep(
+    (compile) =>
+      function (content, filename, format, ...rest) {
+        const stays =
+          !running &&
+          (format === "module" ||
+            isResident(filename) ||
+            (format == null && typeof content === "string" && ESM_SYNTAX.test(content)));
+        if (!stays) return compile.call(this, content, filename, format, ...rest);
+        const before = snapshot.objects.map(({ target }) => descriptors(target));
+        const testers = new Set(snapshot.testers?.list);
+        running = true;
+        try {
+          return compile.call(this, content, filename, format, ...rest);
+        } finally {
+          running = false;
+          for (const [index, { target, baseline }] of snapshot.objects.entries()) {
+            for (const [key, descriptor] of descriptors(target)) {
+              if (!sameDescriptor(before[index].get(key), descriptor))
+                baseline.set(key, descriptor);
+            }
+          }
+          for (const tester of snapshot.testers?.list ?? []) {
+            if (!testers.has(tester)) snapshot.testers.baseline.push(tester);
+          }
         }
-      }
-      for (const tester of snapshot.testers?.list ?? []) {
-        if (!testers.has(tester)) snapshot.testers.baseline.push(tester);
-      }
-    }
-  };
+      },
+  );
 }
 
 /** Removes what files added since the capture, and puts back what they replaced. */
