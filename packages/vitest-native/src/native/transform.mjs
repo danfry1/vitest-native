@@ -996,6 +996,20 @@ function memoryKey(platform, file, st) {
   return `${platform}\0${file}\0${st.mtimeMs}\0${st.size}`;
 }
 
+/**
+ * The last line of a disk entry: how much code comes before it. A crash can leave an entry
+ * empty, cut short or filled with zeros. Served, that is a module with no exports or a
+ * syntax error on every run. It is a comment, so a version that doesn't know it can still
+ * load the entry.
+ */
+const entryEnd = (length) => `\n//vitest-native:${length}`;
+
+/** The code in a disk entry, or null when the entry isn't whole. */
+function readEntry(entry) {
+  const end = entry.lastIndexOf("\n");
+  return end !== -1 && entry.slice(end) === entryEnd(end) ? entry.slice(0, end) : null;
+}
+
 export function transformRN(file, src, projectRoot, platform = "ios") {
   const ctx = ctxFor(projectRoot);
   // The in-memory key uses mtime+size (one statSync) so the hot path skips
@@ -1056,11 +1070,8 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
   const key = hash.digest("hex");
   const cachePath = path.join(ctx.cacheDir, key + ".js");
   try {
-    const cached = fs.readFileSync(cachePath, "utf8");
-    // An empty entry is a write that never finished (a crash, or a version whose worker
-    // threads could share a temporary file). Served, it is a module with no exports. A file
-    // that compiles to nothing is stored as a newline, below.
-    if (cached !== "") {
+    const cached = readEntry(fs.readFileSync(cachePath, "utf8"));
+    if (cached !== null) {
       ctx.mem.set(memKey, cached);
       return cached;
     }
@@ -1102,11 +1113,9 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
     // the file, platform, and owning package instead of a bare Babel stack.
     throw transformFailure(err, file, platform);
   }
-  // A file of types compiles to nothing. A newline tells its entry from a broken one.
-  if (out === "") out = "\n";
   // Several worker threads may compile the same file at once on a cold cache.
   try {
-    writeFileAtomically(cachePath, out);
+    writeFileAtomically(cachePath, out + entryEnd(out.length));
   } catch {
     // An unwritable cache only costs the next worker the compile.
   }

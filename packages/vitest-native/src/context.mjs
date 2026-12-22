@@ -320,7 +320,7 @@ function pendingDecision(context) {
 }
 
 // Only registry files of this run's registry directory, named as the compiler names them:
-// a hand-off left by a killed run that reused this path names nothing else.
+// a damaged or foreign hand-off names nothing else.
 function handedOver(handoff, dir, platform) {
   try {
     const { registry, libraryRegistry } = JSON.parse(fs.readFileSync(handoff, "utf8"));

@@ -7,52 +7,122 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { expect, it } from "vitest";
+import { parseSync } from "vite";
+import { describe, expect, it } from "vitest";
 
 const src = path.resolve(__dirname, "../src");
 
-const EXEMPT: Record<string, string> = {
-  "atomic-write.mjs": "the shared write itself",
-  "cli/compare-hot-run.ts": "files in a temporary directory of its own, and one appended log",
-  "cli/compare-run.ts": "files in a temporary directory of its own, and reports the user named",
-  "cli/index.ts": "a config the user asked for",
-  "cli/init.ts": "a config the user asked for",
-  "hang-watch-setup.mjs": "one file per worker in a directory of the run's; its reader retries",
-  "native/bounded-process.mjs": "a random name, created exclusively, passed on once written",
-  "native/shared-resolver.mjs": "the ownership shadow log, appended to for diagnostics",
-  "plugin.ts": "empties the ownership shadow log, for diagnostics",
+/** Each file's writes, in order, so a new one in a listed file fails too. */
+const EXEMPT: Record<string, { writes: string[]; because: string }> = {
+  "atomic-write.mjs": {
+    writes: ["writeFileSync", "renameSync", "renameSync"],
+    because: "the shared write itself",
+  },
+  "cli/compare-hot-run.ts": {
+    writes: ["writeFileSync", "writeFileSync", "writeFileSync", "writeFileSync"],
+    because: "files in a temporary directory of its own, and one appended log",
+  },
+  "cli/compare-run.ts": {
+    writes: ["writeFileSync", "writeFileSync", "writeFileSync", "writeFileSync"],
+    because: "files in a temporary directory of its own, and reports the user named",
+  },
+  "cli/index.ts": { writes: ["writeFileSync"], because: "a config the user asked for" },
+  "cli/init.ts": { writes: ["writeFileSync"], because: "a config the user asked for" },
+  "hang-watch-setup.mjs": {
+    writes: ["writeFileSync"],
+    because: "one file per worker in a directory of the run's; its reader retries",
+  },
+  "native/bounded-process.mjs": {
+    writes: ["writeFileSync"],
+    because: "a random name, created exclusively, passed on once written",
+  },
+  "native/shared-resolver.mjs": {
+    writes: ["appendFileSync", "appendFileSync"],
+    because: "the ownership shadow log, appended to for diagnostics",
+  },
+  "plugin.ts": {
+    writes: ["writeFileSync"],
+    because: "empties the ownership shadow log, for diagnostics",
+  },
 };
 
-const NAMES = "(?:writeFile|appendFile|copyFile|cp|rename|link|symlink)";
-const WRITE = new RegExp(
-  [
-    `\\b${NAMES}Sync\\s*\\(`,
-    `\\b(?:fs|fsp|promises)\\.${NAMES}\\s*\\(`,
-    `\\bcreateWriteStream\\s*\\(`,
-    `\\bopen(?:Sync)?\\s*\\([^)]*["'](?:w|a|r\\+)`,
-  ].join("|"),
+const WRITES = new Set(
+  ["writeFile", "appendFile", "copyFile", "cp", "rename", "link", "symlink"].flatMap((name) => [
+    name,
+    `${name}Sync`,
+  ]),
 );
+const OPENS = new Set(["open", "openSync"]);
 
-/** The source without its comments, which may name these calls. */
-const code = (file: string) =>
+type Node = { type: string; [key: string]: any };
+
+/** The calls in `code` that write to disk. Parsed, so comments and strings can't hide one. */
+function writesIn(file: string, code: string): string[] {
+  const { program, errors } = parseSync(file, code);
+  expect(errors, file).toEqual([]);
+  const fsNames = new Map<string, string>();
+  const found: string[] = [];
+  const visit = (node: Node) => {
+    if (
+      node.type === "ImportDeclaration" &&
+      /^(?:node:)?fs(?:\/promises)?$/.test(node.source.value)
+    )
+      for (const s of node.specifiers)
+        if (s.type === "ImportSpecifier") fsNames.set(s.local.name, s.imported.name);
+    if (node.type === "CallExpression") {
+      const { callee } = node;
+      const name =
+        callee.type === "MemberExpression"
+          ? (callee.property.name ?? callee.property.value)
+          : fsNames.get(callee.name);
+      const flags = node.arguments[1];
+      if (
+        WRITES.has(name) ||
+        name === "createWriteStream" ||
+        (OPENS.has(name) && flags && !(flags.type === "Literal" && flags.value === "r"))
+      )
+        found.push(name);
+    }
+    for (const value of Object.values(node))
+      for (const child of Array.isArray(value) ? value : [value])
+        if (child && typeof child.type === "string") visit(child);
+  };
+  visit(program as unknown as Node);
+  return found;
+}
+
+const writers = Object.fromEntries(
   fs
-    .readFileSync(path.join(src, file), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
-
-const writers = fs
-  .readdirSync(src, { recursive: true, encoding: "utf8" })
-  .map((file) => file.split(path.sep).join("/"))
-  .filter((file) => /\.(?:mjs|cjs|js|tsx?)$/.test(file) && WRITE.test(code(file)))
-  .sort();
+    .readdirSync(src, { recursive: true, encoding: "utf8" })
+    .map((file) => file.split(path.sep).join("/"))
+    .filter((file) => /\.(?:mjs|cjs|js|tsx?)$/.test(file))
+    .sort()
+    .map((file) => [file, writesIn(file, fs.readFileSync(path.join(src, file), "utf8"))] as const)
+    .filter(([, writes]) => writes.length > 0),
+);
 
 it("writes files only through writeFileAtomically, or for a stated reason", () => {
   expect(
-    writers.filter((file) => !(file in EXEMPT)),
+    writers,
     "use writeFileAtomically (src/atomic-write.mjs), or say in EXEMPT why nothing can read the file half-written",
-  ).toEqual([]);
+  ).toEqual(Object.fromEntries(Object.entries(EXEMPT).map(([file, { writes }]) => [file, writes])));
 });
 
-it("lists no file that no longer writes", () => {
-  expect(Object.keys(EXEMPT).filter((file) => !writers.includes(file))).toEqual([]);
+describe("the search for writes", () => {
+  it.each([
+    [
+      "after a string that looks like a comment",
+      `const glob = "/*"; fs.writeFileSync(a, b); /* */`,
+    ],
+    ["imported by name", `import { writeFile } from "node:fs/promises"; writeFile(a, b);`],
+    ["imported under another name", `import { renameSync as mv } from "fs"; mv(a, b);`],
+    ["opened for writing", `fs.openSync(path.join(a, b), "w");`],
+  ])("finds one %s", (_, code) => {
+    expect(writesIn("a.ts", code)).toHaveLength(1);
+  });
+
+  it("ignores comments, strings and reads", () => {
+    const code = `// fs.writeFileSync(a)\nconst s = "fs.renameSync(a, b)"; fs.openSync(a, "r");`;
+    expect(writesIn("a.ts", code)).toEqual([]);
+  });
 });

@@ -16,6 +16,7 @@ import {
   transformCacheDir,
   cacheRootFor,
 } from "../src/native/transform.mjs";
+import { transformEntry } from "./support/transform-entry.js";
 import { COLD_TRANSFORM_BUDGET_MS, warmTransform } from "./support/warm-transform.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -109,6 +110,9 @@ describe("transform disk cache", () => {
     return hash.digest("hex");
   };
 
+  /** The code in a disk entry, without the last line that says it is whole. */
+  const codeIn = (entry: string) => fs.readFileSync(entry, "utf8").replace(/\n[^\n]*$/, "");
+
   it("keys entries by path + content, not mtime — CI-restore friendly", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-contentkey-"));
     try {
@@ -187,7 +191,7 @@ describe("transform disk cache", () => {
             // The second thread has opened its file and not written it yet.
             const fd = fs.openSync(to as string, "w");
             publish();
-            read.push(fs.readFileSync(entry, "utf8"));
+            read.push(codeIn(entry));
             fs.writeSync(fd, data as string);
             fs.closeSync(fd);
           }),
@@ -206,22 +210,46 @@ describe("transform disk cache", () => {
     COLD_TRANSFORM_BUDGET_MS,
   );
 
-  it("compiles a file again when its cache entry is empty", () => {
-    // What a crash mid-write leaves behind.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-empty-entry-"));
-    try {
-      const file = path.join(dir, "mod.js");
-      const src = `// @flow\n// ${crypto.randomUUID()}\ntype T = string;\nmodule.exports = (x: T) => x;`;
-      fs.writeFileSync(file, src);
-      const entry = path.join(transformCacheDir(projectRoot), diskKeyFor("ios", file, src) + ".js");
-      fs.writeFileSync(entry, "");
-      const out = transformRN(file, src, projectRoot);
-      expect(out).toContain("module.exports");
-      expect(fs.readFileSync(entry, "utf8")).toBe(out);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  it(
+    "compiles a file again when its cache entry is damaged",
+    async () => {
+      // What a crash or a power loss leaves behind.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-damaged-entry-"));
+      try {
+        const file = path.join(dir, "mod.js");
+        const src = `// @flow\n// ${crypto.randomUUID()}\ntype T = string;\nmodule.exports = (x: T) => x;`;
+        fs.writeFileSync(file, src);
+        const out = transformRN(file, src, projectRoot);
+        expect(out).toContain("module.exports");
+        const entry = path.join(
+          transformCacheDir(projectRoot),
+          diskKeyFor("ios", file, src) + ".js",
+        );
+        const whole = fs.readFileSync(entry, "utf8");
+        expect(whole).toBe(transformEntry(out));
+        const damaged = {
+          empty: "",
+          half: whole.slice(0, whole.length / 2),
+          "one character short": whole.slice(0, -1),
+          zeros: "\0".repeat(whole.length),
+          "from a version that wrote no last line": out,
+        };
+        for (const [name, contents] of Object.entries(damaged)) {
+          fs.writeFileSync(entry, contents);
+          // The next worker, with nothing in memory.
+          vi.resetModules();
+          const next = (await import("../src/native/transform.mjs")) as {
+            transformRN: typeof transformRN;
+          };
+          expect(next.transformRN(file, src, projectRoot), name).toBe(out);
+          expect(fs.readFileSync(entry, "utf8"), name).toBe(whole);
+        }
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    COLD_TRANSFORM_BUDGET_MS,
+  );
 
   it("serves a file of types from the cache, though it compiles to nothing", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vn-types-only-"));

@@ -28,6 +28,7 @@ import {
   mentionsImportMeta,
   importMetaToCommonJS,
 } from "../src/native/babel-toolchain.mjs";
+import { transformEntry } from "./support/transform-entry.js";
 import { COLD_TRANSFORM_BUDGET_MS, warmTransform } from "./support/warm-transform.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -390,7 +391,7 @@ describe("what is left alone", () => {
       .update(src)
       .digest("hex");
     expect(fs.readFileSync(path.join(transformCacheDir(projectRoot), `${key}.js`), "utf8")).toBe(
-      out,
+      transformEntry(out),
     );
   });
 
@@ -406,7 +407,7 @@ describe("what is left alone", () => {
       .update(src)
       .digest("hex");
     const stale = path.join(transformCacheDir(projectRoot) ?? "", `${previousKey}.js`);
-    fs.writeFileSync(stale, "exports.url = import.meta.url;\n");
+    fs.writeFileSync(stale, transformEntry("exports.url = import.meta.url;\n"));
     try {
       expect(load(file).url).toBe(pathToFileURL(file).href);
     } finally {
