@@ -4,7 +4,8 @@
  * first file's module: events emitted through React Native were not heard, and an earlier
  * file's listeners were still attached (#1059). The app also has three .mjs libraries
  * the engine compiles, whose imports, spies, jest.mock, import() and `export *` are held to
- * the same. Also run with freshRuntime, and per file.
+ * the same. Every name of React Native's index reaches both kinds of library (#1064). Also
+ * run with freshRuntime, and per file.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,14 +19,14 @@ const from = path.join(
 const HOT = "hotRuntime: { allowUnboundedMemory: true }";
 
 it.each([
-  ["hot", HOT, /Tests\s+26 passed \(26\)/],
+  ["hot", HOT, /Tests\s+32 passed \(32\)/],
   [
     "hot, freshRuntime",
     "hotRuntime: { allowUnboundedMemory: true, freshRuntime: true }",
-    /Tests\s+26 passed \(26\)/,
+    /Tests\s+32 passed \(32\)/,
   ],
   // The two module counts are for a hot worker.
-  ["per file", "hotRuntime: false", /Tests\s+24 passed \| 2 skipped \(26\)/],
+  ["per file", "hotRuntime: false", /Tests\s+30 passed \| 2 skipped \(32\)/],
 ])(
   "%s: every import of React Native is the running file's",
   (_, replace, counts) => {
