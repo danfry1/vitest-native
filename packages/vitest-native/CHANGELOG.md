@@ -83,13 +83,10 @@
 
   - **Counted:** a `require()` in call or `new` arguments, assignments, member accesses, object values, computed keys and spreads, array elements, unary and binary operands, template literals, tagged templates, and a function called on the spot.
   - **Not counted:** one inside `if`, `?:`, `&&`, `||`, `??` or their `=` forms, an optional call, any other function or getter, an async or generator function, or `import type`.
-
-Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
-
-- aaa6b7a: **On Expo SDK 58, the native module mocks follow `jest-expo` 58.0.16.** It adds `setConsent` to `ExpoObserve`. No action needed.
+- aaa6b7a: **Native engine: on Expo SDK 58, the native module mocks follow `jest-expo` 58.0.16.** It adds `setConsent` to `ExpoObserve`. No action needed.
 - 9563040: **`hangTimeout`: the message for a stuck test names every `describe` around it.** It left out the outermost one, so `outer > inner > test` was reported as `inner > test`. No action needed.
-- 66a4180: **With `hotRuntime`, a test that imports a `react-native/Libraries/…` path gets the running file's module, not the previous file's.** Listeners stayed attached across files, and events React Native emitted were not heard. ES module libraries the project does not declare were affected too. No action needed.
-- 66a4180: **Under the native engine, a compiled library that does `export * from "react-native"` passes on React Native's exports.** They were `undefined` when a test imported them from the library. No action needed.
+- 66a4180: **With `hotRuntime`, a test that imports a `react-native/Libraries/…` path gets the running file's module, not an earlier file's.** Listeners stayed attached across files, and events React Native emitted were not heard. ES module libraries the project does not declare were affected too. No action needed.
+- 66a4180: **Under the native engine, a compiled library that does `export * from "react-native"` passes on React Native's exports.** From a library's `.mjs` build they were `undefined` when a test imported them. No action needed. Not covered: `unstable_batchedUpdates`, which is still `undefined` there (#1064).
 - 07826d4: **Native engine: the Skia and Reanimated presets, the native module scan and the React Native Testing Library hooks look up an installed file's real path once per worker.** They now share the answer the rest of the engine uses. No action needed.
 
 ### Thank you
