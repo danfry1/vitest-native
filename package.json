@@ -8,7 +8,7 @@
     "apps/*"
   ],
   "overrides": {
-    "shell-quote": "1.8.4",
+    "shell-quote": "1.11.0",
     "vite": "8.3.8",
     "react-native-skia-android": "file:./scripts/native-binary-stub",
     "react-native-skia-apple-ios": "file:./scripts/native-binary-stub",
