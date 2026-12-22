@@ -23,5 +23,6 @@ export { createLogBoxMock } from "./LogBox.js";
 export { createEasingMock } from "./Easing.js";
 export { createI18nManagerMock } from "./I18nManager.js";
 export { createDeviceEventEmitterMock } from "./DeviceEventEmitter.js";
+export { createUseAppStateMock } from "./useAppState.js";
 export { createUseColorSchemeMock } from "./useColorScheme.js";
 export { createUseWindowDimensionsMock } from "./useWindowDimensions.js";

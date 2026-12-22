@@ -56,6 +56,7 @@ import { createLogBoxMock } from "./apis/LogBox.js";
 import { createEasingMock } from "./apis/Easing.js";
 import { createI18nManagerMock } from "./apis/I18nManager.js";
 import { createDeviceEventEmitterMock } from "./apis/DeviceEventEmitter.js";
+import { createUseAppStateMock } from "./apis/useAppState.js";
 import { createUseColorSchemeMock } from "./apis/useColorScheme.js";
 import { createUseWindowDimensionsMock } from "./apis/useWindowDimensions.js";
 
@@ -432,6 +433,9 @@ export function buildReactNativeMock(platform: "ios" | "android" = "ios") {
     Easing: createEasingMock(),
     I18nManager: createI18nManagerMock(),
     DeviceEventEmitter: createDeviceEventEmitterMock(),
+    // Hooks React Native exports from 0.89.
+    useAppState: createUseAppStateMock(() => mock.AppState),
+    useVerticalBarEdgeIOS: () => mock.StatusBar.getVerticalBarEdgeIOS(),
     useColorScheme: createUseColorSchemeMock(),
     useWindowDimensions: createUseWindowDimensionsMock(),
 

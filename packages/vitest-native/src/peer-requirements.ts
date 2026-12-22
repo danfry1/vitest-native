@@ -36,7 +36,7 @@ export const PEER_REQUIREMENTS: PeerRequirement[] = [
   { name: "vitest", minimum: "5.0.0", maximumMajor: 6 },
   // 8.0.5 is a security floor: the Vite 8 release carrying a security fix.
   { name: "vite", minimum: "8.0.5", maximumMajor: 9 },
-  // React 19 only: the version React Native's supported releases (0.86–0.88) use.
+  // React 19 only: the version React Native's supported releases (0.86–0.89) use.
   { name: "react", minimum: "19.0.0" },
   // Optional: only suites that render need it. The range lived in three places —
   // this package's peerDependencies, the plugin's startup check and doctor's own
@@ -157,12 +157,12 @@ export function unsupportedExpoSdkMessage(expoVersion: string): string | null {
 }
 
 /**
- * The React Native releases the native engine supports: 0.86 (Expo SDK 57's) to 0.88, the
+ * The React Native releases the native engine supports: 0.86 (Expo SDK 57's) to 0.89, the
  * rows of the CI matrix (.github/rn-matrix.json). Below the floor the native engine stops
  * with UNSUPPORTED_PEER; a newer minor only warns. The mock engine reimplements React
  * Native and does not load it, so the range does not apply there.
  */
-export const SUPPORTED_REACT_NATIVE = { minimumMinor: 86, maximumMinor: 88 } as const;
+export const SUPPORTED_REACT_NATIVE = { minimumMinor: 86, maximumMinor: 89 } as const;
 
 /** The minor of a 0.x React Native version ("0.86.3" → 86), or null. */
 function reactNativeMinorOf(version: string): number | null {
