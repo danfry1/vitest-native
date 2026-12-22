@@ -44,7 +44,6 @@ export interface ProjectContextFields {
   presetConfig?: Record<string, Record<string, unknown>>;
   presetExports?: Record<string, string[] | null>;
   presetModules?: string[];
-  presetDisabled?: string[];
   librarySetupFiles?: string[];
   mocks?: unknown;
   knownNativeModules?: string[];

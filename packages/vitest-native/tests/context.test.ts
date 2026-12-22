@@ -168,7 +168,6 @@ describe("the project context", () => {
       presetConfig: [],
       presetExports: "x",
       presetModules: {},
-      presetDisabled: [false],
       knownNativeModules: "Foo",
       nativeModuleSpecs: [],
       nativeModules: "everything",
