@@ -361,6 +361,15 @@ function runExpoVersions(tarball, leg, entries) {
       fixtureRoot,
       { EXPO_OFFLINE: "1" },
     );
+    if (leg === "expo-next") {
+      // Across SDKs, install the aligned versions afresh. The first install pairs the new expo
+      // with the fixture's older packages, and npm keeps what it nested for them:
+      // expo-modules-core 59 needs a newer react-native-worklets, so it stayed under expo/,
+      // where expo-asset, which requires it undeclared, could not find it (#1036).
+      fs.rmSync(path.join(fixtureRoot, "node_modules"), { recursive: true, force: true });
+      fs.rmSync(path.join(fixtureRoot, "package-lock.json"), { force: true });
+      runCaptured("npm", ["install", ...CANARY_INSTALL_FLAGS], fixtureRoot);
+    }
     // Expo aligns react but not react-test-renderer, which it does not manage;
     // RNTL refuses a renderer from another React release, and asks for exactly this.
     const reactVersion = JSON.parse(
