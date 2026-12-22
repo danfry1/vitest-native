@@ -28,7 +28,7 @@ it.each([
       edits: [{ file: "vitest.config.mts", find: HOT, replace }],
     });
     expect(status, output).toBe(0);
-    expect(output).toMatch(/Tests\s+9 passed \(9\)/);
+    expect(output).toMatch(/Tests\s+12 passed \(12\)/);
   },
   150_000,
 );

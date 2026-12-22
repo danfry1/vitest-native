@@ -184,6 +184,12 @@ function nodeOwnedPerFile(file) {
   }
   return stamp;
 }
+/** React Native's main index, whose exports are lazy getters (see loadModule). */
+function isReactNativeIndex(url) {
+  const rnPath = ownershipPolicy().reactNativePathFor(fileURLToPath(url));
+  return rnPath !== null && RN_INDEX.test(rnPath);
+}
+
 /** Should this resolved file carry a generation stamp? */
 function versionable(url) {
   if (!genView || !url.startsWith("file:")) return false;
@@ -466,6 +472,9 @@ function resolveAfter(resolved, context) {
       // A require() from compiled code this loader served as source: served as Node's
       // CommonJS loader serves a require, behind no generation facade (#847).
       if (requiredFromServedSource(context.parentURL)) {
+        // React Native's index is this file's without a stamp, and each stamped URL would
+        // read every export of it, running all of React Native, and hold them for the run.
+        if (isReactNativeIndex(resolved.url)) return resolved;
         return {
           ...resolved,
           url: `${resolved.url}?vnhot=${gen}${NODE_SERVED}`,
