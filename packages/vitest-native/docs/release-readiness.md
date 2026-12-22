@@ -22,8 +22,8 @@ semver, which are experimental, and how the peer ranges below are allowed to mov
 - Node 22.22.3 (the floor) on Linux with RNTL 13 and 14, and on macOS and Windows; Node 24 and
   Node 26 on Linux.
 - Vite 8 (from the patched 8.0.5) through packed consumers.
-- Vitest 5 (the lockfile release and the newest 5.x) against React Native 0.86–0.88.
-- React Native 0.86–0.88 in the full native matrix (`.github/workflows/native-rn-matrix.yml`, the
+- Vitest 5 (the lockfile release and the newest 5.x) against React Native 0.86–0.89.
+- React Native 0.86–0.89 in the full native matrix (`.github/workflows/native-rn-matrix.yml`, the
   source the published fidelity range is generated from).
 - React Native 0.86 in a pinned packed Android consumer.
 - React Native Testing Library 13 and 14.

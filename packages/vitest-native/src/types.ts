@@ -145,6 +145,8 @@ export interface ReactNativeMock {
   Easing: Record<string, Mock>;
   I18nManager: Record<string, any>;
   DeviceEventEmitter: Record<string, any>;
+  useAppState: () => string;
+  useVerticalBarEdgeIOS: () => "leading" | "trailing" | null;
   useColorScheme: (() => "light" | "dark") & {
     _setScheme: (s: "light" | "dark") => void;
     _resetScheme: (s: "light" | "dark") => void;

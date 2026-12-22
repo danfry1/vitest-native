@@ -1047,6 +1047,8 @@ const RN_EXPORT_NAMES = [
   "Easing",
   "I18nManager",
   "DeviceEventEmitter",
+  "useAppState",
+  "useVerticalBarEdgeIOS",
   "useColorScheme",
   "useWindowDimensions",
   // Native

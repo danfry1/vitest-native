@@ -16,9 +16,9 @@ vitest-native's mock engine covers **every stable React Native public export**; 
 
 Full animation API including `timing`, `spring`, `decay`, `sequence`, `parallel`, `stagger`, `loop`, `delay`, `event`, and arithmetic operators (`add`, `subtract`, `multiply`, `divide`, `modulo`, `diffClamp`). `Animated.View`, `Animated.Text`, `Animated.Image`, `Animated.ScrollView` are real React components (not string literals) compatible with RNTL.
 
-## Hooks (3)
+## Hooks (5)
 
-`useColorScheme`, `useWindowDimensions`, `useAnimatedValue`
+`useColorScheme`, `useWindowDimensions`, `useAnimatedValue`, `useAppState`, `useVerticalBarEdgeIOS`
 
 ## Native internals (8)
 
