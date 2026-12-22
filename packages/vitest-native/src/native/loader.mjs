@@ -190,6 +190,11 @@ function isReactNativeIndex(file) {
   return rnPath !== null && RN_INDEX.test(rnPath);
 }
 
+// A name added with `Object.defineProperty`, unless reading it only throws that React Native
+// removed it: a library's own export of that name must not meet a second one.
+const ADDED_NAME =
+  /\bObject\.defineProperty\(\s*module\.exports,\s*["']([\w$]+)["'],\s*\{[^{}]*?\bget\(\)\s*\{(?!\s*invariant\(\s*false\b)/g;
+
 /**
  * The names React Native's index exports: the members of its `module.exports = { … }`
  * (getters, and since 0.86 a plain method), read at their two-space indent. With `hidden`,
@@ -200,9 +205,7 @@ function reactNativeIndexNames(source, { hidden = false } = {}) {
   const [, members = ""] = /^module\.exports = \{\n([\s\S]*?)^\}/m.exec(source) ?? [];
   const found = [
     ...members.matchAll(/^ {2}(?:get\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^>\n]*>)?\s*[(:,]/gm),
-    ...(hidden
-      ? source.matchAll(/\bObject\.defineProperty\(\s*module\.exports,\s*["']([\w$]+)["']/g)
-      : []),
+    ...(hidden ? source.matchAll(ADDED_NAME) : []),
   ];
   const names = new Set(found.map((m) => m[1]));
   names.delete("default");

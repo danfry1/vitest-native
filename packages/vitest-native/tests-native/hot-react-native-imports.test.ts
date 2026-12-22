@@ -19,14 +19,14 @@ const from = path.join(
 const HOT = "hotRuntime: { allowUnboundedMemory: true }";
 
 it.each([
-  ["hot", HOT, /Tests\s+30 passed \(30\)/],
+  ["hot", HOT, /Tests\s+32 passed \(32\)/],
   [
     "hot, freshRuntime",
     "hotRuntime: { allowUnboundedMemory: true, freshRuntime: true }",
-    /Tests\s+30 passed \(30\)/,
+    /Tests\s+32 passed \(32\)/,
   ],
   // The two module counts are for a hot worker.
-  ["per file", "hotRuntime: false", /Tests\s+28 passed \| 2 skipped \(30\)/],
+  ["per file", "hotRuntime: false", /Tests\s+30 passed \| 2 skipped \(32\)/],
 ])(
   "%s: every import of React Native is the running file's",
   (_, replace, counts) => {
