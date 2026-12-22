@@ -34,6 +34,10 @@ const DEV_DEPENDENCY: object[] = JSON.parse(
   fs.readFileSync(path.join(museumRoot, "exhibits.json"), "utf8"),
 ).exhibits.find((e: { id: string }) => e.id === EXHIBIT.id).control.edits;
 
+// Every test writes projects to disk and reads them back. None measures time, and a slow
+// Windows runner takes more than the default 5 s over the largest.
+vi.setConfig({ testTimeout: 30_000 });
+
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "vn-test-only-peer-"));
 let noRegistry: string | undefined;
 beforeAll(() => {
