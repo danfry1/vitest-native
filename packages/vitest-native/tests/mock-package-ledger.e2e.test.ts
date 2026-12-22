@@ -190,6 +190,19 @@ ${scenario('import { Circle as LibraryCircle } from "svg-dot-lib";', "LibraryCir
     "dynamic.test.ts",
     scenario('import { load } from "svg-import-lib";', "(await load()).Circle"),
   );
+  // Two builds of a package that needs no React Native, which a VM pool can load.
+  dual("dual-plain", "export const value = 2;\n", {});
+  write("node_modules/dual-plain-lib/index.js", 'exports.value = require("dual-plain").value;\n');
+  write(
+    "dual-plain.test.ts",
+    `import { value } from "dual-plain";
+import { value as libraryValue } from "dual-plain-lib";
+import { it, expect } from "vitest";
+it("loads both builds", () => {
+  expect([value, libraryValue]).toEqual([2, 1]);
+});
+`,
+  );
   const plugin = JSON.stringify(path.join(packageRoot, "dist", "index.mjs"));
   write(
     "vitest.config.mts",
@@ -200,8 +213,8 @@ const alias = process.env.FIXTURE_ALIAS === "1"
   : [];
 export default defineConfig({
   resolve: { alias },
-  plugins: [reactNative({ engine: "mock", presets: { svg: false }, ownership: process.env.FIXTURE_MODE })],
-  test: { include: [process.env.FIXTURE_FILES ?? "dual.test.ts"], environment: "node" },
+  plugins: [reactNative({ engine: "mock", presets: { svg: false, skia: false }, ownership: process.env.FIXTURE_MODE })],
+  test: { include: [process.env.FIXTURE_FILES ?? "dual.test.ts"], environment: "node", pool: process.env.FIXTURE_POOL },
 });
 `,
   );
@@ -212,6 +225,7 @@ function run(
   alias: boolean,
   expectInstances: "one" | "two",
   files = "dual.test.ts",
+  pool = "forks",
 ) {
   const vitestBin = path.join(
     path.dirname(createRequire(import.meta.url).resolve("vitest/package.json")),
@@ -226,6 +240,7 @@ function run(
   env.FIXTURE_ALIAS = alias ? "1" : "0";
   env.EXPECT_INSTANCES = expectInstances;
   env.FIXTURE_FILES = files;
+  env.FIXTURE_POOL = pool;
   // The assertions read the run's text; CI forces colour, which puts escapes inside it.
   delete env.FORCE_COLOR;
   env.NO_COLOR = "1";
@@ -263,6 +278,20 @@ it.skipIf(!distExists)(
     const { status, output } = run("error", false, "two");
     expect(status, output).toBe(1);
     expect(output.match(THROWN), output).toHaveLength(1);
+    expect(output).not.toContain("'ownership' has no effect");
+  },
+  RUN_TIMEOUT,
+);
+
+it.skipIf(!distExists)(
+  "says the option has no effect on a VM pool, where the split is not seen",
+  () => {
+    // The same file fails on a pool the check covers.
+    const covered = run("error", false, "two", "dual-plain.test.ts");
+    expect(covered.output.match(THROWN), covered.output).toHaveLength(1);
+    const { status, output } = run("error", false, "two", "dual-plain.test.ts", "vmThreads");
+    expect(status, output).toBe(0);
+    expect(output).toContain("'ownership' has no effect on the 'vmThreads' pool");
   },
   RUN_TIMEOUT,
 );

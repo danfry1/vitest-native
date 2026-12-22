@@ -668,7 +668,7 @@ describe("the plugin's side of the guard", () => {
     const plugin = reactNative({ engine: "mock", ownership: "error" }) as any;
     await plugin.config.handler.call({}, { root: process.cwd() }, SERVE);
     const printed = warn.mock.calls.map(([m]) => String(m));
-    expect(printed.filter((m) => m.includes("'ownership'"))).toEqual([]);
+    expect(printed.filter((m) => /ownership/i.test(m))).toEqual([]);
     // And keeps the mock engine's transform (Flow strip) ahead of esbuild.
     expect(plugin.transform.order).toBe("pre");
   });
