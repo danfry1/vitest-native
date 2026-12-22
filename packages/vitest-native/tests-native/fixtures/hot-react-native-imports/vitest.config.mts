@@ -1,11 +1,19 @@
 import { defineConfig } from "vitest/config";
 import { reactNative } from "vitest-native";
+import { jestCompatSetup, jestMockTransform } from "vitest-native/jest-compat";
 
 export default defineConfig({
-  plugins: [reactNative({ hotRuntime: { allowUnboundedMemory: true }, transform: ["mjs-rn-lib"] })],
+  plugins: [
+    jestMockTransform(),
+    reactNative({
+      hotRuntime: { allowUnboundedMemory: true },
+      transform: ["mjs-rn-lib", "mjs-dynamic-lib"],
+    }),
+  ],
   test: {
     include: ["*.test.ts"],
     globals: true,
+    setupFiles: [jestCompatSetup],
     maxWorkers: 1,
     fileParallelism: false,
   },
