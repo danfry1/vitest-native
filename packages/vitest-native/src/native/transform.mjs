@@ -33,6 +33,7 @@ import {
 import { ESM_EXPORTS_MARK, ESM_INTEROP_FINGERPRINT, ESM_INTEROP_RUNTIME } from "./esm-interop.mjs";
 import { VitestNativeError } from "../errors.mjs";
 import { resolveTransformPreset } from "./babel-preset.mjs";
+import { writeFileAtomically } from "../atomic-write.mjs";
 import { projectContext } from "../context.mjs";
 
 // Toolchain state is scoped PER PROJECT ROOT, not per process. It used to be a
@@ -1103,19 +1104,11 @@ export function transformRN(file, src, projectRoot, platform = "ios") {
   }
   // A file of types compiles to nothing. A newline tells its entry from a broken one.
   if (out === "") out = "\n";
-  // Atomic write: multiple worker threads may transform the same RN file
-  // concurrently on a cold cache. Write to a unique temp file then rename
-  // (atomic on POSIX same-dir) so a concurrent reader never sees a partial file.
-  // Unique means random: threads share a pid, containers sharing a cache can too, and
-  // each has its own copy of this module, so a counter here repeats in all of them.
-  const tmp = `${cachePath}.${crypto.randomUUID()}.tmp`;
+  // Several worker threads may compile the same file at once on a cold cache.
   try {
-    fs.writeFileSync(tmp, out);
-    fs.renameSync(tmp, cachePath);
+    writeFileAtomically(cachePath, out);
   } catch {
-    try {
-      fs.rmSync(tmp, { force: true });
-    } catch {}
+    // An unwritable cache only costs the next worker the compile.
   }
   ctx.mem.set(memKey, out);
   return out;
