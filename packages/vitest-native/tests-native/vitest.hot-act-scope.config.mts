@@ -7,6 +7,10 @@
 //                       React never closes
 //            rejects    a passing test whose act() callback rejects: no scope is open
 //            fake-timers  a timeout inside act() with fake timers (Date too) left on
+//            before-all, after-all, retried, fails, then-hangs  an awaited act() cut short
+//                       where no test ends as failed with the scope open; see each file
+//            closes-then-timeout  the scope closes during the next file's wait, and that
+//                       file (closes-then-timeout/b00) then times out inside act() itself
 //   shape    pool       two workers: every file is its own task, so a worker can retire
 //            batch      one worker: Vitest runs every file as one task, so it cannot
 // Files run in name order, so the leaking file `a-*` starts first.
@@ -23,7 +27,19 @@ class ByName extends BaseSequencer {
   }
 }
 
-const FIXTURES = ["timeout", "late", "unawaited", "rejects", "fake-timers"];
+const FIXTURES = [
+  "timeout",
+  "late",
+  "unawaited",
+  "rejects",
+  "fake-timers",
+  "before-all",
+  "after-all",
+  "retried",
+  "fails",
+  "then-hangs",
+  "closes-then-timeout",
+];
 const SHAPES = ["pool", "batch"];
 
 export default defineConfig(({ mode }) => {
@@ -46,6 +62,7 @@ export default defineConfig(({ mode }) => {
       environment: "node",
       include: [
         `tests-native/hot-act-scope/leaks/a-${fixture}.test.tsx`,
+        `tests-native/hot-act-scope/${fixture}/*.test.tsx`,
         "tests-native/hot-act-scope/renders/*.test.tsx",
       ],
       maxWorkers: batch ? 1 : 2,

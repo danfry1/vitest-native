@@ -13,7 +13,14 @@
 //   late-batch       one worker, so no retirement; the timed-out act() finishes soon
 //                    after, the next file waits for it, and all 16 renders pass.
 //   timeout-batch    one worker and a scope that stays open: each later file fails
-//                    naming the cause, not on its own render.
+//                    naming the cause, not on its own render: the timed-out test.
+//   unawaited-batch  the same, left open by a passing test: each later file names the
+//                    act() that was not awaited, not a timeout.
+//   before-all, after-all, retried, fails, then-hangs (batch)  an awaited act() cut short
+//                    where no test ends as failed with the scope open: never said to be
+//                    un-awaited.
+//   closes-then-timeout-batch  the first scope closes, and the second file leaves one of
+//                    its own: the later files name the second.
 //   rejects-*        a passing test whose act() rejects leaves React's queue non-null
 //                    with no scope open: no worker is retired, every file passes.
 //   fake-timers-batch  the same as timeout-batch with fake timers (Date too) left on:
@@ -65,7 +72,7 @@ function run(mode) {
     // A file-level error (an import failure) and every test's failure messages.
     text: [entry.message, ...entry.assertionResults.flatMap((t) => t.failureMessages)].join("\n"),
   }));
-  const renders = files.filter((file) => /^b\d+\.test\.tsx$/.test(file.name));
+  const renders = files.filter((file) => /^b(?!00)\d+\.test\.tsx$/.test(file.name));
   const leak = files.find((file) => file.name.startsWith("a-"));
   if (renders.length !== RENDERS || !leak) {
     throw new Error(`${mode}: expected the leaking file and ${RENDERS} renders:\n${output}`);
@@ -80,6 +87,19 @@ function fail(result, why) {
 const NAMES_CAUSE = /act\(\) scope is still open \(react\.act-scope\)/;
 const NAMES_UNUSABLE = /cannot run this file: React's act\(\) scope is still open/;
 const RETIRED = /retiring a hot worker: React's act\(\) scope is still open/;
+const NAMES_UNAWAITED = /an act\(\) call in \S*a-unawaited\.test\.tsx was not awaited/;
+const namesTimeout = (file) =>
+  new RegExp(`often a test or hook in \\S*${file}\\.test\\.tsx that timed out`);
+
+/** Each render file failed naming the open scope, and the cause the leaking file gives. */
+function failedNaming(result, cause) {
+  const unnamed = result.renders.filter(
+    (file) => file.status !== "failed" || !NAMES_UNUSABLE.test(file.text) || !cause.test(file.text),
+  );
+  if (unnamed.length > 0) {
+    fail(result, `files did not fail naming the cause: ${unnamed.map((f) => f.name).join(", ")}`);
+  }
+}
 
 try {
   const timeout = run("timeout-pool");
@@ -103,14 +123,19 @@ try {
   }
   console.log("[vitest-native] act scope: one worker waits for a scope that closes by itself");
 
-  const stuck = run("timeout-batch");
-  const unnamed = stuck.renders.filter(
-    (file) => file.status !== "failed" || !NAMES_UNUSABLE.test(file.text),
-  );
-  if (unnamed.length > 0) {
-    fail(stuck, `files did not fail naming the cause: ${unnamed.map((f) => f.name).join(", ")}`);
-  }
+  failedNaming(run("timeout-batch"), namesTimeout("a-timeout"));
   console.log("[vitest-native] act scope: with one worker, later files fail naming the cause");
+
+  failedNaming(run("unawaited-batch"), NAMES_UNAWAITED);
+  console.log("[vitest-native] act scope: with one worker, an un-awaited act() is named as such");
+
+  for (const cut of ["before-all", "after-all", "retried", "fails", "then-hangs"]) {
+    failedNaming(run(`${cut}-batch`), namesTimeout(`a-${cut}`));
+  }
+  console.log("[vitest-native] act scope: an awaited act() that was cut short is not blamed");
+
+  failedNaming(run("closes-then-timeout-batch"), namesTimeout("b00"));
+  console.log("[vitest-native] act scope: a scope that closed is not blamed for a later one");
 
   // A rejected act() leaves React's queue non-null with no scope open: nothing to retire.
   for (const mode of ["rejects-pool", "rejects-batch"]) {
@@ -121,16 +146,7 @@ try {
   console.log("[vitest-native] act scope: a rejected act() is not an open scope");
 
   // The wait must end even when the last file froze Date with fake timers.
-  const frozen = run("fake-timers-batch");
-  const frozenUnnamed = frozen.renders.filter(
-    (file) => file.status !== "failed" || !NAMES_UNUSABLE.test(file.text),
-  );
-  if (frozenUnnamed.length > 0) {
-    fail(
-      frozen,
-      `files did not fail naming the cause: ${frozenUnnamed.map((f) => f.name).join(", ")}`,
-    );
-  }
+  failedNaming(run("fake-timers-batch"), namesTimeout("a-fake-timers"));
   console.log("[vitest-native] act scope: the one-worker wait ends under frozen fake timers");
 } finally {
   fs.rmSync(outDir, { recursive: true, force: true });
