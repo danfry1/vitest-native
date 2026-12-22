@@ -184,6 +184,12 @@ function nodeOwnedPerFile(file) {
   }
   return stamp;
 }
+/** React Native's main index, whose exports are lazy getters (see loadModule). */
+function isReactNativeIndex(url) {
+  const rnPath = ownershipPolicy().reactNativePathFor(fileURLToPath(url));
+  return rnPath !== null && RN_INDEX.test(rnPath);
+}
+
 /** Should this resolved file carry a generation stamp? */
 function versionable(url) {
   if (!genView || !url.startsWith("file:")) return false;
@@ -466,9 +472,10 @@ function resolveAfter(resolved, context) {
       // A require() from compiled code this loader served as source: served as Node's
       // CommonJS loader serves a require, behind no generation facade (#847).
       if (requiredFromServedSource(context.parentURL)) {
+        const lazy = requireOnly(context.parentURL) && isReactNativeIndex(resolved.url);
         return {
           ...resolved,
-          url: `${resolved.url}?vnhot=${gen}${NODE_SERVED}`,
+          url: `${resolved.url}?vnhot=${gen}${NODE_SERVED}${lazy ? REQUIRE_ONLY : ""}`,
           shortCircuit: true,
         };
       }
@@ -655,7 +662,7 @@ export function requireFacade(url, file, compiled) {
   // loader cannot see it (hooks.mjs), and both routes give one instance
   // (tests-native/ecosystem-mjs.test.ts).
   if (file.endsWith(".mjs")) {
-    compiledSourceModules.add(url.replace(STAMP, ""));
+    compiledSourceModules.set(url.replace(STAMP, ""), DYNAMIC_IMPORT.test(compiled));
     return {
       format: "commonjs",
       source: names.length > 0 ? `${code}\n0 && (module.exports = { ${names.join(", ")} });` : code,
@@ -840,6 +847,8 @@ function mockModule(url, file, value) {
 let generationFacades = false;
 const GENERATION = /[?&]vnhot=(\d+)/;
 const NODE_SERVED = "&vnnode";
+// Added for React Native's index when only require()s ask for it (requireOnly).
+const REQUIRE_ONLY = "&vnrequire";
 // Unstamped URL -> { fingerprint, id } from the generation that recorded its names.
 const exportNames = new Map();
 // The modules served through facades (see facadeModule), by id.
@@ -863,9 +872,17 @@ let runnerImportSite = null;
 // imported from outside the runner is pinned for the run (pinFacade). Served as
 // `&vnnode`, the request is the module Node's CommonJS loader owns, the instance the
 // file's own import of it reaches, and dropped per file by the hot reset.
-const compiledSourceModules = new Set();
+//
+// Each is kept with whether its code has an `import()`, which arrives here looking the
+// same as its require()s. Only an `import()` needs a namespace with named exports.
+const compiledSourceModules = new Map();
+const DYNAMIC_IMPORT = /\bimport\b\s*(?:\/\*[\s\S]*?\*\/\s*)*\(/;
 function requiredFromServedSource(parentURL) {
   return typeof parentURL === "string" && compiledSourceModules.has(parentURL.replace(STAMP, ""));
+}
+/** Whether every request from this served source is a require(), so needs no named exports. */
+function requireOnly(parentURL) {
+  return compiledSourceModules.get(parentURL.replace(STAMP, "")) === false;
 }
 
 /**
@@ -1181,7 +1198,9 @@ function loadModule(url, context, nextLoad) {
       const facade = [
         `const { createRequire } = require("node:module");`,
         `module.exports = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
-        `0 && (module.exports = { ${names.join(", ")} });`,
+        // Node reads every export it is told of, which runs all of React Native; a
+        // require() takes `module.exports` and leaves the getters lazy.
+        ...(url.includes(REQUIRE_ONLY) ? [] : [`0 && (module.exports = { ${names.join(", ")} });`]),
       ].join("\n");
       return { format: "commonjs", source: facade, shortCircuit: true };
     }

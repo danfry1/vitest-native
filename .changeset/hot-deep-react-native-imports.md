@@ -2,4 +2,4 @@
 "vitest-native": patch
 ---
 
-With `hotRuntime`, an `import` from `react-native/Libraries/…`, or of React Native by an ES module library, no longer returns the previous test file's module. Listeners stayed attached across files, and events React Native emitted were not heard.
+**With `hotRuntime`, a test that imports a `react-native/Libraries/…` path gets the running file's module, not the previous file's.** Listeners stayed attached across files, and events React Native emitted were not heard. ES module libraries the project does not declare were affected too. No action needed.

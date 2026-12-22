@@ -2,7 +2,8 @@
  * React Native runs again for every file on a hot worker. An ES `import` of it, from a
  * test (`react-native/Libraries/...`) or from an ES module library, used to keep the
  * first file's module: events emitted through React Native were not heard, and an earlier
- * file's listeners were still attached (#1059). Also run with freshRuntime, and per file,
+ * file's listeners were still attached (#1059). The app also has two .mjs libraries the
+ * engine compiles, whose imports, spies, jest.mock and import() are held to the same. Also run with freshRuntime, and per file,
  * where it always held.
  */
 import path from "node:path";
@@ -17,18 +18,23 @@ const from = path.join(
 const HOT = "hotRuntime: { allowUnboundedMemory: true }";
 
 it.each([
-  ["hot", HOT],
-  ["hot, freshRuntime", "hotRuntime: { allowUnboundedMemory: true, freshRuntime: true }"],
-  ["per file", "hotRuntime: false"],
+  ["hot", HOT, /Tests\s+22 passed \(22\)/],
+  [
+    "hot, freshRuntime",
+    "hotRuntime: { allowUnboundedMemory: true, freshRuntime: true }",
+    /Tests\s+22 passed \(22\)/,
+  ],
+  // The two module counts are for a hot worker.
+  ["per file", "hotRuntime: false", /Tests\s+20 passed \| 2 skipped \(22\)/],
 ])(
   "%s: every import of React Native is the running file's",
-  (_, replace) => {
+  (_, replace, counts) => {
     const { status, output } = runApp("hot-react-native-imports", {
       from,
       edits: [{ file: "vitest.config.mts", find: HOT, replace }],
     });
     expect(status, output).toBe(0);
-    expect(output).toMatch(/Tests\s+9 passed \(9\)/);
+    expect(output).toMatch(counts);
   },
   150_000,
 );
