@@ -47,6 +47,8 @@
   - This also applies to a run rooted in the library's example app.
   - Not covered: a workspace sibling's peers, a peer another package lists but never imports, and peers only `vi.mock`, a config plugin or `metro.config.js` names.
 
+- 4a1de05: **React Native 0.89 is supported, so the native engine no longer warns about it.** The range is now 0.86–0.89. The mock engine adds what 0.89 exports: `useAppState`, `useVerticalBarEdgeIOS`, `StatusBar.getVerticalBarEdgeIOS` and `AccessibilityInfo.isShowBordersEnabled`. It also gains `isHighTextContrastEnabled`, `isDarkerSystemColorsEnabled` and `isAccessibilityServiceEnabled`, which earlier releases have. No action needed.
+
 ### Patch Changes
 
 - 9563f26: **Tests that use fixtures (`test.extend`) run again when `hangTimeout` is on, as it is by default under the hot runtime.** Each one failed before it started, with `FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern`. No action needed; `hangTimeout: false` is no longer needed as a workaround.
@@ -81,6 +83,16 @@
 
   - **Counted:** a `require()` in call or `new` arguments, assignments, member accesses, object values, computed keys and spreads, array elements, unary and binary operands, template literals, tagged templates, and a function called on the spot.
   - **Not counted:** one inside `if`, `?:`, `&&`, `||`, `??` or their `=` forms, an optional call, any other function or getter, an async or generator function, or `import type`.
+
+Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
+
+- aaa6b7a: **On Expo SDK 58, the native module mocks follow `jest-expo` 58.0.16.** It adds `setConsent` to `ExpoObserve`. No action needed.
+- 9563040: **`hangTimeout`: the message for a stuck test names every `describe` around it.** It left out the outermost one, so `outer > inner > test` was reported as `inner > test`. No action needed.
+- 66a4180: **With `hotRuntime`, a test that imports a `react-native/Libraries/…` path gets the running file's module, not the previous file's.** Listeners stayed attached across files, and events React Native emitted were not heard. ES module libraries the project does not declare were affected too. No action needed.
+- 66a4180: **Under the native engine, a compiled library that does `export * from "react-native"` passes on React Native's exports.** They were `undefined` when a test imported them from the library. No action needed.
+- 07826d4: **Native engine: the Skia and Reanimated presets, the native module scan and the React Native Testing Library hooks look up an installed file's real path once per worker.** They now share the answer the rest of the engine uses. No action needed.
+
+### Thank you
 
 Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
 
