@@ -32,8 +32,10 @@ function fullName(task) {
 
 if (watch?.dir) {
   const file = path.join(watch.dir, `${process.pid}-${threadId}.json`);
-  beforeEach((context) => {
-    const task = context.task;
+  // The parameter must stay a destructuring pattern: for a test made with `test.extend`,
+  // Vitest reads each hook's first parameter for the fixtures it uses, and fails the test
+  // with a FixtureParseError on a plain name.
+  beforeEach(({ task }) => {
     try {
       fs.writeFileSync(
         file,

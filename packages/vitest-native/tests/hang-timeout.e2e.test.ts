@@ -165,6 +165,19 @@ it("leaves a healthy run alone", async () => {
   expect(output).not.toContain("hangTimeout");
 }, 90_000);
 
+it("runs tests that use fixtures", async () => {
+  // Vitest reads the first parameter of every hook that runs for a test from `test.extend`,
+  // and refuses one that is not an object destructuring pattern.
+  const root = project("hangTimeout: 3000", {
+    "fixture.check.js":
+      `const extended = test.extend({ answer: async ({}, use) => { await use(42); } });\n` +
+      `extended("reads a fixture", ({ answer }) => { expect(answer).toBe(42); });\n`,
+  });
+  const { code, output } = await vitest(root);
+  expect(code, output).toBe(0);
+  expect(output).toMatch(/Tests\s+1 passed/);
+}, 90_000);
+
 it("is off with false, and by default where the hot runtime is not on", async () => {
   for (const option of ["hangTimeout: false", ""]) {
     const root = project(option, { "spin.check.js": SPIN });

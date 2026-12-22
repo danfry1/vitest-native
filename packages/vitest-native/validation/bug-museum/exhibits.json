@@ -2582,6 +2582,22 @@
         "mainSignature": "shared-store.test.ts: Cannot find module './store.js'",
         "proof": "fix proven"
       }
+    },
+    {
+      "id": "cfg-hang-watch-fixtures",
+      "class": "config",
+      "title": "Every test that uses fixtures fails under the hot runtime, in the hang watch's hook",
+      "source": "#1042",
+      "fixedBy": "#1045",
+      "fixRef": "2d19eb80",
+      "bugSignature": "^fixture\\.test\\.ts: .*FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern.*received \"context\"",
+      "status": {
+        "main": "FAIL (bug)",
+        "fix": "PASS",
+        "measuredOn": "0b4aae09c105af72fda29f3853c3e5d05593df24",
+        "mainSignature": "fixture.test.ts: FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern, e.g. ({ task } => {}). Instead, received \"context\".",
+        "proof": "fix proven"
+      }
     }
   ]
 }
