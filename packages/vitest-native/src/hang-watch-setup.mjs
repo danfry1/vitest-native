@@ -20,16 +20,6 @@ import { beforeEach, inject } from "vitest";
 
 const watch = inject("vitestNativeHangWatch");
 
-/** "outer > inner > test", as Vitest's reporters name a test. */
-function fullName(task) {
-  const names = [];
-  for (let at = task; at && at.type !== "file" && at.name !== undefined; at = at.suite) {
-    if (at.type === "suite" && at.suite === undefined) break; // the file's root suite
-    names.unshift(at.name);
-  }
-  return names.join(" > ");
-}
-
 if (watch?.dir) {
   const file = path.join(watch.dir, `${process.pid}-${threadId}.json`);
   // The parameter must stay a destructuring pattern: for a test made with `test.extend`,
@@ -41,7 +31,8 @@ if (watch?.dir) {
         file,
         JSON.stringify({
           file: task.file?.filepath ?? null,
-          test: fullName(task),
+          // "outer > inner > test", as Vitest's reporters name it.
+          test: task.fullTestName,
           at: Date.now(),
           // The runner resolves it at collection: the test's own, its describe's, or testTimeout.
           timeout: task.timeout ?? 5000,
