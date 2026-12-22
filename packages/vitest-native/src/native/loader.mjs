@@ -160,11 +160,12 @@ const generationOf = () => (genView ? Atomics.load(genView, 0) : 0);
 // CommonJS entry, and Node's ESM registry would otherwise keep the previous file's
 // copy behind every `import` of it. Any other file outside node_modules is the
 // project's own source, which Vite owns, or this engine and the test stack in-repo,
-// which must stay resident, so nothing else there is stamped. A workspace package
-// named like a resident one (a vendored fork of React, React Native, the testing
-// library or the test stack) stays resident, as it would under node_modules; its name
-// is the Node-loaded package whose directory, already looked up by the policy, holds
-// the file. The answer depends only on the path, so it is kept per file.
+// which must stay resident, so nothing else there is stamped, except a vendored React
+// Native, which runs again per file as an installed one does (versionable). A workspace
+// package named like a resident one (a vendored fork of React, the testing library or
+// the test stack) stays resident, as it would under node_modules; its name is the
+// Node-loaded package whose directory, already looked up by the policy, holds the file.
+// The answer depends only on the path, so it is kept per file.
 const workspaceStamp = new Map();
 function nodeOwnedPerFile(file) {
   let stamp = workspaceStamp.get(file);
@@ -183,16 +184,29 @@ function nodeOwnedPerFile(file) {
   }
   return stamp;
 }
+/** React Native's main index, whose exports are lazy getters (see loadModule). */
+function isReactNativeIndex(file) {
+  const rnPath = ownershipPolicy().reactNativePathFor(file);
+  return rnPath !== null && RN_INDEX.test(rnPath);
+}
+
+/** The names React Native's index exports, from its own `get X()` declarations. */
+function reactNativeIndexNames(source) {
+  const names = new Set([...source.matchAll(/\bget\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]));
+  names.delete("default");
+  names.delete("__esModule");
+  return [...names];
+}
+
 /** Should this resolved file carry a generation stamp? */
 function versionable(url) {
   if (!genView || !url.startsWith("file:")) return false;
   const norm = fileURLToPath(url).replace(/\\/g, "/");
+  // React Native runs again for every file (its registry is reset, registry.mjs), so an
+  // unstamped import would keep the first file's module beside the one a require() gets.
+  if (ownershipPolicy().isReactNativeFile(norm)) return true;
   if (!NODE_MODULES_PATH.test(norm)) return nodeOwnedPerFile(norm);
-  // React Native itself is preloaded once per worker and shared deliberately —
-  // re-instantiating it per file would undo the reason the worker stays warm.
-  if (ownershipPolicy().isReactNativeFile(norm) || isRuntimeResidentFile(norm)) return false;
-  if (isTestRuntimeResidentFile(norm)) return false;
-  return true;
+  return !isRuntimeResidentFile(norm) && !isTestRuntimeResidentFile(norm);
 }
 
 let SHARED_RESOLVER = null;
@@ -466,9 +480,11 @@ function resolveAfter(resolved, context) {
       // A require() from compiled code this loader served as source: served as Node's
       // CommonJS loader serves a require, behind no generation facade (#847).
       if (requiredFromServedSource(context.parentURL)) {
+        const lazy =
+          requireOnly(context.parentURL) && isReactNativeIndex(fileURLToPath(resolved.url));
         return {
           ...resolved,
-          url: `${resolved.url}?vnhot=${gen}${NODE_SERVED}`,
+          url: `${resolved.url}?vnhot=${gen}${NODE_SERVED}${lazy ? REQUIRE_ONLY : ""}`,
           shortCircuit: true,
         };
       }
@@ -655,7 +671,7 @@ export function requireFacade(url, file, compiled) {
   // loader cannot see it (hooks.mjs), and both routes give one instance
   // (tests-native/ecosystem-mjs.test.ts).
   if (file.endsWith(".mjs")) {
-    compiledSourceModules.add(url.replace(STAMP, ""));
+    compiledSourceModules.set(url.replace(STAMP, ""), DYNAMIC_IMPORT.test(compiled));
     return {
       format: "commonjs",
       source: names.length > 0 ? `${code}\n0 && (module.exports = { ${names.join(", ")} });` : code,
@@ -721,6 +737,11 @@ function compiledReexports(file, code, seen = new Set([file])) {
     const target = resolvedOrNull(file, specifier);
     if (target === null || seen.has(target) || !path.isAbsolute(target)) continue;
     seen.add(target);
+    // Its getters are not exports the lexer sees.
+    if (isReactNativeIndex(target)) {
+      for (const name of reactNativeIndexNames(readOrNull(target) ?? "")) names.add(name);
+      continue;
+    }
     // Failing to compile: the require compiles it, and reports its own error.
     const compiled = compiledCodeOrFailure(target);
     if (compiled === COMPILE_FAILED) continue;
@@ -840,6 +861,8 @@ function mockModule(url, file, value) {
 let generationFacades = false;
 const GENERATION = /[?&]vnhot=(\d+)/;
 const NODE_SERVED = "&vnnode";
+// Added for React Native's index when only require()s ask for it (requireOnly).
+const REQUIRE_ONLY = "&vnrequire";
 // Unstamped URL -> { fingerprint, id } from the generation that recorded its names.
 const exportNames = new Map();
 // The modules served through facades (see facadeModule), by id.
@@ -863,9 +886,18 @@ let runnerImportSite = null;
 // imported from outside the runner is pinned for the run (pinFacade). Served as
 // `&vnnode`, the request is the module Node's CommonJS loader owns, the instance the
 // file's own import of it reaches, and dropped per file by the hot reset.
-const compiledSourceModules = new Set();
+//
+// Each is kept with whether its code has an `import()`, which arrives here looking the
+// same as its require()s. Only an `import()` needs a namespace with named exports.
+const compiledSourceModules = new Map();
+// A comment after `import` counts as one: at worst the index is read whole.
+const DYNAMIC_IMPORT = /\bimport\s*[(/]/;
 function requiredFromServedSource(parentURL) {
   return typeof parentURL === "string" && compiledSourceModules.has(parentURL.replace(STAMP, ""));
+}
+/** Whether every request from this served source is a require(), so needs no named exports. */
+function requireOnly(parentURL) {
+  return compiledSourceModules.get(parentURL.replace(STAMP, "")) === false;
 }
 
 /**
@@ -1175,13 +1207,13 @@ function loadModule(url, context, nextLoad) {
     // index's own `get X()` declarations.
     if (RN_INDEX.test(rnPath)) {
       const src = fs.readFileSync(file, "utf8");
-      const names = [
-        ...new Set([...src.matchAll(/\bget\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1])),
-      ].filter((n) => n !== "default" && n !== "__esModule");
+      const names = reactNativeIndexNames(src);
       const facade = [
         `const { createRequire } = require("node:module");`,
         `module.exports = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
-        `0 && (module.exports = { ${names.join(", ")} });`,
+        // Node reads every export it is told of, which runs all of React Native; a
+        // require() takes `module.exports` and leaves the getters lazy.
+        ...(url.includes(REQUIRE_ONLY) ? [] : [`0 && (module.exports = { ${names.join(", ")} });`]),
       ].join("\n");
       return { format: "commonjs", source: facade, shortCircuit: true };
     }

@@ -447,11 +447,10 @@ export interface VitestNativeOptions {
 
   /**
    * `engine: 'native'` only. Built on Vitest's experimental custom-pool API.
-   * Run tests in persistent
-   * RN-hot workers: React Native's module graph loads once per worker and
-   * stays resident across test files, while each file still gets a fresh
-   * Vitest module runner (per-file isolation of your app/test modules).
-   * Uses a custom Vitest pool + worker entry + runner; requires Vitest >= 4.
+   * Run tests in persistent workers: React Native is compiled once per worker and
+   * runs again for each file, and each file gets a fresh Vitest module runner
+   * (per-file isolation of your app/test modules).
+   * Uses a custom Vitest pool, worker entry and runner.
    *
    * Pass an object to tune worker recycling (self-defense against suites that
    * leak process-wide resources the per-file reset can't reclaim):
