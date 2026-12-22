@@ -73,7 +73,7 @@ describe("website/roadmap.md", () => {
   });
 
   it("is named in the release steps the version PR follows", () => {
-    expect(read("CONTRIBUTING.md")).toContain("website/roadmap.md");
+    expect(read("RELEASING.md")).toContain("website/roadmap.md");
     expect(read(".claude", "skills", "release-rc", "SKILL.md")).toContain("website/roadmap.md");
   });
 });
