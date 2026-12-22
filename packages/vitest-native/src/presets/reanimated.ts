@@ -7,6 +7,7 @@ import path from "node:path";
 import { VitestNativeError } from "../errors.mjs";
 import { builtInPreset } from "./built-in.js";
 import { libraryMockModule, underNativeEngine, workerRoot } from "./library-mock.js";
+import { nodeRealpath } from "../native/installed-realpath.mjs";
 import { libraryMockUsable, reanimatedDir, type LibraryMock } from "../preset-map.js";
 
 // Under the native engine the module is reanimated's own test mock
@@ -763,7 +764,7 @@ function ownIndex(dir: string, fromRegistry: boolean): Record<string, any> | nul
   const required = createRequire(path.join(dir, "package.json"));
   // Without the library registry (per-file module loading), Node loaded the index for
   // the mock already: its cached module, under Node's real-path spelling, is the same one.
-  const real = loadOrNull(() => ({ path: fs.realpathSync(index) }))?.path ?? index;
+  const real = loadOrNull(() => ({ path: nodeRealpath(index) }))?.path ?? index;
   if (!registryHolds(index) && !required.cache[real] && !required.cache[index]) return null;
   return loadOrNull(() => required(index));
 }

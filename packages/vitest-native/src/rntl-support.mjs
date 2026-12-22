@@ -3,9 +3,9 @@
 // native runtime (native/setup.mjs, native/rntl-hooks.mjs) imports it by relative path,
 // and the mock engine's bundled setup.ts imports the same source. The two copies share
 // state only through the global symbol below, never through module identity.
-import fs from "node:fs";
 import Module from "node:module";
 import { setImmediate as realSetImmediate } from "node:timers";
+import { nodeRealpath } from "./native/installed-realpath.mjs";
 
 /** RNTL's package entry: `build/index.js` (13) or `dist/index.js` (14). */
 export const RNTL_ENTRY =
@@ -29,8 +29,8 @@ const AUTO_CLEANUP = Symbol.for("vitest-native.rntl-auto-cleanup");
 function cacheKeyOf(file) {
   if (Module._cache[file]) return file;
   try {
-    // Node's spelling (fs.realpathSync): the key Module._cache holds the file under.
-    const real = fs.realpathSync(file);
+    // Node's spelling (nodeRealpath): the key Module._cache holds the file under.
+    const real = nodeRealpath(file);
     return Module._cache[real] ? real : null;
   } catch {
     return null;
