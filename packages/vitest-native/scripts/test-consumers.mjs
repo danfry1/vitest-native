@@ -333,7 +333,8 @@ function expoNext() {
 
 /**
  * The Expo fixtures with `expo` set to each entry's version and `expo install --fix`
- * aligning the rest (expo-*, react-native, the router), as an app upgrading would.
+ * aligning the rest (expo-*, react-native, the router), as an app upgrading would. The
+ * prerelease leg then installs those versions afresh, as a new app on that SDK would.
  */
 function runExpoVersions(tarball, leg, entries) {
   // Every entry runs, so a red run shows which SDKs drifted, not only the first.
