@@ -90,7 +90,7 @@ export const SELF_TESTING_FROM_MAJOR: Partial<Record<keyof typeof AUTO_DETECT_PR
  *
  * The mock engine has no real React Native to run them on, so it keeps these presets.
  * For svg it also gives a package both imported and required two instances, which the
- * preset avoids (#1011).
+ * preset avoids (#1020).
  * `presets: { expo: true }` applies one under the native engine too.
  */
 export const NATIVE_ENGINE_RUNS_PACKAGES: readonly PresetName[] = [

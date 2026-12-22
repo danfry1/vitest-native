@@ -77,7 +77,7 @@ Reanimated has two ways to run under Jest, and a suite is written against one of
 | `presets.deviceInfo()` | `react-native-device-info` | string/bool/number getters with sync + async variants |
 | `presets.mmkv()` | `react-native-mmkv` | in-memory `MMKV` + `useMMKV*` hooks, for mmkv 2 only: the library tests itself from v3 (its own in-memory backend under Vitest), so the preset steps aside |
 | `presets.netInfo()` | `@react-native-community/netinfo` | Native engine: netinfo's own test mock (`jest/netinfo-mock.js`), as a Jest suite installs it: a connected cellular network. Mock engine: connected-wifi state, `fetch`/`refresh`/`addEventListener`/`useNetInfo`, state-type enums |
-| `presets.svg()` | `react-native-svg` | Native engine: none needed, react-native-svg runs as itself, with its whole API, and renders the host components it renders under Jest (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …). Mock engine: `Svg`, `Path`, `Circle`, `Rect`, `G`, … as host components named after each component, and no filters, `Shape`, `SvgFromXml`, `SvgAst` or XML utilities |
+| `presets.svg()` | `react-native-svg` | Native engine: none needed, react-native-svg runs as itself and renders the host components it renders under Jest (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …). Mock engine: `Svg`, `Path`, `Circle`, `Rect`, `G`, … as host components named after each component, and no filters, `Shape`, `SvgFromXml`, `SvgAst` or XML utilities |
 | `presets.webview()` | `react-native-webview` | `WebView` (default + named) host component |
 | `presets.vectorIcons()` | `@react-native-vector-icons/common` | `createIconSet` and the dynamic font loader shared by the v10+ scoped icon sets (not the legacy unscoped `react-native-vector-icons`) |
 | `presets.flashList()` | `@shopify/flash-list` | Native engine: none needed, the real list runs with its own `jestSetup.js` measuring its layout, as a Jest suite lists it. Mock engine: `FlashList` rendering its data through `renderItem`, the ref surface, v2 recycler hooks |
@@ -90,9 +90,13 @@ Reanimated has two ways to run under Jest, and a suite is written against one of
 
 Under the native engine react-native-svg runs as itself, as under Jest. Tests written against the preset may need changes:
 
-- Its components render the host components react-native-svg renders (`RNSVGSvgView`, `RNSVGGroup`, `RNSVGCircle`, …), not hosts named `Svg` or `Circle`.
-- Props arrive processed. `fill="red"` becomes `{ type: 0, payload: 0xffff0000 }`, so `toHaveProp('fill', 'red')` no longer matches; assert on the rendered tree instead.
-- `SvgUri` and `SvgCssUri` call `fetch(uri)` for any URI that is not a `data:` URI, and report a failure through `console.error`. Under the preset they did nothing. Mock `fetch` in those tests, or keep the preset with `presets: { svg: true }`.
+- Its components render the host components react-native-svg renders (`RNSVGSvgView`, or `RNSVGSvgViewAndroid` on Android, `RNSVGGroup`, `RNSVGCircle`, …), not hosts named `Svg` or `Circle`. Snapshots that contain an SVG change: check the diff, then run `vitest -u`.
+- Props arrive processed. `fill="red"` becomes `{ type: 0, payload: 0xffff0000 }` (a signed number, `-65536`, on Android), so `toHaveProp('fill', 'red')` no longer matches; assert on the rendered tree instead.
+- `SvgCss`, `SvgCssUri`, `SvgWithCss`, `SvgWithCssUri`, `LocalSvg`, `WithLocalSvg`, `inlineStyles` and `loadLocalRawResource` throw when used from `react-native-svg`, as they do in the app: react-native-svg moved them. Import them from `react-native-svg/css`.
+- `SvgUri`, and `SvgCssUri` from `react-native-svg/css`, call `fetch(uri)` for any URI that is not a `data:` URI. Under the preset they did nothing. Mock `fetch` in those tests. They report a failure through the `console.error` in place when react-native-svg loaded, so a spy a test adds later does not see it; pass `onError` instead.
+- `extendPresetMock('react-native-svg', …)` has no effect while the preset is off. Mock the package with `vi.mock` or `jest.mock`. With `jestMockTransform()`, a root `__mocks__/react-native-svg` applies, as under Jest; the preset used to hide it.
+
+To keep the preset, set `presets: { svg: true }`.
 
 The mock engine keeps the preset.
 
@@ -157,7 +161,7 @@ Preset mocks keep working through `vi.resetAllMocks()` and `mockReset: true`. A 
 
 ## Supported library versions
 
-The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships. CI runs each library at its floor in an Expo SDK 57 consumer project, and at the newest version in its range in the conformance check. A version outside its range may work, but nothing checks it.
+The versions these libraries are supported at under the native engine. Each floor is the version Expo SDK 57 ships. CI runs each library at the version an Expo SDK 57 consumer project installs, and at the newest version in its range in the conformance check. A version outside its range may work, but nothing checks it.
 
 | Library | Supported |
 |---|---|

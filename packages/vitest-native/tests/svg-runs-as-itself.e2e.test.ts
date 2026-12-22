@@ -180,7 +180,7 @@ const REAL = ["RNSVGSvgView", "RNSVGGroup", "RNSVGCircle"];
 const PRESET = ["Svg", "Circle"];
 
 // Under the mock engine the svg preset stays until that engine gives a package one
-// instance across import and require (#1011); there the default is the preset's tree.
+// instance across import and require (#1020); there the default is the preset's tree.
 const DEFAULT = { native: REAL, mock: PRESET };
 const FILTER = {
   native: "import=function require=function",
@@ -226,10 +226,10 @@ describe.each(["mock", "native"] as const)(
     );
 
     // Today's known behaviour, not the goal: with the preset off, the mock engine gives
-    // the import and the library's require two copies of react-native-svg (#1011). When
+    // the import and the library's require two copies of react-native-svg (#1020). When
     // that is fixed, this flips and the mock engine can drop the preset too.
     it.runIf(built && engine === "mock")(
-      "with presets: { svg: false }, gives the import and the require two copies (#1011)",
+      "with presets: { svg: false }, gives the import and the require two copies (#1020)",
       () => {
         const result = run(project(engine), false);
         expect(result.tree, result.output).toEqual([...REAL, ...REAL]);

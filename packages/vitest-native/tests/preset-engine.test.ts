@@ -25,7 +25,7 @@ describe("autoDetectedPresetApplies", () => {
     }
   });
 
-  it("keeps the svg preset under the mock engine, where a require and an import would get two copies (#1011)", () => {
+  it("keeps the svg preset under the mock engine, where a require and an import would get two copies (#1020)", () => {
     // react-native-svg runs as itself under the native engine (#716; tests-native/svg.test.tsx).
     expect(autoDetectedPresetApplies("svg", "native")).toBe(false);
     expect(autoDetectedPresetApplies("svg", "native", { svg: true })).toBe(true);
