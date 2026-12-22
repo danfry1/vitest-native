@@ -257,7 +257,7 @@
     "typescript": "7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
     "untranspiled-jsx-lib": "file:./tests-native/fixtures/untranspiled-jsx-lib",
-    "vite": "^8.3.5",
+    "vite": "^8.3.8",
     "vitest": "5.1.0",
     "vn-lib-esm-support": "file:./tests-native/fixtures/vn-lib-esm-support",
     "vn-lib-jest-support": "file:./tests-native/fixtures/vn-lib-jest-support",
