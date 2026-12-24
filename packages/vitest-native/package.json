@@ -199,8 +199,8 @@
     "test:native:hot:diagnostics": "node scripts/test-hot-diagnostics.mjs"
   },
   "dependencies": {
-    "flow-remove-types": "^2.337.0",
-    "magic-string": "^1.4.5"
+    "flow-remove-types": "^2.347.0",
+    "magic-string": "^1.5.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",
