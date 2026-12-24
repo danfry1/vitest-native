@@ -33,7 +33,9 @@ export default defineConfig({
 })
 ```
 
-Name it `vitest.config.mjs` in a project without TypeScript. Vite always loads `.mts` and `.mjs` as ES modules; it loads a `vitest.config.ts` or `.js` as CommonJS, with a warning, unless your `package.json` has `"type": "module"`. Leave `test.environment` out: Vitest's default, `node`, is right unless your tests need a DOM.
+Name it `vitest.config.mjs` in a project without TypeScript. Vite always loads `.mts` and `.mjs` as ES modules; it loads a `vitest.config.ts` or `.js` as CommonJS, with a warning, unless your `package.json` has `"type": "module"`. You can leave `test.environment` out, or set it to Vitest's default, `node`, which is right unless your tests need a DOM.
+
+In a [Vite+](https://viteplus.dev) project, the file is `vite.config.ts` and `defineConfig` comes from `vite-plus` instead; run the tests with `vp test`.
 
 If anything looks off, `npx vitest-native doctor` checks your versions, engine and presets. The plugin auto-injects its setup file, configures `@testing-library/react-native` if installed, stubs assets, and resolves platform-specific files. No manual `setupFiles`, no `@react-native/jest-preset`, no `transformIgnorePatterns`.
 

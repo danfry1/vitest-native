@@ -18,7 +18,8 @@ instead of quietly doing something else.
 ## `init`
 
 Writes `vitest.config.mts` (or `.mjs` in JS-only projects) with the
-zero-config plugin. Refuses to overwrite an existing config unless `--force`, which
+zero-config plugin. In a Vite+ project it writes `vite.config.ts`, with `defineConfig` from
+`vite-plus`; if that file exists, it prints what to add to it. Refuses to overwrite an existing config unless `--force`, which
 replaces the config file Vitest loads, under its own name (a CommonJS
 `vitest.config.cjs` or `.cts` is refused instead). Vitest reads a `vite.config.*`
 only when there is no `vitest.config.*`, and does not merge the two, so when a

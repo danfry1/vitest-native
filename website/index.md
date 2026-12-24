@@ -27,7 +27,7 @@ A second engine, `engine: 'mock'`, runs without React Native at all, for pure-lo
 
 ## A first test
 
-`npx vitest-native init` writes the config, or add the plugin yourself:
+`npx vitest-native init` writes the config, or add the plugin yourself ([Vite+ projects](/guide/install#configure) use a different file):
 
 <!-- doc-snippet: vitest.config.mts -->
 ```ts [vitest.config.mts]
@@ -64,7 +64,7 @@ it('renders the name', async () => {
 })
 ```
 
-Run it with `npx vitest`. The plugin sets up React Native Testing Library, assets and platform files, so there is no `setupFiles`, Jest preset or `transformIgnorePatterns` to write. [Quick start →](/guide/quick-start)
+Run it with `npx vitest`. The plugin sets up React Native Testing Library, assets and platform files, so there is no `setupFiles`, Jest preset or `transformIgnorePatterns` to write. In TypeScript, the RNTL matchers need [one line for their types](/guide/matchers#typescript). [Quick start →](/guide/quick-start)
 
 ## How it's checked
 

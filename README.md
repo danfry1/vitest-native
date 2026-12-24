@@ -67,7 +67,8 @@ npm install -D vitest vite vitest-native @testing-library/react-native
 
 `vitest` and `vite` are peer dependencies, and `@testing-library/react-native` is optional. React
 Native and Expo apps already have the Babel packages the default engine uses.
-`npx vitest-native init` writes this config (as `vitest.config.mts`, or `.mjs` without TypeScript), or add it yourself:
+`npx vitest-native init` writes this config (as `vitest.config.mts`, or `.mjs` without TypeScript), or add it yourself.
+[Vite+ projects](https://vitest-native.danfry.dev/guide/install#configure) use a different file:
 
 <!-- doc-snippet: vitest.config.mts -->
 ```ts
@@ -109,7 +110,7 @@ it('renders the name', async () => {
 ```
 
 Run it with `npx vitest`, or add `"test": "vitest"` to your scripts. React Native Testing
-Library's matchers, such as `toBeOnTheScreen()`, are registered for you. If something looks off,
+Library's matchers, such as `toBeOnTheScreen()`, are registered for you. In TypeScript, add [one line for their types](https://vitest-native.danfry.dev/guide/matchers#typescript). If something looks off,
 `npx vitest-native doctor` checks your versions, engine and presets.
 
 ## Coming from Jest or jest-expo

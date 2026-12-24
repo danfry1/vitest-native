@@ -45,7 +45,7 @@ npx vitest --ui       # the Vitest UI
 
 <<< @/.vitepress/hero/greeting-run.txt
 
-The first line says which engine ran. When your project has libraries that a [preset](/guide/presets) covers, it also lists the presets that are on, after `mocked:`.
+The first line says which engine ran. When your project has libraries that a [preset](/guide/presets) covers, it also lists the presets that are on, after `mocked:`. The first run can also say that it is building React Native's precompiled modules, which later runs reuse.
 
 You get Vitest's full toolchain — watch mode, the UI, coverage, and native ESM — for your React Native tests. Add `"test": "vitest"` to your `package.json` scripts to run it as `npm test`.
 

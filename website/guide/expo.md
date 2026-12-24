@@ -70,7 +70,6 @@ import { jestCompatSetup, jestMockTransform } from 'vitest-native/jest-compat'
 export default defineConfig({
   plugins: [reactNative(), jestMockTransform()],
   test: {
-    environment: 'node',
     globals: true,
     setupFiles: [jestCompatSetup],
   },

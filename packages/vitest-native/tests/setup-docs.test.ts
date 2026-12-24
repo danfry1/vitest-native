@@ -73,6 +73,8 @@ describe("the default engine", () => {
       /engine: '(auto|native|mock)'[`* ]*\(default\)/gi,
       /^- `'(auto|native|mock)'`? \*?\(default\)/gim,
       /\b(native|mock)(?: engine)? is the [\w-]* ?default/gi,
+      /\bdefaults? to `?(?:engine: )?'?(auto|native|mock)\b/gi,
+      /\/\/ (?:the )?default\b[^\n]*?\((auto|native|mock)\)/gi,
     ].flatMap((form) => [...text.matchAll(form)].map((match) => match[1].toLowerCase()));
 
   it("finds each form of the claim", () => {
@@ -82,6 +84,8 @@ describe("the default engine", () => {
       "the default native engine",
       "| `engine: 'native'` *(default)* |",
       "**Native is the zero-config default**",
+      "The engine defaults to `native`",
+      "reactNative() // default — real React Native (native), when present",
     ];
     for (const form of forms) expect(claimedDefaults(form), form).toEqual(["native"]);
   });
