@@ -29,7 +29,8 @@ A second engine, `engine: 'mock'`, runs without React Native at all, for pure-lo
 
 `npx vitest-native init` writes the config, or add the plugin yourself:
 
-```ts [vitest.config.ts]
+<!-- doc-snippet: vitest.config.mts -->
+```ts [vitest.config.mts]
 import { defineConfig } from 'vitest/config'
 import { reactNative } from 'vitest-native'
 
@@ -38,6 +39,20 @@ export default defineConfig({
 })
 ```
 
+<!-- doc-snippet: src/Greeting.tsx -->
+```tsx [Greeting.tsx]
+import { Text, View } from 'react-native'
+
+export function Greeting({ name }: { name: string }) {
+  return (
+    <View>
+      <Text>Hello, {name}!</Text>
+    </View>
+  )
+}
+```
+
+<!-- doc-snippet: src/Greeting.test.tsx -->
 ```tsx [Greeting.test.tsx]
 import { expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react-native'
@@ -45,7 +60,7 @@ import { Greeting } from './Greeting'
 
 it('renders the name', async () => {
   await render(<Greeting name="Ada" />)
-  expect(screen.getByText('Hello, Ada!')).toBeTruthy()
+  expect(screen.getByText('Hello, Ada!')).toBeOnTheScreen()
 })
 ```
 

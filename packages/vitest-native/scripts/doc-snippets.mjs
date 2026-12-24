@@ -25,6 +25,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 /** The pages whose snippets run, relative to the repository root. */
 export const SNIPPET_PAGES = [
   "packages/vitest-native/README.md",
+  "website/index.md",
+  "website/guide/install.md",
   "website/guide/quick-start.md",
   "website/guide/writing-tests.md",
 ];
@@ -32,17 +34,23 @@ export const SNIPPET_PAGES = [
 /**
  * Whole files that run as snippets, by the file each becomes in the project. The landing
  * page's hero shows these as they are (VitePress imports them with `<<<`), so the code a
- * visitor sees first is code that runs. HERO_RUN is that test's committed run output,
- * which scripts/test-consumers.mjs compares with a fresh run.
+ * visitor sees first is code that runs.
  */
 export const SNIPPET_FILES = {
   "src/Counter.tsx": "website/.vitepress/hero/Counter.tsx",
   "src/Counter.test.tsx": "website/.vitepress/hero/Counter.test.tsx",
 };
-export const HERO_TEST = "src/Counter.test.tsx";
-export const HERO_RUN = "website/.vitepress/hero/run.txt";
 
-const MARKER = /^<!-- doc-snippet: (\S+) -->\r?\n```[\w-]*\r?\n([\s\S]*?)^```$/gm;
+/**
+ * The run output the site shows, by the test it comes from: the landing page's hero and
+ * the quick start. scripts/test-consumers.mjs compares each with a fresh run.
+ */
+export const RECORDED_RUNS = {
+  "src/Counter.test.tsx": "website/.vitepress/hero/run.txt",
+  "src/Greeting.test.tsx": "website/.vitepress/hero/greeting-run.txt",
+};
+
+const MARKER = /^<!-- doc-snippet: (\S+) -->\r?\n```[\w-]*(?: \[[^\]\n]+\])?\r?\n([\s\S]*?)^```$/gm;
 
 /** Every marked block in a Markdown page, as `{ file, code }`. */
 export function extractSnippets(markdown) {
@@ -66,12 +74,12 @@ export function readSnippets(root = repoRoot) {
 }
 
 /**
- * A Vitest run's output reduced to what the hero shows and what stays the same between
+ * A Vitest run's output reduced to what the site shows and what stays the same between
  * runs: the engine banner, each test's line, and the totals. Colours and timings go. The
  * banner goes to stderr when the config loads, so a terminal shows it before the tests;
  * captured output puts stderr after stdout, so the banner is moved back to the front.
  */
-export function heroRunLines(output) {
+export function recordedRunLines(output) {
   const lines = stripVTControlCharacters(output)
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -82,16 +90,19 @@ export function heroRunLines(output) {
 }
 
 /**
- * Writes the snippets into `dir`. Two snippets naming one file, or a file outside
- * `dir` (an absolute path, or one that climbs out with `..`), is an error.
+ * Writes the snippets into `dir`. Pages may show the same file only with the same code: two
+ * versions of one file are an error, so the setup pages cannot drift apart. So is a file
+ * outside `dir` (an absolute path, or one that climbs out with `..`).
  */
 export function writeSnippets(dir, snippets = readSnippets()) {
   const seen = new Map();
   for (const { file, code, page } of snippets) {
-    if (seen.has(file)) {
-      throw new Error(`doc snippets: ${page} and ${seen.get(file)} both write ${file}`);
+    const earlier = seen.get(file);
+    if (earlier) {
+      if (earlier.code === code) continue;
+      throw new Error(`doc snippets: ${page} and ${earlier.page} show different code for ${file}`);
     }
-    seen.set(file, page);
+    seen.set(file, { code, page });
     const target = path.resolve(dir, file);
     const inside = path.relative(dir, target);
     if (path.isAbsolute(file) || inside.startsWith("..") || path.isAbsolute(inside)) {

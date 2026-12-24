@@ -33,14 +33,14 @@ npx vitest-native init --jest-compat   # + jest-compat layer, for migrated suite
 The `--jest-compat` variant writes the same pieces the
 [Jest migration guide](/migration/from-jest) documents: `jestMockTransform()`
 beside `reactNative()`, `globals: true`, the `@jest/globals` alias, and the
-jest-compat setup file. It leaves the engine on its default (`auto`), where the
-guide's example names `engine: 'native'`.
+jest-compat setup file.
 
 ## `doctor`
 
 Read-only environment diagnosis:
 
-- Node version against the supported range (22.22.3+ on Node 22, 24.12+ on Node 24, or 26+).
+- Node version against the supported range (22.22.3+ on Node 22, 24.12+ on Node 24, or 26+), with a
+  warning on [24.13.0](/guide/troubleshooting#node-24-13-0-segmentation-fault-at-startup).
 - Required peers (vitest, vite, react) against the supported ranges, including
   the per-major Vite security floors.
 - Which engine `auto` resolves to for this project, and why.

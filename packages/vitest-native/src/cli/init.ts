@@ -39,17 +39,12 @@ export interface InitResult {
   notices?: string[];
 }
 
+/** The config the setup pages show, letter for letter (tests/setup-docs.test.ts). */
 const PLAIN_CONFIG = `import { defineConfig } from 'vitest/config'
 import { reactNative } from 'vitest-native'
 
 export default defineConfig({
-  // Zero config: engine 'auto' runs REAL React Native (mocking only the native
-  // boundary) when @react-native/babel-preset + @babel/core are present, and
-  // falls back to the pure-JS mock engine otherwise.
   plugins: [reactNative()],
-  test: {
-    environment: 'node',
-  },
 })
 `;
 
@@ -150,7 +145,6 @@ export function runInit(root: string, opts: InitOptions = {}): InitResult {
         ``,
         `  export default defineConfig({`,
         `    plugins: [reactNative()],`,
-        `    test: { environment: 'node' },`,
         `  })`,
         ``,
         `  Then run: vp test`,

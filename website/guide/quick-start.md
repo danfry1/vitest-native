@@ -5,8 +5,7 @@ This walks through writing and running your first React Native test with vitest-
 ## Write a component
 
 <!-- doc-snippet: src/Greeting.tsx -->
-```tsx
-// Greeting.tsx
+```tsx [Greeting.tsx]
 import { Text, View } from 'react-native'
 
 export function Greeting({ name }: { name: string }) {
@@ -21,19 +20,18 @@ export function Greeting({ name }: { name: string }) {
 ## Write a test
 
 <!-- doc-snippet: src/Greeting.test.tsx -->
-```tsx
-// Greeting.test.tsx
-import { describe, it, expect } from 'vitest'
+```tsx [Greeting.test.tsx]
+import { expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react-native'
 import { Greeting } from './Greeting'
 
-describe('Greeting', () => {
-  it('renders the name', async () => {
-    await render(<Greeting name="Ada" />)
-    expect(screen.getByText('Hello, Ada!')).toBeTruthy()
-  })
+it('renders the name', async () => {
+  await render(<Greeting name="Ada" />)
+  expect(screen.getByText('Hello, Ada!')).toBeOnTheScreen()
 })
 ```
+
+`toBeOnTheScreen()` and React Native Testing Library's other matchers are registered automatically. In TypeScript, add [one line for their types](/guide/matchers#typescript).
 
 ## Run it
 
@@ -42,6 +40,12 @@ npx vitest run        # one-shot
 npx vitest            # watch mode
 npx vitest --ui       # the Vitest UI
 ```
+
+`npx vitest run --reporter=verbose` names each test. In an Expo SDK 58 app it prints this, along with Vitest's version and timings:
+
+<<< @/.vitepress/hero/greeting-run.txt
+
+The first line says which engine ran. When your project has libraries that a [preset](/guide/presets) covers, it also lists the presets that are on, after `mocked:`.
 
 You get Vitest's full toolchain — watch mode, the UI, coverage, and native ESM — for your React Native tests. Add `"test": "vitest"` to your `package.json` scripts to run it as `npm test`.
 
@@ -53,11 +57,11 @@ Vitest picks up every `*.test.*` and `*.spec.*` file by default, including the o
 
 ## Interactions and queries
 
-RNTL works exactly as you'd expect. Query by text, test ID, or role; fire events; assert with the jest-native matchers (registered automatically):
+RNTL works exactly as you'd expect. Query by text, test ID, or role; fire events; assert with its matchers:
 
 <!-- doc-snippet: src/press.test.tsx -->
 ```tsx
-import { describe, it, expect, vi } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react-native'
 import { Pressable, Text } from 'react-native'
 
@@ -96,7 +100,7 @@ it('renders in dark mode', () => {
 })
 ```
 
-To test Android-specific behavior, set the platform in config — `reactNative({ platform: 'android' })` — or run both platforms as separate Vitest projects. Under the default `native` engine the platform is fixed when the module graph loads, so there is no per-test switch (`setPlatform()` is [mock-engine-only](/guide/helpers#setplatform-os)).
+To test Android-specific behavior, set the platform in config — `reactNative({ platform: 'android' })` — or run both platforms as separate Vitest projects. Under the native engine the platform is fixed when the module graph loads, so there is no per-test switch (`setPlatform()` is [mock-engine-only](/guide/helpers#setplatform-os)).
 
 ## Next steps
 

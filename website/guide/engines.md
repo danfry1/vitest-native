@@ -5,7 +5,7 @@ vitest-native ships **two engines behind one plugin**, so you choose the fidelit
 ## The two engines
 
 ```ts
-reactNative()                      // default — real React Native (native), when its babel deps are present
+reactNative()                      // the same as engine: 'auto'
 reactNative({ engine: 'native' })  // force real React Native; mock only the native boundary
 reactNative({ engine: 'mock' })    // opt in to the fast pure-JS mock
 reactNative({ engine: 'auto' })    // the default — native when available, else mock (with a one-line notice)
@@ -39,7 +39,7 @@ The mock engine covers [100% of React Native's stable public API](/api/coverage)
 
 ## Side by side
 
-|  | `engine: 'native'` *(default)* | `engine: 'mock'` |
+|  | `engine: 'native'` | `engine: 'mock'` |
 |---|---|---|
 | What runs | **Real React Native** JS | Fast pure-JS reimplementation |
 | Mocks | Only the native boundary | All of React Native |

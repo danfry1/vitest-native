@@ -84,7 +84,7 @@ Your existing tests render against real React Native exactly as before.
 
 ## What's new (and optional)
 
-- **Native is the zero-config default**, but a fast **mock engine** is one option
+- **Real React Native needs no configuration**, but a fast **mock engine** is one option
   away — `reactNative({ engine: 'mock' })` — for pure-logic and environment-control
   tests. A CI-gated cross-check keeps the mock behaviorally honest against real RN.
 - **Presets** auto-shadow common native libraries (Reanimated, Gesture Handler,

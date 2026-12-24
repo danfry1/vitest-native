@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import "./release-age.mjs";
 import { CANARY_INSTALL_FLAGS } from "./release-age.mjs";
-import { HERO_RUN, HERO_TEST, heroRunLines, writeSnippets } from "./doc-snippets.mjs";
+import { RECORDED_RUNS, recordedRunLines, writeSnippets } from "./doc-snippets.mjs";
 import { scratchInstall } from "./scratch-install.mjs";
 import { floorBannerProblem } from "./support/engine-banner.mjs";
 import { expoLatestEntries, runEachExpoEntry } from "./support/expo-latest.mjs";
@@ -424,33 +424,35 @@ function runDocSnippets(tarball) {
   // The fixture's own Vitest, never npx: a missing binary would resolve from the registry.
   const vitest = path.join("node_modules", "vitest", "vitest.mjs");
   run(process.execPath, [vitest, "run"], fixtureRoot);
-  checkHeroRun(fixtureRoot, vitest);
+  checkRecordedRuns(fixtureRoot, vitest);
 }
 
-// The landing page's hero shows a test and the output of running it. Both come from here:
-// the test is a snippet file, and its output is committed beside it (HERO_RUN). This runs
-// the test alone, as a reader would, and fails when the output the page shows (the engine
-// banner, each test's line, the totals) no longer matches. VN_UPDATE_HERO_RUN=1 rewrites it.
-function checkHeroRun(fixtureRoot, vitest) {
-  const output = runCaptured(
-    process.execPath,
-    [vitest, "run", HERO_TEST, "--reporter=verbose"],
-    fixtureRoot,
-  );
-  const lines = heroRunLines(output);
-  const file = path.join(packageRoot, "../..", HERO_RUN);
-  if (process.env.VN_UPDATE_HERO_RUN === "1") {
-    fs.writeFileSync(file, `${lines.join("\n")}\n`);
-    console.log(`\nhero run: wrote ${HERO_RUN}`);
-    return;
-  }
-  const committed = fs.readFileSync(file, "utf8").trimEnd().split("\n");
-  if (lines.join("\n") !== committed.join("\n")) {
-    throw new Error(
-      `the landing page's run output (${HERO_RUN}) no longer matches a run of ${HERO_TEST}.\n` +
-        `committed:\n  ${committed.join("\n  ")}\nnow:\n  ${lines.join("\n  ")}\n` +
-        "Rerun with VN_UPDATE_HERO_RUN=1 to record the new output, and review the page.",
+// The landing page's hero and the quick start show the output of running a test. The test is
+// a snippet, and its output is committed (RECORDED_RUNS). This runs each test alone, as a
+// reader would, and fails when the output the page shows (the engine banner, each test's
+// line, the totals) no longer matches. VN_UPDATE_RECORDED_RUNS=1 rewrites them.
+function checkRecordedRuns(fixtureRoot, vitest) {
+  for (const [test, recorded] of Object.entries(RECORDED_RUNS)) {
+    const output = runCaptured(
+      process.execPath,
+      [vitest, "run", test, "--reporter=verbose"],
+      fixtureRoot,
     );
+    const lines = recordedRunLines(output);
+    const file = path.join(packageRoot, "../..", recorded);
+    if (process.env.VN_UPDATE_RECORDED_RUNS === "1") {
+      fs.writeFileSync(file, `${lines.join("\n")}\n`);
+      console.log(`\nrecorded run: wrote ${recorded}`);
+      continue;
+    }
+    const committed = fs.readFileSync(file, "utf8").trimEnd().split("\n");
+    if (lines.join("\n") !== committed.join("\n")) {
+      throw new Error(
+        `the run output the site shows (${recorded}) no longer matches a run of ${test}.\n` +
+          `committed:\n  ${committed.join("\n  ")}\nnow:\n  ${lines.join("\n  ")}\n` +
+          "Rerun with VN_UPDATE_RECORDED_RUNS=1 to record the new output, and review the page.",
+      );
+    }
   }
 }
 
