@@ -1,0 +1,28 @@
+---
+name: perf-measurement
+description: Measure vitest-native's speed or resource use so the result can be trusted and repeated. Use before stating any timing, comparing builds, or recording a performance change.
+---
+
+# Measure performance
+
+1. **Write an evidence log, not an announcement.** Record the raw output of every run, the
+   exact versions (vitest-native commit, Node, Vitest, React Native, OS, CPU) and the
+   command. `packages/vitest-native/docs/metro-profile-investigation.md` is the model.
+2. **Never act on one timing sample.** Run each side at least three times, alternate them,
+   and report medians with the spread.
+3. **Keep the unflattering results.** A slower case, a run that crashed, a suite where the
+   change did nothing: they go in the log with the rest.
+4. **Check a new measuring tool against a known value first.** A sampler that misses a
+   renamed process, or a recorder that saves an all-failed run as a baseline, produces
+   numbers that look plausible. Make recorders refuse impossible results (zero tests passed,
+   no samples).
+5. **Measure on a throwaway copy, readers before writers.** Running Vitest rewrites a Jest
+   `.snap` file's header, which changes the next Jest run on the same copy. To undo a step,
+   discard the copy and start again from source; `git checkout` can drop dependencies setup
+   added. Diff `package.json` and the lockfile around every install.
+6. **Prefer counts to clocks for tests.** A performance regression test counts the work
+   (builds per worker, resolutions per lookup), not wall-clock time.
+7. **Compute what is fixed for a run once** (`agents/lanes/runtime.md`, "Conventions").
+8. **One heavy run at a time, on a machine that stays awake** (AGENTS.md, "Traps").
+9. **A real app's numbers are observations, not capability.** Set a real app up with
+   `real-app-check` before comparing. Speed claims in docs need this log, linked.

@@ -1,0 +1,70 @@
+{
+  "name": "vitest-native",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.14",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "overrides": {
+    "shell-quote": "1.8.4",
+    "vite": "8.3.5",
+    "react-native-skia-android": "file:./scripts/native-binary-stub",
+    "react-native-skia-apple-ios": "file:./scripts/native-binary-stub",
+    "react-native-skia-apple-macos": "file:./scripts/native-binary-stub",
+    "react-native-skia-apple-tvos": "file:./scripts/native-binary-stub",
+    "react-native-skia-graphite-android": "file:./scripts/native-binary-stub",
+    "react-native-skia-graphite-apple-ios": "file:./scripts/native-binary-stub",
+    "react-native-skia-graphite-apple-macos": "file:./scripts/native-binary-stub",
+    "react-native-webgpu-dawn": "file:./scripts/native-binary-stub"
+  },
+  "engines": {
+    "node": ">=22.22.3 <23 || >=24.12.0 <25 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "bun run --filter vitest-native build",
+    "test": "bun run --filter vitest-native test",
+    "check:exports": "bun run --filter vitest-native check:exports",
+    "check:publish-manifest": "bun run --filter vitest-native check:publish-manifest",
+    "test:native": "bun run --filter vitest-native test:native",
+    "test:native:forks": "bun run --filter vitest-native test:native:forks",
+    "test:native:navigation": "bun run --filter vitest-native test:native:navigation",
+    "test:native:android": "bun run --filter vitest-native test:native:android",
+    "test:native:advice": "bun run --filter vitest-native test:native:advice",
+    "test:native:background": "bun run --filter vitest-native test:native:background",
+    "test:native:hot": "bun run --filter vitest-native test:native:hot",
+    "test:native:coverage": "bun run --filter vitest-native test:native:coverage",
+    "test:native:hot:isolation": "bun run --filter vitest-native test:native:hot:isolation",
+    "test:native:hot:soak": "bun run --filter vitest-native test:native:hot:soak",
+    "test:consumers": "bun run build && bun run --filter vitest-native test:consumers",
+    "test:example": "bun run build && bun run --filter '@vitest-native/example' test",
+    "lint": "oxlint --deny-warnings packages/vitest-native/src/ packages/vitest-native/tests/ packages/vitest-native/tests-native/ packages/vitest-native/crosscheck/ packages/vitest-native/consumer-tests/ packages/vitest-native/scripts/ packages/vitest-native/lint/",
+    "lint:deps": "syncpack lint",
+    "changeset": "changeset",
+    "format": "oxfmt --write packages/vitest-native/src/ packages/vitest-native/tests/ packages/vitest-native/consumer-tests/ packages/vitest-native/scripts/ packages/vitest-native/lint/",
+    "format:check": "oxfmt --check packages/vitest-native/src/ packages/vitest-native/tests/ packages/vitest-native/consumer-tests/ packages/vitest-native/scripts/ packages/vitest-native/lint/",
+    "typecheck": "bun run --filter vitest-native typecheck",
+    "clean": "bun run --filter vitest-native clean",
+    "crosscheck": "bun run --filter vitest-native crosscheck",
+    "fidelity:report": "bun run --filter vitest-native fidelity:report",
+    "fidelity:check": "bun run --filter vitest-native fidelity:check",
+    "dev:website": "vitepress dev website",
+    "build:website": "vitepress build website",
+    "preview:website": "vitepress preview website"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@types/node": "25.9.9",
+    "@types/react": "19.3.0",
+    "oxc-minify": "0.156.0",
+    "oxfmt": "0.75.0",
+    "oxlint": "1.90.0",
+    "syncpack": "15.3.3",
+    "tsdown": "0.23.4",
+    "typescript": "7.0.2",
+    "vitepress": "2.0.0-alpha.21",
+    "vitepress-plugin-group-icons": "1.8.1",
+    "vitest": "5.1.0"
+  }
+}

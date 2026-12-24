@@ -1,0 +1,4 @@
+{
+  "rn": ["0.86", "0.87", "0.88"],
+  "vitest": ["locked", "latest-supported"]
+}

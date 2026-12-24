@@ -1,0 +1,44 @@
+# What is vitest-native
+
+vitest-native runs your React Native tests under [Vitest](https://vitest.dev), against **real React Native** — the same JavaScript that ships in your app — mocking only the native-module boundary. That's the zero-config default. A fast pure-JS **mock** engine is available as an opt-in for RN-free unit tests. One plugin gives you both.
+
+It works the same for bare React Native and [Expo](/guide/expo) apps — including expo-router's own testing library, and a `migrate` command that translates a `jest-expo` setup.
+
+It is the maintained successor to [`vitest-community/vitest-react-native`](https://github.com/vitest-community/vitest-react-native) — same core idea (externalize React Native, run its real JS under Node), rebuilt for Vitest 5.
+
+## The idea
+
+React Native's JavaScript is a thin layer over native code that doesn't exist in Node. So to run RN tests off-device, *something* has to stand in for the native side. There are two ways to do that, and vitest-native gives you both behind one plugin:
+
+- **`engine: 'native'`** *(default)* — runs **real React Native** JS, mocking only the thin native boundary (native modules, `UIManager`, and the native host-component registry — *not* the `View`/`Text`/`ScrollView` component JS, which runs for real). Jest's preset mocks a superset (it also swaps RN's core components for stand-ins), so the native engine has higher fidelity for accessibility, RN-API behavior, integration, and avoiding mock drift. This is what `reactNative()` gives you.
+- **`engine: 'mock'`** — a fast, zero-dependency pure-JS reimplementation of React Native. The opt-in escape hatch for pure-logic suites, environment control, and maximum determinism.
+
+Both engines share the same test API — [`@testing-library/react-native`](https://callstack.github.io/react-native-testing-library/) (RNTL), the [test helpers](/guide/helpers), and the [presets](/guide/presets) all work the same either way.
+
+## When it's the strongest fit
+
+- **You start a new RN project or write new tests** — great DX, zero migration cost.
+- **You want real-RN fidelity** that mock-based runners can't give you.
+- **You already use Vitest** elsewhere and want one runner across your codebase.
+- **You want to adopt incrementally** — write new tests on vitest-native *alongside* your existing Jest suite, and migrate older tests as you touch them.
+
+Migrating a large, deeply Jest-coupled suite *wholesale* is possible but **not turnkey** — see [Migrating from Jest](/migration/from-jest). Pinned public apps are run as external integration observations, but their custom configuration, dependency changes, snapshots, and Jest-era shims mean their results do not define package capability. See the [validation model](/guide/validation-model).
+
+## What you get
+
+- **Zero config** — the plugin auto-injects setup files and configures RNTL. No manual `setupFiles` needed.
+- **Real React Native by default** — `native` runs RN's real JS, mocking only the native boundary; the opt-in `mock` engine is a fast pure-JS reimplementation for when you want no RN at all.
+- **One plugin** — no separate React Native mock library, JSX plugin or Jest preset.
+- **Same toolchain as RN** — `native` Flow-strips real React Native via your project's Babel preset, the toolchain RN already uses. The `mock` engine needs no Babel — it's just Vite.
+- **100% public API coverage** (mock engine) — every stable React Native export is mocked. See [API Coverage](/api/coverage).
+- **RNTL compatible** — works with `@testing-library/react-native` automatically.
+- **Third-party presets** — auto-detected mocks for native-runtime libraries; the [preset list](/guide/presets#available-presets) names every package covered.
+- **jest-compat layer** — `vitest-native/jest-compat` eases migrating existing Jest suites.
+- **Test helpers** — `setDimensions`, `setColorScheme`, `setInsets`, `mockNativeModule` for easy state control under both engines (plus mock-only `setPlatform`).
+- **Typed** — the plugin options, helpers and matchers ship TypeScript types.
+
+::: tip Beta
+A CI-gated behavioral cross-check runs the same assertions under the mock engine and real React Native across React Native 0.86–0.88, failing the build on any divergence. Some APIs may still shift before 1.0.
+:::
+
+Next: [Installation](/guide/install) → [Quick Start](/guide/quick-start).

@@ -1,0 +1,14 @@
+{
+  "name": "@consumer/ui",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./lib/index.cjs",
+  "module": "./lib/index.mjs",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*"
+  }
+}

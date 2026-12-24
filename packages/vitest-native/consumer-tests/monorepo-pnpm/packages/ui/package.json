@@ -1,0 +1,21 @@
+{
+  "name": "@consumer/ui",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./lib/index.cjs",
+  "module": "./lib/index.mjs",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.7",
+    "@react-native/babel-preset": "0.86.0",
+    "react": "19.2.4",
+    "react-native": "0.86.0",
+    "vitest": "5.0.5"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*"
+  }
+}

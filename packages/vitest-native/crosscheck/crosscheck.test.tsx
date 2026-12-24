@@ -1,0 +1,1141 @@
+/**
+ * Differential cross-check corpus.
+ *
+ * The SAME probes run under both engines (`engine: 'mock'` and `engine: 'native'`,
+ * the latter executing real React Native). Each probe returns a small, canonical,
+ * JSON-serializable value capturing an *observable behavior* a real test would
+ * assert — a query result, a fired-event count, a resolved style, an accessibility
+ * prop. The orchestrator (`scripts/crosscheck.mjs`) runs this file once per engine
+ * and fails if any probe's value differs.
+ *
+ * We compare behavior, not raw render trees: real RN and the pure-JS mock attach
+ * different incidental host props/wrappers, but the things tests actually depend on
+ * must match. A divergence here is exactly "the mock drifted from real RN."
+ *
+ * Run via `bun run crosscheck` (both engines + diff). This file is not part of the
+ * normal `test` / `test:native` suites.
+ */
+import { afterAll, afterEach, expect, test } from "vitest";
+import * as React from "react";
+import {
+  ActivityIndicator,
+  Animated,
+  Button,
+  DeviceEventEmitter,
+  Dimensions,
+  Easing,
+  FlatList,
+  I18nManager,
+  Image,
+  InteractionManager,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Modal,
+  PixelRatio,
+  Platform,
+  Pressable,
+  processColor,
+  ScrollView,
+  SectionList,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  TouchableHighlight,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
+} from "react-native";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+  within,
+} from "@testing-library/react-native";
+import { interpolateColor } from "react-native-reanimated";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+// @ts-expect-error - asset imports are provided by the Vite plugin.
+import assetLogo from "../tests-native/fixtures/assets/logo.png";
+// @ts-expect-error - asset imports are provided by the Vite plugin.
+import assetBadge from "../tests-native/fixtures/assets/badge@2x.png";
+// @ts-expect-error - asset imports are provided by the Vite plugin.
+import assetFont from "../tests-native/fixtures/assets/Glyphs.ttf";
+
+afterEach(cleanup);
+
+const results: Record<string, unknown> = {};
+function probe(name: string, run: () => unknown | Promise<unknown>) {
+  test(name, async () => {
+    results[name] = await run();
+  });
+}
+
+// --- queries ---
+probe("text-renders", async () => {
+  await render(<Text>cross-check</Text>);
+  return { found: !!screen.queryByText("cross-check") };
+});
+
+probe("testid-query", async () => {
+  await render(<View testID="box" />);
+  return { found: !!screen.queryByTestId("box") };
+});
+
+probe("nested-text", async () => {
+  await render(
+    <View>
+      <Text>alpha</Text>
+      <Text>beta</Text>
+    </View>,
+  );
+  return { alpha: !!screen.queryByText("alpha"), beta: !!screen.queryByText("beta") };
+});
+
+probe("placeholder-query", async () => {
+  await render(<TextInput placeholder="your name" />);
+  return { found: !!screen.queryByPlaceholderText("your name") };
+});
+
+probe("button-renders-title", async () => {
+  await render(<Button title="Submit" onPress={() => {}} />);
+  return { found: !!screen.queryByText("Submit") };
+});
+
+// --- events ---
+// Interactive press uses userEvent (the full press gesture), which exercises the
+// real responder path under the native engine — the realistic way apps test taps.
+// (NOTE: bare `fireEvent.press` diverges here — it fires the mock's direct onPress
+//  but not real RN's responder-driven Pressable. A real finding; tracked separately.)
+probe("pressable-fires-onpress", async () => {
+  let calls = 0;
+  const user = userEvent.setup();
+  await render(
+    <Pressable testID="p" onPress={() => (calls += 1)}>
+      <Text>tap</Text>
+    </Pressable>,
+  );
+  await user.press(screen.getByTestId("p"));
+  return { calls };
+});
+
+probe("pressable-disabled-suppresses-press", async () => {
+  let calls = 0;
+  const user = userEvent.setup();
+  await render(
+    <Pressable testID="p" disabled onPress={() => (calls += 1)}>
+      <Text>tap</Text>
+    </Pressable>,
+  );
+  await user.press(screen.getByTestId("p"));
+  return { calls };
+});
+
+// Touchables share the same userEvent.press responder requirement as Pressable.
+probe("touchable-opacity-onpress", async () => {
+  let calls = 0;
+  const user = userEvent.setup();
+  await render(
+    <TouchableOpacity testID="t" onPress={() => (calls += 1)}>
+      <Text>tap</Text>
+    </TouchableOpacity>,
+  );
+  await user.press(screen.getByTestId("t"));
+  return { calls };
+});
+
+probe("touchable-highlight-onpress", async () => {
+  let calls = 0;
+  const user = userEvent.setup();
+  await render(
+    <TouchableHighlight testID="t" onPress={() => (calls += 1)}>
+      <Text>tap</Text>
+    </TouchableHighlight>,
+  );
+  await user.press(screen.getByTestId("t"));
+  return { calls };
+});
+
+probe("touchable-without-feedback-onpress", async () => {
+  let calls = 0;
+  const user = userEvent.setup();
+  await render(
+    <TouchableWithoutFeedback testID="t" onPress={() => (calls += 1)}>
+      <View>
+        <Text>tap</Text>
+      </View>
+    </TouchableWithoutFeedback>,
+  );
+  await user.press(screen.getByTestId("t"));
+  return { calls };
+});
+
+probe("textinput-onchangetext", async () => {
+  let value = "";
+  await render(<TextInput testID="i" onChangeText={(t) => (value = t)} />);
+  await fireEvent.changeText(screen.getByTestId("i"), "typed");
+  return { value };
+});
+
+probe("textinput-usertype", async () => {
+  let calls = 0;
+  let value = "";
+  const user = userEvent.setup();
+  await render(
+    <TextInput
+      testID="i"
+      onChangeText={(t) => {
+        calls += 1;
+        value = t;
+      }}
+    />,
+  );
+  await user.type(screen.getByTestId("i"), "hey");
+  // Both calls (one onChangeText per keystroke — the native engine no longer
+  // double-fires now that TextInput is mocked at the boundary like jest's preset)
+  // and the final value must match.
+  return { calls, value };
+});
+
+probe("textinput-displayvalue", async () => {
+  await render(<TextInput value="preset" onChangeText={() => {}} />);
+  return { found: !!screen.queryByDisplayValue("preset") };
+});
+
+probe("button-userpress", async () => {
+  let calls = 0;
+  const user = userEvent.setup();
+  await render(<Button title="Go" onPress={() => (calls += 1)} />);
+  await user.press(screen.getByText("Go"));
+  return { calls };
+});
+
+// --- more components ---
+probe("switch-render", async () => {
+  await render(<Switch testID="sw" value onValueChange={() => {}} />);
+  const el = screen.getByTestId("sw");
+  return { role: el.props.accessibilityRole, value: el.props.value };
+});
+
+probe("flatlist-renders-items", async () => {
+  await render(
+    <FlatList
+      data={["a", "b", "c"]}
+      keyExtractor={(item) => item}
+      renderItem={({ item }) => <Text>{`item-${item}`}</Text>}
+    />,
+  );
+  return {
+    a: !!screen.queryByText("item-a"),
+    b: !!screen.queryByText("item-b"),
+    c: !!screen.queryByText("item-c"),
+  };
+});
+
+probe("scrollview-fireevent-scroll", async () => {
+  let y = -1;
+  await render(
+    <ScrollView testID="sv" onScroll={(e) => (y = e.nativeEvent.contentOffset.y)}>
+      <Text>content</Text>
+    </ScrollView>,
+  );
+  await fireEvent.scroll(screen.getByTestId("sv"), {
+    nativeEvent: { contentOffset: { x: 0, y: 120 } },
+  });
+  return { y };
+});
+
+probe("modal-visible-children", async () => {
+  // Probed by queryability (not toBeVisible — Modal's toBeVisible semantics are
+  // RN/RNTL-version-quirky). A freshly-rendered visible Modal exposes its children;
+  // a hidden one does not. Both engines must agree.
+  await render(
+    <Modal visible>
+      <Text testID="mb">modal-body</Text>
+    </Modal>,
+  );
+  const whenVisible = !!screen.queryByTestId("mb");
+  await cleanup();
+
+  await render(
+    <Modal visible={false}>
+      <Text testID="mb">modal-body</Text>
+    </Modal>,
+  );
+  return { whenVisible, whenHidden: !!screen.queryByTestId("mb") };
+});
+
+// --- Animated (observable rendering/behavior only) ---
+// Animated value *internals* (__getValue(), interpolation math) are exercised by
+// the conformance suite — tests/rn-conformance/rn-Animated.test.ts. Here we gate
+// only what a real test observes: that Animated.* host components render and are
+// queryable, and that an Animated.Value drives a flattened style the same way under
+// both engines. Anything timer/RAF-driven (timing/spring over a duration) is left
+// out — it's nondeterministic across engines and belongs in the conformance suite.
+probe("animated-view-renders", async () => {
+  await render(<Animated.View testID="av" />);
+  return { found: !!screen.queryByTestId("av") };
+});
+
+probe("animated-text-renders", async () => {
+  await render(<Animated.Text>animated-copy</Animated.Text>);
+  return { found: !!screen.queryByText("animated-copy") };
+});
+
+probe("animated-image-renders", async () => {
+  await render(<Animated.Image testID="ai" source={{ uri: "https://example.com/a.png" }} />);
+  return { found: !!screen.queryByTestId("ai") };
+});
+
+probe("animated-scrollview-renders", async () => {
+  await render(
+    <Animated.ScrollView testID="asv">
+      <Text>scroll-body</Text>
+    </Animated.ScrollView>,
+  );
+  return { found: !!screen.queryByTestId("asv"), body: !!screen.queryByText("scroll-body") };
+});
+
+probe("animated-value-initial-style", async () => {
+  // An Animated.Value at its initial value must resolve to that number in the
+  // flattened style a test would assert against (toHaveStyle relies on this).
+  const opacity = new Animated.Value(0.3);
+  await render(<Animated.View testID="av" style={{ opacity }} />);
+  return { hit: passes(() => expect(screen.getByTestId("av")).toHaveStyle({ opacity: 0.3 })) };
+});
+
+probe("animated-setvalue-updates-rendered-style", async () => {
+  // The class the node-graph refactor fixed: a setValue() AFTER render must be
+  // visible in the rendered style (real RN's animated components re-render).
+  // The observed value is returned, so the engines are compared on exactly
+  // what a test would read.
+  const opacity = new Animated.Value(0.3);
+  await render(<Animated.View testID="av-live" style={{ opacity }} />);
+  await act(async () => opacity.setValue(0.8));
+  const style = StyleSheet.flatten(screen.getByTestId("av-live").props.style) as {
+    opacity?: number;
+  };
+  return {
+    observed: style?.opacity,
+    hit: passes(() => expect(screen.getByTestId("av-live")).toHaveStyle({ opacity: 0.8 })),
+  };
+});
+
+probe("animated-interpolation-live-style", async () => {
+  // Interpolations are live nodes: moving the source value after render must
+  // recompute the derived style (previously the mock froze the value computed
+  // at interpolate() call time).
+  const progress = new Animated.Value(0);
+  const opacity = progress.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.75] });
+  await render(<Animated.View testID="av-interp" style={{ opacity }} />);
+  await act(async () => progress.setValue(1));
+  const style = StyleSheet.flatten(screen.getByTestId("av-interp").props.style) as {
+    opacity?: number;
+  };
+  return {
+    observed: style?.opacity,
+    hit: passes(() => expect(screen.getByTestId("av-interp")).toHaveStyle({ opacity: 0.75 })),
+  };
+});
+
+probe("animated-transform-live-style", async () => {
+  // The same liveness through a transform array (translateX driven by a value).
+  const x = new Animated.Value(0);
+  await render(<Animated.View testID="av-tx" style={{ transform: [{ translateX: x }] }} />);
+  await act(async () => x.setValue(42));
+  const style = StyleSheet.flatten(screen.getByTestId("av-tx").props.style) as {
+    transform?: Array<Record<string, unknown>>;
+  };
+  return { transform: style?.transform };
+});
+
+// --- accessibility props (what RNTL byRole / toBeDisabled depend on) ---
+probe("a11y-role", async () => {
+  await render(<Pressable testID="p" accessibilityRole="button" />);
+  return { role: screen.getByTestId("p").props.accessibilityRole };
+});
+
+probe("a11y-state-disabled", async () => {
+  await render(<View testID="v" accessibilityState={{ disabled: true }} />);
+  return { state: screen.getByTestId("v").props.accessibilityState };
+});
+
+// --- assertion matchers (what every test actually asserts with) ---
+// Capture the matcher VERDICT (pass/fail) under each engine and compare. A
+// divergence means an assertion that passes under one engine fails under the other.
+function passes(fn: () => void): boolean {
+  try {
+    fn();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+probe("matcher-disabled-enabled", async () => {
+  await render(
+    <View>
+      <Pressable testID="off" disabled>
+        <Text>x</Text>
+      </Pressable>
+      <Pressable testID="on">
+        <Text>y</Text>
+      </Pressable>
+    </View>,
+  );
+  const off = screen.getByTestId("off");
+  const on = screen.getByTestId("on");
+  return {
+    offDisabled: passes(() => expect(off).toBeDisabled()),
+    offEnabled: passes(() => expect(off).toBeEnabled()),
+    onDisabled: passes(() => expect(on).toBeDisabled()),
+    onEnabled: passes(() => expect(on).toBeEnabled()),
+  };
+});
+
+probe("matcher-checked-switch", async () => {
+  await render(<Switch testID="s" value onValueChange={() => {}} />);
+  const el = screen.getByTestId("s");
+  return { checked: passes(() => expect(el).toBeChecked()) };
+});
+
+probe("matcher-text-content", async () => {
+  await render(<Text testID="t">hello world</Text>);
+  const el = screen.getByTestId("t");
+  return {
+    full: passes(() => expect(el).toHaveTextContent("hello world")),
+    partial: passes(() => expect(el).toHaveTextContent("world")),
+    miss: passes(() => expect(el).toHaveTextContent("nope")),
+  };
+});
+
+probe("matcher-style", async () => {
+  await render(<View testID="v" style={{ opacity: 0.5, marginTop: 8 }} />);
+  const el = screen.getByTestId("v");
+  return {
+    hit: passes(() => expect(el).toHaveStyle({ opacity: 0.5 })),
+    miss: passes(() => expect(el).toHaveStyle({ opacity: 1 })),
+  };
+});
+
+probe("matcher-display-value", async () => {
+  await render(<TextInput testID="i" value="preset" onChangeText={() => {}} />);
+  const el = screen.getByTestId("i");
+  return {
+    hit: passes(() => expect(el).toHaveDisplayValue("preset")),
+    miss: passes(() => expect(el).toHaveDisplayValue("other")),
+  };
+});
+
+probe("matcher-on-the-screen", async () => {
+  await render(<View testID="v" />);
+  const el = screen.getByTestId("v");
+  return { onScreen: passes(() => expect(el).toBeOnTheScreen()) };
+});
+
+// --- accessibility queries (how tests find elements) ---
+probe("query-by-role", async () => {
+  await render(
+    <Pressable testID="p" accessibilityRole="button">
+      <Text>Save</Text>
+    </Pressable>,
+  );
+  return { found: !!screen.queryByRole("button") };
+});
+
+probe("query-by-role-name", async () => {
+  await render(<Pressable accessibilityRole="button" accessibilityLabel="Save" />);
+  return {
+    hit: !!screen.queryByRole("button", { name: "Save" }),
+    miss: !!screen.queryByRole("button", { name: "Cancel" }),
+  };
+});
+
+probe("query-by-label-text", async () => {
+  await render(<View testID="v" accessibilityLabel="Close dialog" />);
+  return {
+    hit: !!screen.queryByLabelText("Close dialog"),
+    miss: !!screen.queryByLabelText("Open dialog"),
+  };
+});
+
+probe("query-all-by-text", async () => {
+  await render(
+    <View>
+      <Text>row</Text>
+      <Text>row</Text>
+      <Text>row</Text>
+    </View>,
+  );
+  return { count: screen.queryAllByText("row").length };
+});
+
+// --- more events ---
+probe("textinput-focus-blur", async () => {
+  let focus = 0;
+  let blur = 0;
+  await render(<TextInput testID="i" onFocus={() => (focus += 1)} onBlur={() => (blur += 1)} />);
+  await fireEvent(screen.getByTestId("i"), "focus");
+  await fireEvent(screen.getByTestId("i"), "blur");
+  return { focus, blur };
+});
+
+probe("view-onlayout", async () => {
+  let width = -1;
+  await render(<View testID="v" onLayout={(e) => (width = e.nativeEvent.layout.width)} />);
+  await fireEvent(screen.getByTestId("v"), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 48 } },
+  });
+  return { width };
+});
+
+// --- more components ---
+// (NOTE: Text-with-onPress accessibilityRole is intentionally NOT gated — it's
+//  version-dependent. The mock sets role "link" (matches RN 0.84), but real RN
+//  0.81–0.83 don't set it. A single mock value can't match every RN minor, so this
+//  default is a poor cross-version invariant — surfaced by the RN-matrix cross-check.)
+probe("image-render", async () => {
+  await render(
+    <Image testID="img" source={{ uri: "https://example.com/x.png" }} accessibilityLabel="pic" />,
+  );
+  return {
+    found: !!screen.queryByTestId("img"),
+    byLabel: !!screen.queryByLabelText("pic"),
+  };
+});
+
+// Asset modules register with each engine's AssetRegistry (Metro's generated
+// `registerAsset` call), and resolveAssetSource must resolve the id the same way:
+// real React Native's AssetSourceResolver against the mock's reimplementation.
+probe("asset-resolve-source", async () => {
+  const resolve = (id: number) => Image.resolveAssetSource(id);
+  return {
+    types: [typeof assetLogo, typeof assetBadge, typeof assetFont],
+    logo: resolve(assetLogo),
+    badge: resolve(assetBadge),
+    font: resolve(assetFont),
+  };
+});
+
+probe("sectionlist-render", async () => {
+  await render(
+    <SectionList
+      sections={[
+        { title: "A", data: ["a1", "a2"] },
+        { title: "B", data: ["b1"] },
+      ]}
+      keyExtractor={(item) => item}
+      renderItem={({ item }) => <Text>{`cell-${item}`}</Text>}
+      renderSectionHeader={({ section }) => <Text>{`hdr-${section.title}`}</Text>}
+    />,
+  );
+  return {
+    a1: !!screen.queryByText("cell-a1"),
+    b1: !!screen.queryByText("cell-b1"),
+    hdrA: !!screen.queryByText("hdr-A"),
+  };
+});
+
+// --- stateful / controlled behavior ---
+// (NOTE: Switch toggling has a fireEvent-path divergence not gated here — the mock
+//  carries onValueChange directly on the host so `fireEvent(sw,'valueChange',v)`
+//  fires it, whereas real RN routes value changes through the native 'change' event.
+//  Same class as the Pressable fireEvent.press finding; tracked separately.)
+probe("controlled-textinput-rerender", async () => {
+  const { rerender } = await render(<TextInput testID="i" value="a" onChangeText={() => {}} />);
+  const before = !!screen.queryByDisplayValue("a");
+  await rerender(<TextInput testID="i" value="ab" onChangeText={() => {}} />);
+  return { before, after: !!screen.queryByDisplayValue("ab") };
+});
+
+probe("query-by-hint-text", async () => {
+  await render(<View testID="v" accessibilityHint="Double tap to open" />);
+  return { found: !!screen.queryByHintText("Double tap to open") };
+});
+
+// --- pure APIs ---
+probe("stylesheet-helpers", () => ({
+  // RN 0.85 removed the deprecated absoluteFillObject alias. absoluteFill is
+  // the stable API shared by every RN version in the supported matrix.
+  absolute: StyleSheet.absoluteFill,
+  hairline: StyleSheet.hairlineWidth,
+  composed: StyleSheet.flatten(StyleSheet.compose({ color: "red" }, { fontSize: 12 })),
+}));
+
+probe("platform-select", () => ({
+  value: Platform.select({ ios: "i", android: "a", default: "d" }),
+}));
+
+probe("dimensions-window", () => {
+  const w = Dimensions.get("window");
+  return { width: w.width, height: w.height, scale: w.scale, fontScale: w.fontScale };
+});
+
+probe("pixelratio", () => ({
+  get: PixelRatio.get(),
+  fontScale: PixelRatio.getFontScale(),
+}));
+
+probe("stylesheet-flatten", () => StyleSheet.flatten([{ margin: 1 }, { margin: 3, padding: 2 }]));
+probe("platform-os", () => ({ os: Platform.OS }));
+probe("stylesheet-create-identity", () => {
+  const s = StyleSheet.create({ a: { flex: 1 } });
+  return { a: s.a };
+});
+
+// --- more components ---
+probe("activityindicator-renders", async () => {
+  await render(<ActivityIndicator testID="spin" />);
+  return { found: !!screen.queryByTestId("spin") };
+});
+
+probe("keyboardavoidingview-children", async () => {
+  await render(
+    <KeyboardAvoidingView testID="kav">
+      <Text>kav-body</Text>
+    </KeyboardAvoidingView>,
+  );
+  return { found: !!screen.queryByTestId("kav"), body: !!screen.queryByText("kav-body") };
+});
+
+// --- composite / nested text matching (a core RNTL behavior tests rely on) ---
+probe("composite-text-match", async () => {
+  // getByText must match across nested <Text> as one string ("Hello World").
+  await render(
+    <Text testID="t">
+      Hello <Text>World</Text>
+    </Text>,
+  );
+  return {
+    composite: !!screen.queryByText("Hello World"),
+    substring: !!screen.queryByText("Hello", { exact: false }),
+    exactMiss: !!screen.queryByText("Hello"),
+  };
+});
+
+probe("query-by-text-regex", async () => {
+  await render(<Text>Order #4815162342</Text>);
+  return { found: !!screen.queryByText(/Order #\d+/) };
+});
+
+// --- within() scoping (scoped queries inside a subtree) ---
+probe("within-scoping", async () => {
+  await render(
+    <View>
+      <View testID="header">
+        <Text>Title</Text>
+      </View>
+      <View testID="footer">
+        <Text>Title</Text>
+      </View>
+    </View>,
+  );
+  const header = within(screen.getByTestId("header"));
+  return {
+    scopedHit: !!header.queryByText("Title"),
+    globalCount: screen.queryAllByText("Title").length,
+  };
+});
+
+probe("get-all-by-role-count", async () => {
+  await render(
+    <View>
+      <Pressable accessibilityRole="button">
+        <Text>One</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button">
+        <Text>Two</Text>
+      </Pressable>
+    </View>,
+  );
+  return { count: screen.queryAllByRole("button").length };
+});
+
+// --- accessibility value (sliders / progress — toHaveAccessibilityValue) ---
+probe("accessibility-value", async () => {
+  await render(
+    <View
+      testID="slider"
+      accessibilityRole="adjustable"
+      accessibilityValue={{ min: 0, max: 100, now: 40 }}
+    />,
+  );
+  const el = screen.getByTestId("slider");
+  // Read fields individually — comparing the whole object is key-order-sensitive
+  // under JSON.stringify (an authoring artifact, not a behavior difference).
+  const v = el.props.accessibilityValue ?? {};
+  return {
+    min: v.min,
+    max: v.max,
+    now: v.now,
+    matcher: passes(() => expect(el).toHaveAccessibilityValue({ now: 40 })),
+  };
+});
+
+// --- toHaveProp (a generic matcher many suites use) ---
+probe("matcher-have-prop", async () => {
+  await render(<View testID="v" accessibilityLabel="hi" pointerEvents="none" />);
+  const el = screen.getByTestId("v");
+  return {
+    label: passes(() => expect(el).toHaveProp("accessibilityLabel", "hi")),
+    pointer: passes(() => expect(el).toHaveProp("pointerEvents", "none")),
+    miss: passes(() => expect(el).toHaveProp("accessibilityLabel", "bye")),
+  };
+});
+
+// --- more pure APIs (deterministic; device/OS-stable across both engines) ---
+probe("i18nmanager-isrtl", () => ({ isRTL: I18nManager.isRTL }));
+
+probe("processcolor", () => ({
+  named: processColor("red"),
+  hex: processColor("#00ff00"),
+  rgba: processColor("rgba(0, 0, 0, 0.5)"),
+}));
+
+probe("pixelratio-rounding", () => ({
+  round: PixelRatio.roundToNearestPixel(8.4),
+  layoutSize: PixelRatio.getPixelSizeForLayoutSize(10),
+}));
+
+probe("platform-version-type", () => ({ type: typeof Platform.Version }));
+
+probe("platform-select-partial", () => ({
+  hit: Platform.select({ ios: "i", android: "a" }),
+  noMatch: Platform.select({ android: "a" }) ?? "<<undefined>>",
+}));
+
+probe("stylesheet-flatten-falsy", () =>
+  StyleSheet.flatten([null, undefined, false, { margin: 1 }, { margin: 4 }]),
+);
+
+// --- more queries / matchers (core behaviors every suite depends on) ---
+probe("query-by-testid-miss", async () => {
+  await render(<View testID="present" />);
+  return {
+    present: !!screen.queryByTestId("present"),
+    missing: screen.queryByTestId("absent") === null,
+  };
+});
+
+probe("get-by-text-miss-throws", async () => {
+  await render(<Text>only</Text>);
+  return {
+    throwsOnMiss: !passes(() => screen.getByText("nope")),
+    findsHit: passes(() => screen.getByText("only")),
+  };
+});
+
+probe("matcher-contains-element", async () => {
+  await render(
+    <View testID="parent">
+      <Text testID="child">hi</Text>
+    </View>,
+  );
+  const parent = screen.getByTestId("parent");
+  const child = screen.getByTestId("child");
+  return { contains: passes(() => expect(parent).toContainElement(child)) };
+});
+
+probe("not-on-screen-after-unmount", async () => {
+  const view = await render(<View testID="v" />);
+  const before = passes(() => expect(screen.getByTestId("v")).toBeOnTheScreen());
+  await view.unmount();
+  return { before, afterGone: screen.queryByTestId("v") === null };
+});
+
+probe("accessibility-label-read", async () => {
+  await render(<View testID="v" accessibilityLabel="Submit" accessible />);
+  const el = screen.getByTestId("v");
+  return { label: el.props.accessibilityLabel, accessible: el.props.accessible };
+});
+
+probe("text-numberoflines-prop", async () => {
+  await render(
+    <Text testID="t" numberOfLines={2}>
+      clamped
+    </Text>,
+  );
+  return { numberOfLines: screen.getByTestId("t").props.numberOfLines };
+});
+
+// --- BUG-HUNT TRANCHE: behaviors most likely to diverge (interactive paths,
+// computed a11y, input constraints, color edge cases). Divergences here are
+// either real mock bugs to fix or genuinely version-variant behavior to document.
+probe("hunt-pressable-style-fn", async () => {
+  await render(<Pressable testID="p" style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })} />);
+  return {
+    restingOpacity: passes(() => expect(screen.getByTestId("p")).toHaveStyle({ opacity: 1 })),
+  };
+});
+
+probe("hunt-pressable-children-fn", async () => {
+  await render(
+    <Pressable testID="p">{({ pressed }) => <Text>{pressed ? "down" : "up"}</Text>}</Pressable>,
+  );
+  return { resting: !!screen.queryByText("up") };
+});
+
+probe("hunt-pressable-disabled-a11ystate", async () => {
+  await render(
+    <Pressable testID="p" disabled accessibilityRole="button">
+      <Text>x</Text>
+    </Pressable>,
+  );
+  const st = screen.getByTestId("p").props.accessibilityState ?? {};
+  return { disabled: st.disabled ?? "<<unset>>" };
+});
+
+probe("hunt-fireevent-press", async () => {
+  let n = 0;
+  await render(
+    <Pressable testID="p" onPress={() => (n += 1)}>
+      <Text>x</Text>
+    </Pressable>,
+  );
+  await fireEvent.press(screen.getByTestId("p"));
+  return { calls: n };
+});
+
+probe("hunt-pressable-press-in-out", async () => {
+  let inN = 0;
+  let outN = 0;
+  await render(
+    <Pressable testID="p" onPressIn={() => (inN += 1)} onPressOut={() => (outN += 1)}>
+      <Text>x</Text>
+    </Pressable>,
+  );
+  await fireEvent(screen.getByTestId("p"), "pressIn");
+  await fireEvent(screen.getByTestId("p"), "pressOut");
+  return { inN, outN };
+});
+
+probe("hunt-textinput-maxlength", async () => {
+  const user = userEvent.setup();
+  await render(<TextInput testID="i" maxLength={3} />);
+  await user.type(screen.getByTestId("i"), "abcdef");
+  return { clampedToAbc: passes(() => expect(screen.getByTestId("i")).toHaveDisplayValue("abc")) };
+});
+
+// Note: Switch `valueChange` routing, Text-onPress `accessibilityRole`, and
+// Appearance.getColorScheme() were probed too but are intentionally NOT gated —
+// the first two are version-variant (a single mock value can't match every RN
+// minor) and the third is environment-dependent. See the version-variant notes
+// elsewhere in this file.
+// --- APIs the corpus did not reach ---
+//
+// Measured: only 9 of 27 mocked APIs were referenced by any probe, so the published
+// "81/81 match" rested on a third of the API surface. These cover the ones where a
+// difference would be a real mock bug rather than an unavoidable device difference:
+// pure math, and state the mock owns end to end.
+
+// Easing is pure math with no native side, so every value must agree exactly. The
+// bezier implementation is the one most likely to drift.
+probe("easing-curves", () => {
+  const at = (fn: (t: number) => number) => [0, 0.25, 0.5, 0.75, 1].map((t) => +fn(t).toFixed(6));
+  return {
+    linear: at(Easing.linear),
+    ease: at(Easing.ease),
+    quad: at(Easing.quad),
+    cubic: at(Easing.cubic),
+    sin: at(Easing.sin),
+    circle: at(Easing.circle),
+    exp: at(Easing.exp),
+    bezier: at(Easing.bezier(0.25, 0.1, 0.25, 1)),
+    step0: at(Easing.step0),
+    step1: at(Easing.step1),
+    inCubic: at(Easing.in(Easing.cubic)),
+    outCubic: at(Easing.out(Easing.cubic)),
+    inOutCubic: at(Easing.inOut(Easing.cubic)),
+    poly3: at(Easing.poly(3)),
+  };
+});
+
+probe("easing-parameterised", () => ({
+  elastic: [0.25, 0.5, 0.75].map((t) => +Easing.elastic(1)(t).toFixed(6)),
+  back: [0.25, 0.5, 0.75].map((t) => +Easing.back(1.5)(t).toFixed(6)),
+  bounce: [0.25, 0.5, 0.75].map((t) => +Easing.bounce(t).toFixed(6)),
+}));
+
+// The installed React Native version, read through the FILESYSTEM: both engines
+// intercept react-native resolution (the mock's CJS bridge answers even
+// createRequire), so a require-based read would report the wrong thing under
+// exactly one of the two runs being compared. Probes gated on this are removed
+// from BOTH sides symmetrically, so the comparator sees matching key sets.
+const rnMinor = (() => {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (;;) {
+    const manifest = path.join(dir, "node_modules", "react-native", "package.json");
+    if (fs.existsSync(manifest)) {
+      return Number(JSON.parse(fs.readFileSync(manifest, "utf8")).version.split(".")[1]);
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return 0;
+    dir = parent;
+  }
+})();
+
+// InteractionManager's contract is that the task runs and the handle is thenable.
+// React Native 0.87 removed the API outright (the index traps access behind a DEV
+// invariant), so from 0.87 the probe is gated off rather than deleted: the matrix
+// legs on 0.81-0.86 still compare it, and a gated probe is absent from both sides.
+if (rnMinor < 87)
+  probe("interaction-manager", async () => {
+    let ran = 0;
+    const handle = InteractionManager.runAfterInteractions(() => {
+      ran += 1;
+    });
+    // Deliberately NOT asserting on the value immediately after the call: the mock runs
+    // the task eagerly and real React Native defers it a tick. That timing difference is
+    // recorded in known-differences.json. What both must agree on is that the task does
+    // run, once, and that the handle is thenable and cancellable.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return {
+      ranEventually: ran,
+      thenable: typeof (handle as { then?: unknown })?.then === "function",
+      cancellable: typeof (handle as { cancel?: unknown })?.cancel === "function",
+    };
+  });
+
+// A pub/sub the mock owns entirely — no device involved, so it must round-trip alike.
+probe("device-event-emitter", () => {
+  const seen: unknown[] = [];
+  const sub = DeviceEventEmitter.addListener("vn-crosscheck-event", (...args: unknown[]) =>
+    seen.push(args),
+  );
+  DeviceEventEmitter.emit("vn-crosscheck-event", 1, "two");
+  const afterEmit = JSON.stringify(seen);
+  sub.remove();
+  DeviceEventEmitter.emit("vn-crosscheck-event", 3);
+  return { afterEmit, afterRemove: JSON.stringify(seen) };
+});
+
+// --- Animated API surface ---
+//
+// Every probe above pins a BEHAVIOUR. These pin the SHAPE, because a member the mock
+// invents is a portability trap that no behavioural probe would catch: code written
+// against it passes under the mock engine and throws under the native one. It runs
+// both ways — a real React Native member the mock lacks is the same trap in reverse.
+//
+// The two allowlists are the divergences that exist today, enumerated so they are
+// reviewed rather than invisible. Anything NEW on either side fails this probe.
+// Members starting with "_" are excluded: React Native's own internals are prefixed
+// that way, and so are the mock's deliberate test helpers (_reset, _setState, _show).
+const KNOWN_MOCK_EXTRA = new Set([
+  // The one remaining divergence, and it is deliberate. Real React Native exposes only
+  // __getValue(); this convenience reader stays for suites already using it, but warns
+  // once per process because the same call throws under engine:'native'. Removing it is
+  // a breaking change and belongs in a major.
+  "getValue",
+]);
+const KNOWN_MOCK_MISSING = new Set<string>([
+  // Emptied: every member React Native had and the mock lacked is now implemented.
+  // Anything added back here is a gap, and should carry a reason.
+]);
+
+function publicMembers(value: unknown): string[] {
+  const found = new Set<string>();
+  let cursor = value as object | null;
+  while (cursor && cursor !== Object.prototype) {
+    for (const key of Object.getOwnPropertyNames(cursor)) found.add(key);
+    cursor = Object.getPrototypeOf(cursor);
+  }
+  return [...found]
+    .filter((key) => key !== "constructor" && !key.startsWith("_"))
+    .filter((key) => !KNOWN_MOCK_EXTRA.has(key) && !KNOWN_MOCK_MISSING.has(key))
+    .sort();
+}
+
+// LayoutAnimation's preset shortcuts. `LayoutAnimation.easeInEaseOut()` is the
+// idiomatic one-liner in a React Native codebase, and the mock did not have it at all —
+// it threw "is not a function" while the same code worked under the native engine. A
+// behavioural probe cannot catch a member that does not exist, so this checks it is
+// callable and reports the shape the caller sees.
+probe("layout-animation-presets", () => {
+  const api = LayoutAnimation as unknown as Record<string, unknown>;
+  const callable = (name: string) => {
+    if (typeof api[name] !== "function") return "<<missing>>";
+    try {
+      (api[name] as () => void)();
+      return "callable";
+    } catch (error) {
+      return `threw: ${(error as Error).message.slice(0, 40)}`;
+    }
+  };
+  return {
+    easeInEaseOut: callable("easeInEaseOut"),
+    linear: callable("linear"),
+    spring: callable("spring"),
+    setEnabled: typeof api.setEnabled,
+    presetKeys: Object.keys((api.Presets ?? {}) as object).sort(),
+  };
+});
+
+probe("animated-surface", () => {
+  const value = new Animated.Value(1);
+  const valueXY = new Animated.ValueXY({ x: 0, y: 0 });
+  const interpolation = value.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
+  return {
+    Animated: publicMembers(Animated),
+    Value: publicMembers(value),
+    ValueXY: publicMembers(valueXY),
+    Interpolation: publicMembers(interpolation),
+  };
+});
+
+probe("hunt-processcolor-edge", () => ({
+  transparent: processColor("transparent") ?? "<<undefined>>",
+  invalid: processColor("definitely-not-a-color") ?? "<<undefined>>",
+  hsl: processColor("hsl(0, 100%, 50%)") ?? "<<undefined>>",
+}));
+
+// A falsy style passed DIRECTLY, not nested in an array. `stylesheet-flatten-falsy`
+// above puts its falsy values inside an array, where the recursion's own
+// `!= null` guard absorbs the difference: a flatten that wrongly returns `{}` for
+// null still assigns nothing into the accumulator, so that probe produces an
+// identical value either way. Verified by mutation — changing the top-level return
+// from `undefined` to `{}` left the corpus at 78/78. The distinction is real
+// (callers branch on it) and is now observed where it is observable.
+probe("hunt-stylesheet-flatten-direct-falsy", () => ({
+  null: StyleSheet.flatten(null as never) ?? "<<undefined>>",
+  undef: StyleSheet.flatten(undefined as never) ?? "<<undefined>>",
+  false: StyleSheet.flatten(false as never) ?? "<<undefined>>",
+  empty: StyleSheet.flatten({}) ?? "<<undefined>>",
+}));
+
+// StyleSheet.compose and flatten with nullish and empty operands, observed RAW. The
+// only compose probe, in `stylesheet-helpers`, passes two styles and flattens the
+// result, and flatten absorbs the difference: the mock's compose(null, b) returned
+// [null, b] where React Native returns b itself (src/private/styles/composeStyles.js),
+// and the corpus stayed green. `null` and `undefined` are told apart because callers
+// can (compose(null, null) is null, compose(undefined, undefined) is undefined).
+const nullish = (value: unknown) =>
+  value === undefined ? "<<undefined>>" : value === null ? "<<null>>" : value;
+probe("hunt-stylesheet-compose-nullish", () => {
+  const a = { color: "red" };
+  const b = { fontSize: 12 };
+  return {
+    nullFirst: nullish(StyleSheet.compose(null, b)),
+    undefinedFirst: nullish(StyleSheet.compose(undefined, b)),
+    nullSecond: nullish(StyleSheet.compose(a, null)),
+    undefinedSecond: nullish(StyleSheet.compose(a, undefined)),
+    bothNull: nullish(StyleSheet.compose(null, null)),
+    bothUndefined: nullish(StyleSheet.compose(undefined, undefined)),
+    nullThenUndefined: nullish(StyleSheet.compose(null, undefined)),
+    sameObject: StyleSheet.compose(null, b) === b && StyleSheet.compose(a, null) === a,
+    both: StyleSheet.compose(a, b),
+  };
+});
+
+// flatten of an array always yields an object in React Native, even when nothing in
+// it is a style (flattenStyle.js builds the result before walking the array), and a
+// non-object, non-array style is no style at all. `hunt-stylesheet-flatten-direct-falsy`
+// covers the direct nullish cases; these are the array and primitive ones.
+probe("hunt-stylesheet-flatten-empty", () => ({
+  emptyArray: nullish(StyleSheet.flatten([])),
+  allFalsy: nullish(StyleSheet.flatten([null, undefined, false])),
+  nestedEmpty: nullish(StyleSheet.flatten([[], [null]])),
+  // Real styles nested at depth, merged in order, beside a string element. A string is
+  // no style, so a flatten that tested truthiness instead of `typeof "object"` would
+  // spread it into {0: "a", 1: "b"}.
+  nestedStyles: nullish(
+    StyleSheet.flatten([{ margin: 1 }, [[{ padding: 2 }], [null, { margin: 3 }]], "ab" as never]),
+  ),
+  stringOnly: nullish(StyleSheet.flatten(["ab" as never])),
+  number: nullish(StyleSheet.flatten(1 as never)),
+  string: nullish(StyleSheet.flatten("" as never)),
+}));
+
+// --- host refs ---
+// A host ref has the native methods, and `ref` is never a host prop: React 19 passes it
+// as a prop to a host given by its bare name, which then reached toJSON() and snapshots.
+// Real React Native's host is its own native component (a View ref's measure() and
+// focus() come from it); the mock must agree on both.
+probe("host-refs-and-props", async () => {
+  const view = React.createRef<View>();
+  const text = React.createRef<Text>();
+  const input = React.createRef<TextInput>();
+  const methods = (ref: React.RefObject<unknown>) =>
+    ["measure", "measureInWindow", "focus", "setNativeProps"].map(
+      (name) => typeof (ref.current as Record<string, unknown> | null)?.[name],
+    );
+  await render(
+    <View ref={view} testID="root">
+      <Text ref={text}>label</Text>
+      <TextInput ref={input} placeholder="input" />
+      <ScrollView>
+        <Pressable onPress={() => {}}>
+          <Text>press</Text>
+        </Pressable>
+      </ScrollView>
+      <Image source={{ uri: "file:///x.png" }} />
+      <Switch value={false} />
+      <TouchableOpacity onPress={() => {}}>
+        <Text>touch</Text>
+      </TouchableOpacity>
+    </View>,
+  );
+  type Node = { props: Record<string, unknown>; children: (Node | string)[] | null };
+  const withRef: number[] = [0];
+  const walk = (node: Node | string | null) => {
+    if (!node || typeof node === "string") return;
+    if (Object.prototype.hasOwnProperty.call(node.props, "ref")) withRef[0] += 1;
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(screen.toJSON() as Node);
+  return {
+    view: methods(view),
+    text: methods(text),
+    input: methods(input),
+    hostsWithRef: withRef[0],
+  };
+});
+
+// --- reanimated ---
+// Reanimated's interpolateColor is a plain function it also runs on the JS thread. Under
+// the native engine the preset serves reanimated's own; under the mock engine the same
+// file, loaded against the mock's React Native.
+probe("reanimated-interpolate-color", () => {
+  const two = [0, 1];
+  const values = [-0.5, 0, 0.25, 0.5, 1, 1.5];
+  const ranges: [string, readonly number[], readonly (string | number)[]][] = [
+    ["hex", two, ["#ff0000", "#0000ff"]],
+    ["short-hex-alpha", two, ["#f008", "#0f0f"]],
+    ["rgb-rgba", two, ["rgb(10, 20, 30)", "rgba(200, 100, 50, 0.25)"]],
+    ["hsl-hsla", two, ["hsl(120, 100%, 50%)", "hsla(300, 50%, 25%, 0.5)"]],
+    ["named", two, ["red", "rebeccapurple"]],
+    ["transparent", two, ["transparent", "white"]],
+    ["numbers", two, [0xff0000ff, 0x00ff0080]],
+    ["three-stops", [0, 50, 100], ["red", "green", "blue"]],
+  ];
+  const spaces = ["RGB", "HSV", "LAB"] as const;
+  const out: Record<string, unknown> = {};
+  for (const [label, input, output] of ranges) {
+    for (const space of spaces) {
+      out[`${label} ${space}`] = values.map((value) =>
+        interpolateColor(value * (input.at(-1) as number), input, output as string[], space),
+      );
+    }
+  }
+  out["gamma 1"] = interpolateColor(0.5, two, ["red", "blue"], "RGB", { gamma: 1 });
+  out["hsv corrected off"] = interpolateColor(0.5, two, ["red", "blue"], "HSV", {
+    useCorrectedHSVInterpolation: false,
+  });
+  return out;
+});
+
+// AppState.currentState and Appearance.getColorScheme() are deliberately NOT probed
+// here. Both were found unobserved by mutation (flipping the mock's values left the
+// corpus green), but neither is a cross-engine invariant: they only have a value
+// because a device exists, which is the Dimensions/PixelRatio case in
+// known-differences.json. See that file, and mocks/apis for the mock-side pins.
+
+afterAll(() => {
+  const out = process.env.CROSSCHECK_OUT;
+  if (out) fs.writeFileSync(out, JSON.stringify(results, null, 2));
+  // Keep the file green as a normal suite too: every probe must have produced a value.
+  expect(Object.keys(results).length).toBeGreaterThan(0);
+});

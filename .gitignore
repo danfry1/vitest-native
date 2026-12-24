@@ -1,0 +1,25 @@
+node_modules/
+dist/
+*.tgz
+.tmp/
+# Vitest reporter output (--reporter=json writes .vitest/json/output.json by default).
+.vitest/
+.turbo
+.DS_Store
+
+# Vercel's local link to the project (vercel link). Machine-local; never committed.
+.vercel/
+
+# VitePress build artifacts
+website/.vitepress/cache/
+website/.vitepress/dist/
+
+# Internal development notes — never committed (kept locally / in a personal vault).
+# Product docs live next to the code (e.g. packages/vitest-native/docs/migrating-*.md).
+**/docs/plans/
+docs/superpowers/
+**/docs/real-app-validation/
+
+# The ecosystem probe installs from npm on each run; its lockfile is not pinned
+# on purpose — the point is to resolve what a user would get today.
+packages/vitest-native/ecosystem-probe/package-lock.json

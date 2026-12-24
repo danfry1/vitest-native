@@ -1,0 +1,103 @@
+name: Set up vitest-native
+description: >-
+  Bun, Node, the bun download cache, a frozen install, and vitest-native's transform
+  cache: the toolchain every gate job starts from. Checkout stays in the job, because a
+  local action can only be used once the repository is checked out. It only restores the
+  caches: a composite action has no post-job step, so each job ends with
+  ./.github/actions/save-caches, which saves them on main.
+
+inputs:
+  node-version:
+    description: Node.js version for this job.
+    required: true
+  npm-version:
+    description: >-
+      An npm release to install over the one Node ships, checked against its published
+      integrity (.github/scripts/install-global.mjs). Empty keeps Node's npm.
+    required: false
+    default: ""
+  cache-scope:
+    description: >-
+      Names the job, and its matrix cell, in the transform cache key; unique across
+      callers. A job's tests fill the cache with the part of the RN graph they transform,
+      so jobs that share a key keep whichever saved first. Empty for a job whose tests
+      never write the cache under packages/vitest-native: it then restores and saves only
+      the bun cache.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: 1.3.14
+
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: npm ${{ inputs.npm-version }}, checked against its published integrity
+      if: inputs.npm-version != ''
+      shell: bash
+      env:
+        NPM_VERSION: ${{ inputs.npm-version }}
+      run: node .github/scripts/install-global.mjs npm "$NPM_VERSION"
+
+    # On Windows the workspace is on the runner's D: drive and bun's cache defaulted to
+    # the home directory on C:, so every package was unpacked onto the slower drive and
+    # then copied across, since hard links cannot span drives: restoring the cache took
+    # about 107 s and a cold install about 114 s, the largest step of the Windows full
+    # gate, CI's longest job. Beside the workspace, the install links from the cache.
+    - name: Keep bun's cache on the workspace drive (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: echo "BUN_INSTALL_CACHE_DIR=${RUNNER_TEMP}\\bun-cache" >> "$GITHUB_ENV"
+
+    # Package-download cache: bun still verifies against the frozen lockfile, it just
+    # skips re-downloading unchanged tarballs.
+    - name: Restore bun downloads
+      id: bun-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.BUN_INSTALL_CACHE_DIR || '~/.bun/install/cache' }}
+        key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+        restore-keys: bun-${{ runner.os }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+
+    # vitest-native's own on-disk caches (the Babel transform of the RN graph + the V8
+    # compile cache) live under node_modules/.cache/vitest-native and are
+    # content/version-keyed internally, so restoring a stale snapshot is safe —
+    # outdated entries simply miss. Restored after install (bun may reshape
+    # node_modules). The key follows the package's version and source as well as the
+    # lockfile: keyed on bun.lock alone it stopped changing, so every run hit it and none
+    # saved, while the registry inside, keyed by package version, no longer hit.
+    - name: Restore vitest-native transform output
+      id: transform-cache
+      if: inputs.cache-scope != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: packages/vitest-native/node_modules/.cache/vitest-native
+        key: vn-transform-${{ runner.os }}-node${{ inputs.node-version }}-${{ inputs.cache-scope }}-src-${{ hashFiles('bun.lock', 'packages/vitest-native/package.json', 'packages/vitest-native/src/**') }}
+        restore-keys: vn-transform-${{ runner.os }}-node${{ inputs.node-version }}-${{ inputs.cache-scope }}-src-
+
+    # What save-caches reads: each cache's path and key, and whether it was an exact hit.
+    - name: Record the cache keys for save-caches
+      shell: bash
+      env:
+        BUN_PATH: ${{ env.BUN_INSTALL_CACHE_DIR || '~/.bun/install/cache' }}
+        BUN_KEY: ${{ steps.bun-cache.outputs.cache-primary-key }}
+        BUN_HIT: ${{ steps.bun-cache.outputs.cache-hit }}
+        TRANSFORM_KEY: ${{ steps.transform-cache.outputs.cache-primary-key }}
+        TRANSFORM_HIT: ${{ steps.transform-cache.outputs.cache-hit }}
+      run: |
+        {
+          echo "VN_BUN_CACHE_PATH=$BUN_PATH"
+          echo "VN_BUN_CACHE_KEY=$BUN_KEY"
+          echo "VN_BUN_CACHE_HIT=$BUN_HIT"
+          echo "VN_TRANSFORM_CACHE_KEY=$TRANSFORM_KEY"
+          echo "VN_TRANSFORM_CACHE_HIT=$TRANSFORM_HIT"
+        } >> "$GITHUB_ENV"
