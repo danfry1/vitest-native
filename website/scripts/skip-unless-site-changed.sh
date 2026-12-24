@@ -12,6 +12,7 @@ SITE_INPUTS=(
   vercel.json
   package.json
   bun.lock
+  packages/vitest-native/package.json
   packages/vitest-native/src/docs-url.mjs
   packages/vitest-native/src/errors.mjs
   packages/vitest-native/src/node-range.ts
