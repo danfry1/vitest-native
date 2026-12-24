@@ -4,3 +4,4 @@ import * as deep from "react-native/Libraries/EventEmitter/RCTDeviceEventEmitter
 
 export const root = DeviceEventEmitter;
 export const deepModule = deep;
+export * as everything from "react-native";
