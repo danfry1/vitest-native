@@ -67,35 +67,50 @@ npm install -D vitest vite vitest-native @testing-library/react-native
 
 `vitest` and `vite` are peer dependencies, and `@testing-library/react-native` is optional. React
 Native and Expo apps already have the Babel packages the default engine uses.
-`npx vitest-native init` writes this config (as `vitest.config.mts` in a TypeScript project), or add it yourself:
+`npx vitest-native init` writes this config (as `vitest.config.mts`, or `.mjs` without TypeScript), or add it yourself
+([Vite+ projects](https://vitest-native.danfry.dev/guide/install#configure) use a different file):
 
 <!-- doc-snippet: vitest.config.mts -->
 ```ts
-// vitest.config.mts
-import { defineConfig } from "vitest/config";
-import { reactNative } from "vitest-native";
+import { defineConfig } from 'vitest/config'
+import { reactNative } from 'vitest-native'
 
 export default defineConfig({
   plugins: [reactNative()],
-});
+})
 ```
 
-Write a test:
+Write a component, `src/Greeting.tsx`:
 
-<!-- doc-snippet: src/readme-greeting.test.tsx -->
+<!-- doc-snippet: src/Greeting.tsx -->
 ```tsx
-// Greeting.test.tsx
-import { expect, test } from "vitest";
-import { render, screen } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { Text, View } from 'react-native'
 
-test("renders a greeting", async () => {
-  await render(<Text>Hello, World</Text>);
-  expect(screen.getByText("Hello, World")).toBeTruthy();
-});
+export function Greeting({ name }: { name: string }) {
+  return (
+    <View>
+      <Text>Hello, {name}!</Text>
+    </View>
+  )
+}
 ```
 
-Run it with `npx vitest`, or add `"test": "vitest"` to your scripts. If something looks off,
+and a test beside it, `src/Greeting.test.tsx`:
+
+<!-- doc-snippet: src/Greeting.test.tsx -->
+```tsx
+import { expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react-native'
+import { Greeting } from './Greeting'
+
+it('renders the name', async () => {
+  await render(<Greeting name="Ada" />)
+  expect(screen.getByText('Hello, Ada!')).toBeOnTheScreen()
+})
+```
+
+Run it with `npx vitest`, or add `"test": "vitest"` to your scripts. React Native Testing
+Library's matchers, such as `toBeOnTheScreen()`, are registered for you. In TypeScript, add [one line for their types](https://vitest-native.danfry.dev/guide/matchers#typescript). If something looks off,
 `npx vitest-native doctor` checks your versions, engine and presets.
 
 ## Coming from Jest or jest-expo
@@ -109,7 +124,7 @@ through the jest-compat layer. See [migrating from Jest](https://vitest-native.d
 
 | | Supported |
 |---|---|
-| Node.js | 22.22.3+ on Node 22, 24.12+ on Node 24, or 26+ |
+| Node.js | 22.22.3+ on Node 22, 24.12+ on Node 24 except [24.13.0](https://vitest-native.danfry.dev/guide/troubleshooting#node-24-13-0-segmentation-fault-at-startup), or 26+ |
 | Vitest | 5.x (5.1.0 or later recommended) |
 | Vite | ^8.0.5 |
 | React | 19 or later |
@@ -118,7 +133,7 @@ through the jest-compat layer. See [migrating from Jest](https://vitest-native.d
 | React Native Testing Library | 13.x or 14.x (optional) |
 
 Use the React version your React Native release requires, and a `@react-native/babel-preset`
-that matches its minor version. Each Node line starts at the release where Node's in-thread
+that matches its minor version (0.88.x with React Native 0.88.x; Expo apps already match). Each Node line starts at the release where Node's in-thread
 module hooks work; on an older Node the plugin stops at startup with `UNSUPPORTED_NODE`.
 
 ## Learn more

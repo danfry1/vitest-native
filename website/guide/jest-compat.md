@@ -5,20 +5,19 @@
 ## Setup
 
 ```ts
-// vitest.config.ts
+// vitest.config.mts
 import { defineConfig } from 'vitest/config'
 import { reactNative } from 'vitest-native'
 import { jestCompatAliases, jestCompatSetup, jestMockTransform } from 'vitest-native/jest-compat'
 
 export default defineConfig({
-  plugins: [reactNative({ engine: 'native' }), jestMockTransform()], // or engine: 'mock'
+  plugins: [reactNative(), jestMockTransform()],
   resolve: {
-    dedupe: ['react', 'react-test-renderer', 'react-is'],
+    dedupe: ['react', 'react-test-renderer', 'test-renderer', 'react-is'],
     alias: { ...jestCompatAliases() },
   },
   test: {
     globals: true,
-    environment: 'node',
     setupFiles: [jestCompatSetup],
   },
 })

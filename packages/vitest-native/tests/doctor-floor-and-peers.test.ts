@@ -13,7 +13,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { NODE_24_13_0_CRASH, nodeRange, runDoctor, satisfiesNodeRange } from "../src/cli/doctor.js";
+import {
+  knownBadNodeWarning,
+  nodeRange,
+  runDoctor,
+  satisfiesNodeRange,
+} from "../src/cli/doctor.js";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -47,10 +52,11 @@ const testingLine = (root: string) => {
 };
 
 describe("doctor: Node 24.13.0's startup crash", () => {
+  const crash = knownBadNodeWarning("24.13.0")!;
   // Measured: a V8 garbage-collection segfault on worker threads in about 1.5% of cold
   // hot-runtime runs on 24.13.0, none on 24.12, 24.14, 24.16 or 24.18. Supported, so it is a warning.
   const warned = (node: string) =>
-    runDoctor(project({}), node).lines.some((line) => line.includes(NODE_24_13_0_CRASH));
+    runDoctor(project({}), node).lines.some((line) => line.includes(crash));
 
   it("warns on exactly 24.13.0, and still passes the supported-range check", () => {
     const result = runDoctor(project({}), "24.13.0");
@@ -66,10 +72,8 @@ describe("doctor: Node 24.13.0's startup crash", () => {
   );
 
   it("names the fix and where to read about it", () => {
-    expect(NODE_24_13_0_CRASH).toMatch(/Use another Node 24 release, such as 24\.14 or later/);
-    expect(NODE_24_13_0_CRASH).toContain(
-      "guide/troubleshooting#node-24-13-0-segmentation-fault-at-startup",
-    );
+    expect(crash).toMatch(/Use another Node 24 release, such as 24\.14 or later/);
+    expect(crash).toContain("guide/troubleshooting#node-24-13-0-segmentation-fault-at-startup");
   });
 });
 

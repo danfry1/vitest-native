@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   extractSnippets,
-  heroRunLines,
+  recordedRunLines,
   readSnippets,
   writeSnippets,
 } from "../scripts/doc-snippets.mjs";
@@ -13,7 +13,13 @@ import {
 // a page that loses its markers would pass by running nothing. These are the files a
 // newcomer copies first; each must still be marked, on the page that shows it.
 const REQUIRED: Record<string, string[]> = {
-  "packages/vitest-native/README.md": ["vitest.config.mts", "src/readme-greeting.test.tsx"],
+  "packages/vitest-native/README.md": [
+    "vitest.config.mts",
+    "src/Greeting.tsx",
+    "src/Greeting.test.tsx",
+  ],
+  "website/index.md": ["vitest.config.mts", "src/Greeting.tsx", "src/Greeting.test.tsx"],
+  "website/guide/install.md": ["vitest.config.mts"],
   "website/guide/quick-start.md": [
     "src/Greeting.tsx",
     "src/Greeting.test.tsx",
@@ -43,7 +49,7 @@ describe("doc snippets", () => {
     expect(marked.sort()).toEqual([...files].sort());
   });
 
-  // The landing page shows hero/run.txt as the output of its test. These are the lines it
+  // The landing page and the quick start show a recorded run. These are the lines it
   // keeps from a run, in the order a terminal shows them.
   it("reduces a run to the banner, each test's line and the totals", () => {
     const output = [
@@ -57,7 +63,7 @@ describe("doc snippets", () => {
       "   Duration  190ms (setup 63%)",
       "[vitest-native] engine: native — real react-native@0.88.0 (platform ios)",
     ].join("\n");
-    expect(heroRunLines(output)).toEqual([
+    expect(recordedRunLines(output)).toEqual([
       "[vitest-native] engine: native — real react-native@0.88.0 (platform ios)",
       "✓ src/Counter.test.tsx > is a button",
       "✓ src/Counter.test.tsx > counts a press",
@@ -80,11 +86,15 @@ describe("doc snippets", () => {
     expect(extractSnippets(page)).toEqual([{ file: "src/a.test.ts", code: "marked()\n" }]);
   });
 
+  it("extracts a block whose fence has a title", () => {
+    const page = "<!-- doc-snippet: a.ts -->\n```ts [a.ts]\nx()\n```\n";
+    expect(extractSnippets(page)).toEqual([{ file: "a.ts", code: "x()\n" }]);
+  });
+
   // A marker that does not sit directly on its fence is not a snippet. REQUIRED above
   // catches this on the real pages; these cases record the rule.
   it.each([
     ["a blank line between marker and fence", "<!-- doc-snippet: a.ts -->\n\n```ts\nx()\n```\n"],
-    ["a fence with a title", "<!-- doc-snippet: a.ts -->\n```ts [a.ts]\nx()\n```\n"],
     ["a tilde fence", "<!-- doc-snippet: a.ts -->\n~~~ts\nx()\n~~~\n"],
   ])("does not extract %s", (_case, page) => {
     expect(extractSnippets(page)).toEqual([]);
@@ -105,15 +115,22 @@ describe("doc snippets", () => {
     },
   );
 
-  it("refuses two snippets that write the same file", () => {
+  it("refuses two versions of the same file, and accepts the same code twice", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-snippets-"));
     try {
       expect(() =>
         writeSnippets(dir, [
           { file: "src/x.ts", code: "", page: "a.md" },
-          { file: "src/x.ts", code: "", page: "b.md" },
+          { file: "src/x.ts", code: "x()", page: "b.md" },
         ]),
-      ).toThrow(/both write src\/x\.ts/);
+      ).toThrow(/b\.md and a\.md show different code for src\/x\.ts/);
+      const same = { file: "src/y.ts", code: "y()" };
+      expect(
+        writeSnippets(dir, [
+          { ...same, page: "a.md" },
+          { ...same, page: "b.md" },
+        ]),
+      ).toEqual(["src/y.ts"]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

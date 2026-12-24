@@ -1,0 +1,4 @@
+[vitest-native] engine: native — real react-native@0.88.0 (platform ios)
+✓ src/Greeting.test.tsx > renders the name
+Test Files 1 passed (1)
+Tests 1 passed (1)
