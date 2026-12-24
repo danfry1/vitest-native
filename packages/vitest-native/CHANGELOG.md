@@ -22,6 +22,12 @@
 - **The mock engine reports a package loaded twice**, naming the `resolve.alias` to add. It warns
   by default. If you set `ownership: 'error'`, which the mock engine used to ignore, the test file
   now fails with `PACKAGE_LOADED_TWICE`.
+- **Under the native engine, react-native-svg runs as itself, not as the `svg` preset**, so
+  snapshots with an SVG change and `SvgUri` calls `fetch`. Check the diff, then run `vitest -u`. To
+  keep the preset, set `reactNative({ presets: { svg: true } })`.
+- **Under the hot runtime, a file no longer inherits `expect.extend` matchers or React Native
+  Testing Library `configure()` options from an earlier file.** Add the call to the file that needs
+  it, or to a setup file.
 - Each entry below that starts with "Behaviour change:" has the details.
 
 ### Minor Changes
@@ -48,6 +54,14 @@
   - Not covered: a workspace sibling's peers, a peer another package lists but never imports, and peers only `vi.mock`, a config plugin or `metro.config.js` names.
 
 - 4a1de05: **React Native 0.89 is supported, so the native engine no longer warns about it.** The range is now 0.86–0.89. The mock engine adds what 0.89 exports: `useAppState`, `useVerticalBarEdgeIOS`, `StatusBar.getVerticalBarEdgeIOS` and `AccessibilityInfo.isShowBordersEnabled`. It also gains `isHighTextContrastEnabled`, `isDarkerSystemColorsEnabled` and `isAccessibilityServiceEnabled`, which earlier releases have. No action needed.
+
+- 5641e57: **Behaviour change: react-native-svg runs as itself under the native engine**, with the exports the `svg` preset lacked, such as `Filter` and `parse`. Update tests written against the preset ([details](https://vitest-native.danfry.dev/guide/presets#react-native-svg)), or keep it with `reactNative({ presets: { svg: true } })`:
+
+  - Snapshots with an SVG change (`RNSVGCircle`, not `Circle`), and props arrive processed. Check the diff, then run `vitest -u`.
+  - `SvgCss`, `SvgCssUri` and `LocalSvg` throw unless imported from `react-native-svg/css`, as in the app.
+  - `SvgUri` calls `fetch(uri)`, so mock `fetch`; `extendPresetMock('react-native-svg', …)` has no effect, so mock the package or keep the preset.
+
+  The mock engine keeps the preset (#1020).
 
 ### Patch Changes
 
@@ -83,15 +97,35 @@
 
   - **Counted:** a `require()` in call or `new` arguments, assignments, member accesses, object values, computed keys and spreads, array elements, unary and binary operands, template literals, tagged templates, and a function called on the spot.
   - **Not counted:** one inside `if`, `?:`, `&&`, `||`, `??` or their `=` forms, an optional call, any other function or getter, an async or generator function, or `import type`.
+
 - aaa6b7a: **Native engine: on Expo SDK 58, the native module mocks follow `jest-expo` 58.0.16.** It adds `setConsent` to `ExpoObserve`. No action needed.
 - 9563040: **`hangTimeout`: the message for a stuck test names every `describe` around it.** It left out the outermost one, so `outer > inner > test` was reported as `inner > test`. No action needed.
 - 66a4180: **With `hotRuntime`, a test that imports a `react-native/Libraries/…` path gets the running file's module, not an earlier file's.** Listeners stayed attached across files, and events React Native emitted were not heard. ES module libraries the project does not declare were affected too. No action needed.
-- 66a4180: **Under the native engine, a compiled library that does `export * from "react-native"` passes on React Native's exports.** From a library's `.mjs` build they were `undefined` when a test imported them. No action needed. Not covered: `unstable_batchedUpdates`, which is still `undefined` there (#1064).
+- 66a4180: **Under the native engine, a compiled library that does `export * from "react-native"` passes on React Native's exports.** From a library's `.mjs` build they were `undefined` when a test imported them. No action needed.
 - 07826d4: **Native engine: the Skia and Reanimated presets, the native module scan and the React Native Testing Library hooks look up an installed file's real path once per worker.** They now share the answer the rest of the engine uses. No action needed.
+
+- d75b07d: **A cache file cut short by a crash is now replaced instead of being reused.** A half-written compiled module failed every run with a syntax error, and a half-written file of the resolved options failed with `CONTEXT_INVALID`, until the file was deleted. A half-written set of precompiled React Native modules, or scan of Expo's native modules, made every run slower. The first run after the upgrade compiles its modules again. No action needed.
+- 15aae2f: **Under `hotRuntime`, a file no longer inherits React Native Testing Library `configure()` options or `expect.extend` matchers from earlier files on its worker.**
+
+  Each file now starts from RNTL's defaults and with only the matchers and equality testers its setup files and imports add, as under Jest and per-file isolation (#807, #808).
+
+  Add the `expect.extend` or `configure()` call to a file or setup file that relied on an earlier file's.
+
+- a73e933: **With one worker, a file that inherits an open `act()` scope now says when the cause is an un-awaited `act()`.** Add `await` to the `act()` call (or the RNTL call that wraps it) in the file the message names. Under `hotRuntime` with one worker, the `HOT_RESIDENT_UNUSABLE` message previously described every open scope as a likely timeout. When nothing in the file that left it failed, it now names an `act()` call there that was not awaited. It also no longer names an earlier file whose scope has since closed. The wait for the scope to close is unchanged.
+- c318751: **Updated `flow-remove-types` to 2.347.0 and `magic-string` to 1.5.0.** They strip Flow types from React Native libraries that Vite serves, and rewrite `jest.mock` calls. No action needed.
+- ab1e43e: **Native engine: an ES module library can import every name React Native still provides.** `unstable_batchedUpdates`, and names React Native adds outside its main export list such as `Touchable`, were not offered to a library Node loads as an ES module. Importing one failed with `does not provide an export named '…'`, or gave `undefined` through the library's own `export *`. No action needed.
 
 ### Thank you
 
-Thank you to [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
+Thank you to [@danniell-anjos](https://github.com/danniell-anjos) and [@ycfreeman](https://github.com/ycfreeman) for the issues and pull requests in this release.
+
+## 0.16.2
+
+### Patch Changes
+
+- 23aa5cc: **Native engine: a first run with the `threads` pool or `hotRuntime` no longer loads a module empty.** On a cold cache, worker threads could overwrite each other's temporary cache file, so a file's tests failed with errors such as `useThenable is not a function` or `Element type is invalid`, and passed on the next run. No action needed.
+
+  Thanks @danniell-anjos for reporting this (#1069).
 
 ## 0.16.1
 
