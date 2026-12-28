@@ -895,6 +895,8 @@ function realModule(url, file) {
       `import ${JSON.stringify(url + REAL_NEXT)};`,
       `export * from ${inner};`,
       `export { default } from ${inner};`,
+      // Node asks for no load of a file it holds already, which would leave it expected.
+      `globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks").real(null);`,
     ].join("\n"),
     shortCircuit: true,
   };

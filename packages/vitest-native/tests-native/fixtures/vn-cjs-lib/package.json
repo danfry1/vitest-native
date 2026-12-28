@@ -8,6 +8,7 @@
     "./shape": "./shape.js",
     "./own-url": "./own-url.mjs",
     "./own-imports": "./own-imports.mjs",
+    "./required": "./required.cjs",
     "./package.json": "./package.json"
   }
 }
