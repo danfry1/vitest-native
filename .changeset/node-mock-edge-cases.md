@@ -2,4 +2,10 @@
 "vitest-native": patch
 ---
 
-**Suites using jest-compat match Jest in more cases when a `__mocks__` file or `jest.mock` applies to an installed package.** A package that loads its own file by absolute path or `file:` URL gets the real module, as it does for a relative path. A `__mocks__` file for a package installed under an npm alias by pnpm applies to the other installed copies of that alias. A `jest.mock` written as a path applies to requests by path, and a request by name gets the package's `__mocks__` file if it has one. For the `import`s of modules Node loads, these need `experimental.nodeMocks`; there, a mock of an import-only subpath also applies when Node runs without `require(esm)`, or when the package's `exports` target has an empty path segment. `MOCK_NOT_SEEN_BY_NODE` names the mock as you wrote it, and says whether the module was imported or required. No action needed, unless a suite has both a `__mocks__` file for a package and a `jest.mock` of that package written as a path: write the `jest.mock` with the package name if it should replace the `__mocks__` file.
+**Suites using jest-compat match Jest in more cases when a `__mocks__` file or `jest.mock` applies to an installed package.**
+
+- A package that loads its own file by absolute path gets the real module.
+- A `__mocks__` file for a pnpm npm alias applies to the alias's other installed copies.
+- A `jest.mock` written as a path applies to requests by path; a request by name gets the `__mocks__` file.
+
+Imports made by modules Node loads need `experimental.nodeMocks`. Change a path-written `jest.mock` to the package name if it should replace that package's `__mocks__` file; otherwise no action needed.
