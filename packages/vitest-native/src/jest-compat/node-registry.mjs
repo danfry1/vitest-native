@@ -200,6 +200,8 @@ function createState() {
     bypass: null,
     /** The file `require` is loading for a name it resolved: its next load is by file. */
     byFile: null,
+    /** The file Node's ESM loader evaluates next past its mock (loader.mjs, realModule). */
+    realNext: null,
     /** The open isolateModules block, if any. */
     isolation: null,
     /**
@@ -787,6 +789,7 @@ function createState() {
     // Decisions are derived from the registrations: recomputed after any clear.
     state.decided.clear();
     state.bypass = null;
+    state.realNext = null;
     state.isolation = null;
   };
 
@@ -1255,7 +1258,7 @@ function packageOfPath(file) {
 function vitestMockFor(index, request, parent, filename) {
   if (filename === null) return undefined;
   const entry = index.byFile.get(canonical(filename));
-  if (entry !== undefined || !isBare(request)) return entry;
+  if (entry !== undefined || request === undefined || !isBare(request)) return entry;
   const dir = packageDirOf(filename);
   if (dir === null) return undefined;
   for (const [file, mocked] of index.byFile) {
@@ -1580,6 +1583,8 @@ function installLoadHook(state) {
     const load = function (request, parent, ...rest) {
       const byFile = state.byFile !== null && state.byFile === request;
       if (byFile) state.byFile = null;
+      const real = state.realNext !== null && state.realNext === request;
+      if (real) state.realNext = null;
       // A project file is what a test or a Node-loaded project module requires. Only
       // those requests can share Vite's instances; any request can hit a mock, but
       // only when there is one.
@@ -1641,10 +1646,12 @@ function installLoadHook(state) {
       }
       const filename = state.resolve(request, parent);
       // The engine's own loads by path stand for a request made by name.
-      const entry = state.lookup(
-        filename,
-        byFile || isResolvedPathLoad(state, request, parent) ? undefined : request,
-      );
+      const entry = real
+        ? BYPASSED
+        : state.lookup(
+            filename,
+            byFile || isResolvedPathLoad(state, request, parent) ? undefined : request,
+          );
       // R8: requireActual's load is the real module, past a vi.mock too; it may still
       // share Vite's instance of a project file below, as before.
       const bypassed = entry === BYPASSED || isExecutingManualMock(entry);
@@ -1871,6 +1878,9 @@ function installLoadHook(state) {
    */
   const handed = new Map();
   mocks.hand = (url, value) => handed.set(url, value);
+  mocks.real = (file) => {
+    state.realNext = file;
+  };
   mocks.take = (url) => {
     const value = handed.get(url);
     handed.delete(url);

@@ -4,7 +4,10 @@
   "private": true,
   "exports": {
     ".": "./index.js",
+    "./widget": "./widget.js",
+    "./shape": "./shape.js",
     "./own-url": "./own-url.mjs",
+    "./own-imports": "./own-imports.mjs",
     "./package.json": "./package.json"
   }
 }

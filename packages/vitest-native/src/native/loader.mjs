@@ -7,6 +7,7 @@ import { projectContext } from "../context.mjs";
 import { cjsConditionsWithout } from "./export-condition-recovery.mjs";
 import { ownershipResolverInputs, workerSharedResolver } from "./shared-resolver.mjs";
 import path from "node:path";
+import { compileFunction } from "node:vm";
 import fs from "node:fs";
 import {
   heldTransform,
@@ -563,6 +564,7 @@ export function resolveSync(specifier, context, nextResolve) {
 const MOCK_PARAM = "vitest-native-mock";
 // The query that marks an import past a mock of the CommonJS file it reaches (realModule).
 const REAL_PARAM = "vitest-native-real";
+const REAL_NEXT = "&vnnext";
 
 /**
  * A module Node loaded importing a mocked module: the mocked file's URL, marked. Decided
@@ -574,9 +576,8 @@ const REAL_PARAM = "vitest-native-real";
 function resolveMocked(specifier, context, nextResolve) {
   const mockFor = globalThis.__vitest_native_node_mock_for;
   if (mockFor?.markFor === undefined) return null;
-  // A generation facade's own import of the module it stands for (generationFacade): the
-  // import it serves was decided already.
-  if (specifier.includes(NODE_SERVED)) return null;
+  // The imports realModule makes: decided already.
+  if (specifier.includes(`${REAL_PARAM}=`)) return null;
   const parent =
     typeof context.parentURL === "string" && context.parentURL.startsWith("file:")
       ? fileURLToPath(context.parentURL)
@@ -596,7 +597,10 @@ function resolveMocked(specifier, context, nextResolve) {
   }
   const plain = preset ? null : resolved;
   if (typeof resolved?.url !== "string" || !resolved.url.startsWith("file:")) return plain;
-  const mark = mockFor.markFor(fileURLToPath(resolved.url), specifier, parent);
+  // A generation facade's import of the module it stands for (generationFacade) has the
+  // file only, not the import as written.
+  const request = specifier.includes(NODE_SERVED) ? undefined : specifier;
+  const mark = mockFor.markFor(fileURLToPath(resolved.url), request, parent);
   if (mark === null) return plain;
   const join = resolved.url.includes("?") ? "&" : "?";
   if (mark === mockFor.REAL) {
@@ -853,33 +857,44 @@ function mockModule(url, value) {
   };
 }
 
-/** Whether Node runs `file` as CommonJS: `.cjs`, or `.js` outside a `type: module` package. */
-const isCommonJsFile = (file) =>
-  file.endsWith(".cjs") || (file.endsWith(".js") && !isModuleGoal(file));
+/**
+ * Whether Node runs `file` as CommonJS: `.cjs`, or `.js` outside a `type: module` package
+ * that has no ES module syntax, which Node looks for where no `type` is given.
+ */
+function isCommonJsFile(file) {
+  if (file.endsWith(".cjs")) return true;
+  if (!file.endsWith(".js") || isModuleGoal(file)) return false;
+  try {
+    const code = fs.readFileSync(file, "utf8").replace(/^#!.*/, "");
+    compileFunction(code, ["exports", "require", "module", "__filename", "__dirname"]);
+    return true;
+  } catch {
+    return false; // An ES module, or code the engine compiles, which is required by path.
+  }
+}
 
 /**
  * The real CommonJS module of a mocked file, for an import past the mock: a package's own
  * import of its file by path (#917). Node evaluates CommonJS an import reached by its path
- * with no parent, which is served the mock an import by name asked for. This requires the
- * file from itself, a request by path. Its names are the module's own keys, as a mocked
- * module's are: Node's lexer cannot be asked for them here.
+ * with no parent, which is served the mock an import by name asked for. Here Node's own
+ * import of the file follows a module that says its load is the real one (`mocks.real`),
+ * so its names and evaluation order are Node's.
  */
 function realModule(url, file) {
-  const value = createRequire(url)(file);
-  const names = Object.keys(Object(value)).filter(
-    (name) => name !== "default" && name !== "module.exports",
-  );
+  if (url.includes(REAL_NEXT)) {
+    return {
+      format: "module",
+      source: `globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks").real(${JSON.stringify(file)});`,
+      shortCircuit: true,
+    };
+  }
+  const inner = JSON.stringify(url + NODE_SERVED);
   return {
     format: "module",
     source: [
-      `import { createRequire } from "node:module";`,
-      `const m = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
-      `export default m;`,
-      `export { m as "module.exports" };`,
-      ...names.map(
-        (name, i) =>
-          `const e${i} = m[${JSON.stringify(name)}];\nexport { e${i} as ${JSON.stringify(name)} };`,
-      ),
+      `import ${JSON.stringify(url + REAL_NEXT)};`,
+      `export * from ${inner};`,
+      `export { default } from ${inner};`,
     ].join("\n"),
     shortCircuit: true,
   };
@@ -1220,7 +1235,9 @@ function loadModule(url, context, nextLoad) {
     if (value !== undefined && value !== mockFor.NONE) return mockModule(url, value);
   }
 
-  if (NODE_MOCKS && url.includes(`${REAL_PARAM}=`)) return realModule(url, file);
+  if (NODE_MOCKS && url.includes(`${REAL_PARAM}=`) && !url.includes(NODE_SERVED)) {
+    return realModule(url, file);
+  }
 
   // Asset imports (`import logo from './logo.png'`, `import font from './Icon.ttf'`)
   // from ANY package: Node's ESM loader can't parse a binary asset as a module and
