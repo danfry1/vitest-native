@@ -187,7 +187,7 @@ Or import the file without its extension.
 
 ### `MOCK_NOT_SEEN_BY_NODE` {#MOCK_NOT_SEEN_BY_NODE}
 
-With [`experimental.nodeMocks`](/guide/plugin-options#experimental) on (or `ownershipModel: 'resolution'`, which turns it on), a `vi.mock` applies to modules Node loads too, as `jest.mock` does under Jest. This error means a module Node loads required the mocked module before the mock could be handed to it, so it fails by name instead of quietly loading the real module. The message names the requiring file and the reason, which is one of:
+With [`experimental.nodeMocks`](/guide/plugin-options#experimental) on (or `ownershipModel: 'resolution'`, which turns it on), a `vi.mock` applies to modules Node loads too, as `jest.mock` does under Jest. This error means a module Node loads required the mocked module before the mock could be handed to it, so it fails by name instead of quietly loading the real module. The message names the mock as you wrote it (`jest.mock`, `vi.mock` or a `__mocks__` file), the file that required or imported it, and the reason, which is one of:
 
 - an async factory that has not settled;
 - an automock or `__mocks__` file the test has not imported yet;

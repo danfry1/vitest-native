@@ -13,7 +13,11 @@
 //   (fixtures/vn-esm-only-lib-v2), and the dual-package consumers and copies beside it
 //   (vn-dual-*, vn-esm-only-lib-v3) (#898);
 // - `vn-esm-only-linked-consumer`, whose copy of vn-esm-only-lib links outside
-//   node_modules (#899).
+//   node_modules (#899);
+// - `vn-orig-lib`, linked under an alias as pnpm installs one, and `vn-alias-consumer`,
+//   with an aliased copy of its own (#917);
+// - `vn-cjs-lib`, a CommonJS package, `vn-cjs-consumer`, an ES module importing it, and
+//   `vn-cjs-holder`, which holds a second copy of it (#917).
 //
 // Several configs run at once (scripts/run-scripts.mjs), and each runs this setup. A
 // package already built from the current fixtures (its stamp matches) is left alone:
@@ -87,6 +91,16 @@ function place(name: string, sources: string[], build: (dir: string) => void) {
   }
 }
 
+/** Link `target` as `name` in the node_modules directory `at`, unless it is there. */
+function linkOnce(target: string, at: string, name = "vn-aliased-lib") {
+  fs.mkdirSync(at, { recursive: true });
+  try {
+    fs.symlinkSync(target, path.join(at, name), "junction");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+}
+
 export function setup() {
   place("vn-installed-ts-consumer", ["vn-installed-ts-consumer"], (dir) =>
     fs.cpSync(path.join(fixtures, "vn-installed-ts-consumer"), dir, { recursive: true }),
@@ -137,6 +151,38 @@ export function setup() {
       "junction",
     );
   });
+  // An npm alias as pnpm installs it: a link under the alias to a package whose real path
+  // has its own name, one beside the root-mocks-esm tests and one in the consumer (#917).
+  place("vn-orig-lib", ["vn-orig-lib"], (dir) =>
+    fs.cpSync(path.join(fixtures, "vn-orig-lib"), dir, { recursive: true }),
+  );
+  place("vn-alias-consumer", ["vn-alias-consumer", "vn-orig-lib"], (dir) => {
+    fs.cpSync(path.join(fixtures, "vn-alias-consumer"), dir, { recursive: true });
+    const nested = path.join(dir, "node_modules");
+    fs.cpSync(path.join(fixtures, "vn-orig-lib"), path.join(nested, "vn-orig-lib"), {
+      recursive: true,
+    });
+    linkOnce(path.join(modules, "vn-alias-consumer/node_modules/vn-orig-lib"), nested);
+  });
+  linkOnce(path.join(modules, "vn-orig-lib"), path.join(here, "../root-mocks-esm/node_modules"));
+  // A CommonJS package an installed ES module imports, and a second copy of it, which a
+  // project directory resolves.
+  place("vn-cjs-lib", ["vn-cjs-lib"], (dir) =>
+    fs.cpSync(path.join(fixtures, "vn-cjs-lib"), dir, { recursive: true }),
+  );
+  place("vn-cjs-consumer", ["vn-cjs-consumer"], (dir) =>
+    fs.cpSync(path.join(fixtures, "vn-cjs-consumer"), dir, { recursive: true }),
+  );
+  place("vn-cjs-holder", ["vn-cjs-lib"], (dir) =>
+    fs.cpSync(path.join(fixtures, "vn-cjs-lib"), path.join(dir, "node_modules/vn-cjs-lib"), {
+      recursive: true,
+    }),
+  );
+  linkOnce(
+    path.join(modules, "vn-cjs-holder/node_modules/vn-cjs-lib"),
+    path.join(here, "../root-mocks-esm/nested/node_modules"),
+    "vn-cjs-lib",
+  );
   place("dispatch-consumer-lib", ["dispatch-consumer-lib"], (dir) =>
     fs.cpSync(path.join(fixtures, "dispatch-consumer-lib"), dir, { recursive: true }),
   );

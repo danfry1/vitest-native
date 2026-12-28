@@ -7,6 +7,8 @@
       "import": "./esm/cid.mjs",
       "require": "./cjs/cid.cjs"
     },
+    "./own-path": "./cjs/own-path.cjs",
+    "./own-url": "./esm/own-url.mjs",
     "./package.json": "./package.json"
   }
 }

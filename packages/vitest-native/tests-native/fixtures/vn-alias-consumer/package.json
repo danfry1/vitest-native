@@ -1,0 +1,11 @@
+{
+  "name": "vn-alias-consumer",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    ".": "./index.mjs",
+    "./original": "./original.mjs",
+    "./require": "./require.cjs",
+    "./package.json": "./package.json"
+  }
+}

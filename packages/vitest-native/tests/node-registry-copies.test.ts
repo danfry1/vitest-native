@@ -6,12 +6,15 @@
  * (`copyEntryOf` in jest-compat/node-registry.mjs). A jest.mock factory stays keyed by
  * the file it resolves to, as Jest keys an explicit mock.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { MANUAL_MOCK_FACTORY, nodeRegistry } from "../src/jest-compat/node-registry.mjs";
 
+const registryUrl = new URL("../src/jest-compat/node-registry.mjs", import.meta.url).href;
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-copies-")));
 const write = (rel: string, text = "module.exports = {};") => {
   const file = path.join(root, rel);
@@ -122,7 +125,7 @@ describe("a root mock and other installed copies of its package", () => {
     expect(registry.lookup(esmNestedImport, "esm-lib/cid")).toBeUndefined();
   });
 
-  // The ESM mock facade requires the copy's file by absolute path, from that file.
+  // The precompiled React Native registry requires its targets by absolute path.
   it("lets a require of a copy's file by absolute path reach the registry", () => {
     rootMock("esm-lib/cid");
     expect(registry.mayIntercept(esmNestedImport, from(esmNestedImport))).toBe(true);
@@ -211,9 +214,34 @@ describe("jest.mock, jest.unmock and root mocks across copies, as Jest decides t
     expect(served(esmRoot, "./cid.js")).toBeUndefined();
     expect(served(esmNestedImport, "./cid.js")).toBeUndefined();
     expect(served(esmNestedRequire, "../cjs/cid.cjs")).toBeUndefined();
-    // By name, and by the absolute path the engine's own loads use, it is the mock.
+    // By name it is the mock, and for the engine's own loads, which give no request.
     expect(registry.lookup(esmNestedImport, "esm-lib/cid")).toBe(manual);
-    expect(registry.lookup(esmNestedImport, esmNestedImport)).toBe(manual);
+    expect(registry.lookup(esmNestedImport)).toBe(manual);
+  });
+
+  // `require(path.join(__dirname, "cid.js"))`, `require(require.resolve("./cid"))` and an
+  // import of a `file:` URL (#917).
+  it("keeps a request of a root-mocked file by absolute path or file: URL real", () => {
+    rootMock("esm-lib/cid");
+    for (const file of [esmRoot, esmNestedImport, esmNestedRequire]) {
+      expect(served(file, file)).toBeUndefined();
+      expect(served(file, pathToFileURL(file).href)).toBeUndefined();
+    }
+    factoryMock("esm-lib/cid");
+    expect(served(esmRoot, esmRoot)).toBeUndefined();
+  });
+
+  it("serves a factory written as a path to requests by path, and the root mock by name", () => {
+    const manual = rootMock("esm-lib/cid");
+    const explicit = factoryMock(esmRoot);
+    expect(registry.lookup(esmRoot, esmRoot)).toBe(explicit);
+    expect(registry.lookup(esmRoot, "./cid.js")).toBe(explicit);
+    expect(registry.lookup(esmRoot, "esm-lib/cid")).toBe(manual);
+  });
+
+  it("serves a factory with no root mock to a request of its file by absolute path", () => {
+    const entry = factoryMock("other");
+    expect(served(otherIndex, otherIndex)).toBe(entry);
   });
 
   it("keeps a relative request real when a factory replaces a root mock", () => {
@@ -246,5 +274,101 @@ describe("jest.mock, jest.unmock and root mocks across copies, as Jest decides t
     const entry = rootMock("plain-lib/cid");
     expect(registry.lookup(plainRoot, "plain-lib/cid")).toBe(entry);
     expect(registry.lookup(linkedPlain, "plain-lib/cid")).toBe(entry);
+  });
+});
+
+// `"aliased": "npm:orig-lib@1"` under pnpm: the link carries the alias, and the real path
+// the package's own name, so a copy cannot be told by its directory (#917).
+manifest("node_modules/.pnpm/orig-lib@1.0.0/node_modules/orig-lib", "orig-lib", dual);
+manifest("node_modules/.pnpm/orig-lib@2.0.0/node_modules/orig-lib", "orig-lib", dual);
+const store = (version: string, file: string) =>
+  write(`node_modules/.pnpm/orig-lib@${version}/node_modules/orig-lib/${file}`);
+const aliasRequire = store("1.0.0", "cjs/cid.cjs");
+const aliasImport = store("1.0.0", "esm/cid.js");
+const aliasOther = store("2.0.0", "cjs/cid.cjs");
+link("node_modules/.pnpm/orig-lib@1.0.0/node_modules/orig-lib", "node_modules/aliased");
+write(
+  "node_modules/.pnpm/consumer-g@1.0.0/node_modules/consumer-g/package.json",
+  '{ "name": "consumer-g" }',
+);
+const consumerG = write("node_modules/.pnpm/consumer-g@1.0.0/node_modules/consumer-g/index.js");
+link(
+  "node_modules/.pnpm/orig-lib@2.0.0/node_modules/orig-lib",
+  "node_modules/.pnpm/consumer-g@1.0.0/node_modules/aliased",
+);
+
+describe("a root mock of a package installed under an npm alias by pnpm", () => {
+  it("reaches every copy a request by the alias resolves to", () => {
+    const entry = rootMock("aliased/cid");
+    expect(registry.resolveFrom("aliased/cid", appFile)).toBe(aliasRequire);
+    expect(registry.resolveFrom("aliased/cid", consumerG)).toBe(aliasOther);
+    for (const file of [aliasRequire, aliasImport, aliasOther]) {
+      expect(registry.lookup(file, "aliased/cid")).toBe(entry);
+    }
+    expect(registry.mayIntercept("aliased/cid", from(consumerG))).toBe(true);
+  });
+
+  it("leaves the package's own name and its own paths real", () => {
+    rootMock("aliased/cid");
+    for (const request of ["orig-lib/cid", "./cid.cjs", aliasRequire]) {
+      expect(served(aliasRequire, request)).toBeUndefined();
+    }
+    expect(served(aliasOther, "orig-lib/cid")).toBeUndefined();
+  });
+
+  it("gives the test's own copy to a factory, and other copies the root mock", () => {
+    const manual = rootMock("aliased/cid");
+    const explicit = factoryMock("aliased/cid");
+    expect(registry.lookup(aliasRequire, "aliased/cid")).toBe(explicit);
+    expect(registry.lookup(aliasOther, "aliased/cid")).toBe(manual);
+    expect(served(aliasRequire, "./cid.cjs")).toBeUndefined();
+  });
+
+  it("unmocks only the copy the test file resolves", () => {
+    const manual = rootMock("aliased/cid");
+    registry.unregister(appFile, "aliased/cid");
+    expect(registry.lookup(aliasRequire, "aliased/cid")).toBeUndefined();
+    expect(registry.lookup(aliasOther, "aliased/cid")).toBe(manual);
+    // Still registered, so a cleared registry has to count it.
+    expect(registry.isEmpty()).toBe(false);
+    expect(registry.allEntries()).toEqual([manual]);
+    registry.clear();
+    expect(registry.isEmpty()).toBe(true);
+  });
+});
+
+// The file an `import` of an import-only subpath loads, as Node chooses it (#900).
+describe("the import target a mock is keyed by", () => {
+  it("accepts a target with an empty segment, which Node resolves", () => {
+    manifest("node_modules/odd-lib", "odd-lib", { "./x": { import: "./lib//x.js" } });
+    const file = write("node_modules/odd-lib/lib/x.js");
+    const entry = factoryMock("odd-lib/x");
+    expect(registry.lookup(file, "odd-lib/x")).toBe(entry);
+  });
+
+  it("applies module-sync only where Node does, when require can load an ES module", () => {
+    manifest("node_modules/sync-lib", "sync-lib", {
+      "./x": { import: { "module-sync": "./sync.js", default: "./default.js" } },
+    });
+    write("node_modules/sync-lib/sync.js", "export default 1;");
+    write("node_modules/sync-lib/default.js", "export default 1;");
+    const script = write(
+      "keyed.mjs",
+      `import path from "node:path";
+      import { fileURLToPath } from "node:url";
+      import { nodeRegistry } from ${JSON.stringify(registryUrl)};
+      const registry = nodeRegistry();
+      registry.register(${JSON.stringify(appFile)}, "sync-lib/x", () => ({}));
+      const loaded = fileURLToPath(import.meta.resolve("sync-lib/x"));
+      console.log(path.basename(loaded), registry.entries.has(loaded));`,
+    );
+    const run = (...flags: string[]) =>
+      execFileSync(process.execPath, [...flags, script], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, NODE_OPTIONS: "" },
+      }).trim();
+    expect(run("--no-experimental-require-module")).toBe("default.js true");
+    if (process.features.require_module) expect(run()).toBe("sync.js true");
   });
 });

@@ -157,7 +157,6 @@ function createState() {
   const rootFile = path.join(config.projectRoot, "package.json");
   const rootParent = parentModuleFor(rootFile);
   const registryFile = activeRegistry(context);
-  const realRegistryFile = registryFile ? canonical(registryFile) : null;
   const exts = sourceExts.length > 0 ? sourceExts : undefined;
   const platformFile = (base) => {
     const hit = resolvePlatformFile(base, config.platform, exts);
@@ -184,6 +183,12 @@ function createState() {
      */
     byName: new WatchedMap(changed),
     /**
+     * Root mocks of a package installed under another name than its real path has (an npm
+     * alias in a pnpm store, or a link), by the spec they mock: the copies cannot be told
+     * by name, so each request is matched by its own (aliasEntryOf).
+     */
+    byAlias: new WatchedMap(changed),
+    /**
      * Files a `jest.unmock` took a root mock off: those of the copy the test file resolves
      * the spec to. Other copies keep the root mock, as under Jest, which records the unmock
      * for that module id only (`_explicitShouldMock`).
@@ -193,6 +198,10 @@ function createState() {
     resolutions: new Map(),
     /** What `requireActual` is loading: its next load skips the mock. */
     bypass: null,
+    /** The file `require` is loading for a name it resolved: its next load is by file. */
+    byFile: null,
+    /** The file Node's ESM loader evaluates next past its mock (loader.mjs, realModule). */
+    realNext: null,
     /** The open isolateModules block, if any. */
     isolation: null,
     /**
@@ -202,6 +211,8 @@ function createState() {
      */
     baseline: new Set(Object.keys(Module._cache)),
     baselineFixed: false,
+    /** The precompiled React Native registry this worker uses, or null. */
+    registryFile: registryFile ? canonical(registryFile) : null,
     /** Platform files a React Native subpath resolved to (subpathPlatformFile). */
     platformSubpaths: new Set(),
   };
@@ -321,7 +332,7 @@ function createState() {
     const target = exportTarget(manifest.exports, subpath, IMPORT_CONDITIONS);
     if (typeof target !== "string" || !validTarget(target)) return null;
     const file = path.join(pkgDir, target);
-    return fs.existsSync(file) ? canonical(file) : null;
+    return fs.statSync(file, { throwIfNoEntry: false })?.isFile() ? canonical(file) : null;
   }
 
   /**
@@ -403,21 +414,51 @@ function createState() {
   }
 
   /**
+   * What a root mock of an aliased package (byAlias) decides for `request`, or undefined
+   * when none does. Jest matches it by request name: the alias is mocked in every copy,
+   * and the same file requested by the package's own name, or by path, is the real module.
+   */
+  function aliasEntryOf(file, request, registered) {
+    if (state.byAlias.size === 0 || typeof request !== "string") return undefined;
+    const named = state.byAlias.get(request);
+    if (named !== undefined) {
+      // An explicit jest.mock of the alias replaces it for the file it resolves to.
+      if (registered !== undefined && registered.spec === request) return registered;
+      return state.unmocked.has(file) ? undefined : named;
+    }
+    if (![...state.byAlias.values()].some((entry) => entry.files.includes(file))) return undefined;
+    if (isPathRequest(request)) return BYPASSED;
+    const name = packageNameOf(request);
+    if (name !== copyOf(file)?.name) return undefined;
+    if (registered !== undefined && packageNameOf(registered.spec) === name) return registered;
+    return (state.unmocked.has(file) ? undefined : copyEntryOf(file)) ?? BYPASSED;
+  }
+
+  /**
    * The jest.mock a request for `file` (a real path) gets, `request` as written: the one
-   * registered for that file, or a root mock of it in another copy. A relative request of
-   * a file a root mock covers gets BYPASSED, the real module. Jest matches a root mock by
-   * name, and its module id for a request includes the root mock it names (jest-resolve
-   * `getModuleID`), so a package's own relative import of the file is the real module,
-   * past an explicit jest.mock of the spec too (#899). A request by name, or by the
-   * absolute path the engine's own loads use (its ESM mock facade, React Native's
-   * precompiled registry), is matched by file.
+   * registered for that file, or a root mock of it in another copy. A request by path (a
+   * relative or absolute one, or a `file:` URL) of a file a root mock covers gets
+   * BYPASSED, the real module. Jest matches a root mock by name, and its module id for a
+   * request includes the root mock it names (jest-resolve `getModuleID`), so a package's
+   * own load of the file is the real module, past an explicit jest.mock of the spec too
+   * (#899, #917). An explicit jest.mock written as a path is served to such a request. A
+   * load that knows the file only passes no `request`, and is matched by file.
    */
   state.entryOf = (file, request) => {
-    const relative = typeof request === "string" && request.startsWith(".");
+    const byPath = typeof request === "string" && isPathRequest(request);
     const registered = state.entries.get(file);
-    if (registered !== undefined && !relative) return registered;
+    // Mocked by path: a request by path is that module id under Jest, and one by the name
+    // a root mock has is not.
+    if (registered !== undefined && isPathRequest(registered.spec)) {
+      if (byPath) return registered;
+      const root = state.byName.get(request) ?? state.byAlias.get(request);
+      if (root !== undefined) return root;
+    }
+    const aliased = aliasEntryOf(file, request, registered);
+    if (aliased !== undefined) return aliased;
+    if (registered !== undefined && !byPath) return registered;
     const byName = copyEntryOf(file);
-    if (relative && byName !== undefined) return BYPASSED;
+    if (byPath && byName !== undefined) return BYPASSED;
     return registered ?? (state.unmocked.has(file) ? undefined : byName);
   };
 
@@ -523,20 +564,17 @@ function createState() {
     // request for the module it mocks is the real module, as jest-runtime's
     // `_isCurrentlyExecutingManualMock` has it, not a cycle.
     const manual = factory?.name === MANUAL_MOCK_FACTORY;
+    const rootMock = manual && filename !== null && isBare(spec);
+    const everyCopy = rootMock && copyOf(filename)?.name === packageNameOf(spec);
     const entry = {
       spec,
       // The file that registered it and the file it mocks, for an error that names it.
       from,
       filename,
+      files,
       factory,
       asyncFactory,
       manual,
-      // A root mock of a package reaches its subpath in every copy of the package.
-      everyCopy:
-        manual &&
-        filename !== null &&
-        isBare(spec) &&
-        copyOf(filename)?.name === packageNameOf(spec),
       has: false,
       value: undefined,
       pending: null,
@@ -553,7 +591,8 @@ function createState() {
     }
     // A root mock stays matched by name in other copies when an explicit jest.mock
     // replaces it for the test file's own, as under Jest (#899).
-    if (entry.everyCopy) state.byName.set(spec, entry);
+    if (everyCopy) state.byName.set(spec, entry);
+    else if (rootMock) state.byAlias.set(spec, entry);
     // A spec only `import` resolves is also kept by name: a `require` of it, which
     // Node cannot resolve, looks it up so (jest.requireMock, a factory's require).
     if (required === null) state.unresolved.set(spec, entry);
@@ -614,6 +653,7 @@ function createState() {
         filename !== null &&
         (isPath || config.expandAlias(spec) !== spec || state.platformSubpaths.has(filename))
       ) {
+        state.byFile = filename;
         return load(filename);
       }
       return load(spec);
@@ -630,6 +670,7 @@ function createState() {
       }
       throw error;
     } finally {
+      state.byFile = null;
       ownershipChannel.jestRequireDepth -= 1;
       if (actual) {
         state.bypass = null;
@@ -644,7 +685,7 @@ function createState() {
     !state.baseline.has(id) &&
     !NODE_MODULES.test(id) &&
     !UNRESETTABLE.test(id) &&
-    id !== realRegistryFile;
+    id !== state.registryFile;
 
   state.dropProjectModules = () => {
     const dropped = new Map();
@@ -657,7 +698,11 @@ function createState() {
   };
 
   const allEntries = (state.allEntries = () => [
-    ...new Set([...state.entries.values(), ...state.unresolved.values(), ...state.byName.values()]),
+    ...new Set(
+      [state.entries, state.unresolved, state.byName, state.byAlias].flatMap((map) => [
+        ...map.values(),
+      ]),
+    ),
   ]);
   const forget = (entry) => {
     entry.has = false;
@@ -737,17 +782,22 @@ function createState() {
     keep(state.entries);
     keep(state.unresolved);
     keep(state.byName);
+    keep(state.byAlias);
     keep(state.byCall);
     state.unmocked.clear();
     state.served.clear();
     // Decisions are derived from the registrations: recomputed after any clear.
     state.decided.clear();
     state.bypass = null;
+    state.realNext = null;
     state.isolation = null;
   };
 
   state.isEmpty = () =>
-    state.entries.size === 0 && state.unresolved.size === 0 && state.byName.size === 0;
+    state.entries.size === 0 &&
+    state.unresolved.size === 0 &&
+    state.byName.size === 0 &&
+    state.byAlias.size === 0;
 
   /**
    * What the registered mocks can be reached by, rebuilt after a registration changes:
@@ -767,6 +817,7 @@ function createState() {
       copies.get(name).push(entry);
       names.add(name);
     }
+    for (const spec of state.byAlias.keys()) names.add(packageNameOf(spec));
     let wide = false;
     for (const [file, entry] of state.entries) {
       const dir = installedPackageDirOf(file);
@@ -922,7 +973,8 @@ const NODE_OPTIONS = [...process.execArgv, ...nodeOptionsList(process.env.NODE_O
 const IMPORT_CONDITIONS = [
   "node",
   "import",
-  "module-sync",
+  // Node applies it only where `require` can load an ES module.
+  ...(process.features.require_module ? ["module-sync"] : []),
   ...(NODE_OPTIONS.includes("--no-addons") ? [] : ["node-addons"]),
   ...conditionsIn(NODE_OPTIONS),
 ];
@@ -933,13 +985,19 @@ const IMPORT_CONDITIONS = [
  * one `state.resolve` would reach.
  */
 function isBare(request) {
-  return !(request.startsWith(".") || path.isAbsolute(request) || request.startsWith("file:"));
+  return !isPathRequest(request);
+}
+
+/** A request that names a file: a relative or absolute path, or a `file:` URL. */
+function isPathRequest(request) {
+  return request.startsWith(".") || path.isAbsolute(request) || request.startsWith("file:");
 }
 
 /**
  * Whether Node accepts an `exports` target as a file in its package: `./` and then no
- * empty, `.`, `..` or `node_modules` segment (PACKAGE_TARGET_RESOLVE). Node fails the
- * import for any other, so no file is keyed for it.
+ * `.`, `..` or `node_modules` segment (PACKAGE_TARGET_RESOLVE). Node fails the import for
+ * any other, so no file is keyed for it. An empty segment (`./lib//x.js`) it resolves,
+ * with a deprecation warning (DEP0166).
  */
 function validTarget(target) {
   return (
@@ -947,9 +1005,7 @@ function validTarget(target) {
     !target
       .slice(2)
       .split(/[\\/]/)
-      .some(
-        (seg) => seg === "" || seg === "." || seg === ".." || seg.toLowerCase() === "node_modules",
-      )
+      .some((seg) => seg === "." || seg === ".." || seg.toLowerCase() === "node_modules")
   );
 }
 
@@ -1202,13 +1258,13 @@ function packageOfPath(file) {
 function vitestMockFor(index, request, parent, filename) {
   if (filename === null) return undefined;
   const entry = index.byFile.get(canonical(filename));
-  if (entry !== undefined || !isBare(request)) return entry;
+  if (entry !== undefined || request === undefined || !isBare(request)) return entry;
   const dir = packageDirOf(filename);
   if (dir === null) return undefined;
   for (const [file, mocked] of index.byFile) {
     if (packageDirOf(file) === dir && mocked.raw === request) {
       throw mockNotSeenByNode(
-        request,
+        mocked,
         parent,
         `Vite resolves it to ${file} and Node to ${filename}, so the mock cannot be matched`,
       );
@@ -1249,8 +1305,8 @@ function vitestMockBuilding(entry) {
   );
 }
 
-function vitestMockValue(entry, request, parent) {
-  const value = vitestMockModule(entry, request, parent);
+function vitestMockValue(entry, parent) {
+  const value = vitestMockModule(entry, parent);
   return value === NONE ? NONE : requireFacade(value);
 }
 
@@ -1259,7 +1315,7 @@ function vitestMockValue(entry, request, parent) {
  * automock's mocked exports, the module a redirect evaluated), or NONE while Vitest is
  * building it. R9: one that cannot be had synchronously fails by name.
  */
-function vitestMockModule(entry, request, parent) {
+function vitestMockModule(entry, parent) {
   if (vitestMockBuilding(entry)) return NONE;
   if (entry.type === "manual") {
     // Vitest caches a factory's settled result only, and wraps every factory in a
@@ -1268,7 +1324,7 @@ function vitestMockModule(entry, request, parent) {
     // it again; once it settles, Vitest's own handler has cached the result, which the
     // test's import and every later require share.
     if (entry.cache === undefined && settlingFactories.has(entry)) {
-      throw mockNotSeenByNode(request, parent, FACTORY_NOT_SETTLED);
+      throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
     }
     const value = entry.resolve();
     if (typeof value?.then !== "function") return value;
@@ -1277,7 +1333,7 @@ function vitestMockModule(entry, request, parent) {
       () => settlingFactories.delete(entry),
       () => settlingFactories.delete(entry),
     );
-    throw mockNotSeenByNode(request, parent, FACTORY_NOT_SETTLED);
+    throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
   }
   const modules = worker()?.evaluatedModules;
   if (entry.type === "automock" || entry.type === "autospy") {
@@ -1290,7 +1346,7 @@ function vitestMockModule(entry, request, parent) {
     if (node?.evaluated === true) return node.exports;
   }
   throw mockNotSeenByNode(
-    request,
+    entry,
     parent,
     `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
   );
@@ -1307,7 +1363,7 @@ function vitestMockModule(entry, request, parent) {
  * mock that unmock replaces until the next import, so the caller serves the real module,
  * as Jest does from the call on, instead of that stale mock.
  */
-function assertNoPendingMockOf(state, filename, request, parent) {
+function assertNoPendingMockOf(state, filename, parent) {
   const pending = globalThis.__vitest_mocker__?.constructor?.pendingIds;
   if (!Array.isArray(pending) || pending.length === 0 || filename === null) return false;
   const target = canonical(filename);
@@ -1324,7 +1380,7 @@ function assertNoPendingMockOf(state, filename, request, parent) {
     if (resolved === null || canonical(resolved) !== target) continue;
     if (!decided) {
       throw mockNotSeenByNode(
-        request,
+        { raw: queued.id },
         parent,
         `it was ${queued.action}ed after the test's last import, and Vitest applies that on the next one`,
       );
@@ -1344,12 +1400,30 @@ function markOf(entry) {
   return mark;
 }
 
-function mockNotSeenByNode(request, parent, reason) {
+/**
+ * How the author wrote the mock `entry` is, for an error: a jest.mock (this registry's
+ * entry, or Vitest's copy of one), a `__mocks__` file's, or a vi.mock; by its specifier.
+ */
+function describeMock(entry) {
+  const spec = entry.spec ?? entry.raw;
+  const jest =
+    entry.spec === undefined
+      ? globalThis[STATE]?.allEntries().find((held) => held.spec === spec)
+      : entry;
+  if (jest === undefined) return `the vi.mock of '${spec}'`;
+  return jest.manual ? `the manual mock of '${spec}'` : `the jest.mock of '${spec}'`;
+}
+
+/** The requester of an `import`, where a `require`'s is its parent module. */
+const importer = (filename) => ({ filename, importing: true });
+
+function mockNotSeenByNode(entry, parent, reason) {
   const from = typeof parent?.filename === "string" ? parent.filename : "Node";
+  const how = parent?.importing === true ? "import" : "require";
   const error = new VitestNativeError(
     "MOCK_NOT_SEEN_BY_NODE",
-    `the vi.mock of '${request}' cannot be served to ${from}'s require: ${reason}. ` +
-      `Import the mocked module in the test before the code that requires it, or give ` +
+    `${describeMock(entry)} cannot be served to ${from}'s ${how}: ${reason}. ` +
+      `Import the mocked module in the test before the code that ${how}s it, or give ` +
       `the mock a synchronous factory.`,
   );
   // Also said out loud, once: a package that probes an optional dependency with
@@ -1489,10 +1563,28 @@ function isPackageOwnRelativeLoad(entry, request, filename, parentFile) {
   return rnEntry !== null && canonical(rnEntry) === canonical(filename);
 }
 
+/**
+ * Whether this load's path stands for a request made another way, which it does not have:
+ * - Node's ESM loader, and the hot facade in its place, evaluate the CommonJS an `import`
+ *   resolved to by its path, with no parent module. An import a package wrote as a path
+ *   arrives with one (loader.mjs, realModule).
+ * - The precompiled React Native registry requires a target outside itself (`react`) by
+ *   the path it resolved, whatever the module it runs wrote.
+ */
+function isResolvedPathLoad(state, request, parent) {
+  if (!path.isAbsolute(request)) return false;
+  if (typeof parent?.filename !== "string") return true;
+  return state.registryFile !== null && canonical(parent.filename) === state.registryFile;
+}
+
 function installLoadHook(state) {
   // The outermost load step (LOAD_STEPS): a per-file mock beats a preset and the registry.
   nodeDispatch().load.add("mocks", (next) => {
     const load = function (request, parent, ...rest) {
+      const byFile = state.byFile !== null && state.byFile === request;
+      if (byFile) state.byFile = null;
+      const real = state.realNext !== null && state.realNext === request;
+      if (real) state.realNext = null;
       // A project file is what a test or a Node-loaded project module requires. Only
       // those requests can share Vite's instances; any request can hit a mock, but
       // only when there is one.
@@ -1553,7 +1645,13 @@ function installLoadHook(state) {
         if (resolved !== null) state.resolutions.set(`${parent.filename}\0${request}`, resolved);
       }
       const filename = state.resolve(request, parent);
-      const entry = state.lookup(filename, request);
+      // The engine's own loads by path stand for a request made by name.
+      const entry = real
+        ? BYPASSED
+        : state.lookup(
+            filename,
+            byFile || isResolvedPathLoad(state, request, parent) ? undefined : request,
+          );
       // R8: requireActual's load is the real module, past a vi.mock too; it may still
       // share Vite's instance of a project file below, as before.
       const bypassed = entry === BYPASSED || isExecutingManualMock(entry);
@@ -1621,10 +1719,7 @@ function installLoadHook(state) {
    * and the file it is in, for isPackageOwnRelativeLoad, as through Node's loader.
    */
   function nodeMockForRegistry(filename, request, parentFile) {
-    const entry = state.lookup(
-      canonical(filename),
-      typeof request === "string" ? request : filename,
-    );
+    const entry = state.lookup(canonical(filename), request);
     if (entry === BYPASSED || isExecutingManualMock(entry)) return NONE;
     if (entry !== undefined) {
       // The package's own relative load of its entry is the real module (as above).
@@ -1633,20 +1728,41 @@ function installLoadHook(state) {
         : state.valueOf(entry);
     }
     if (!nodeMocks) return NONE;
-    if (pendingCount() > 0 && assertNoPendingMockOf(state, filename, filename, null)) return NONE;
+    const parent = { filename: parentFile };
+    if (pendingCount() > 0 && assertNoPendingMockOf(state, filename, parent)) return NONE;
     const mocked = vitestMocks()?.byFile.get(canonical(filename));
-    return mocked === undefined ? NONE : vitestMockValue(mocked, filename, null);
+    return mocked === undefined ? NONE : vitestMockValue(mocked, parent);
   }
   nodeMockForRegistry.NONE = NONE;
+  /** markFor's answer for a request that must get the real module of a mocked file. */
+  nodeMockForRegistry.REAL = "real";
   /**
-   * The mock for Node's ESM loader's load of `file` (a URL resolveMocked marked), or NONE.
-   * An import cannot wait for a factory the author wrote async: its pending promise would
-   * become an empty module, so it fails by name, as jestMockForImport does for the bridge.
+   * What each mark was given for: the mock, and the import that asked. The mock is held
+   * weakly, since a mark outlives the file its mock was registered in.
    */
-  nodeMockForRegistry.forImport = (file) => {
-    const value = nodeMockForRegistry(file);
+  const marked = new Map();
+  const markEntry = (entry, parentFile) => {
+    const mark = markOf(entry);
+    marked.set(mark, { entry: new WeakRef(entry), parentFile });
+    return mark;
+  };
+  /**
+   * The mock `mark` was given for (markFor), for the import of a URL resolveMocked marked,
+   * or NONE. An import cannot wait for a factory the author wrote async: its pending
+   * promise would become an empty module, so it fails by name, as jestMockForImport does
+   * for the bridge.
+   */
+  nodeMockForRegistry.forImport = (mark) => {
+    const held = marked.get(mark);
+    const entry = held?.entry.deref();
+    if (entry === undefined) return NONE;
+    const parent = importer(held.parentFile);
+    // A Vitest mock carries the specifier as `raw`; this registry's, as `spec`.
+    if (entry.spec === undefined) return vitestMockValue(entry, parent);
+    if (isExecutingManualMock(entry)) return NONE;
+    const value = state.valueOf(entry);
     if (Object.prototype.toString.call(value) === "[object Promise]") {
-      throw mockNotSeenByNode(file, null, FACTORY_NOT_SETTLED);
+      throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
     }
     return value;
   };
@@ -1700,20 +1816,21 @@ function installLoadHook(state) {
     // already started, has no synchronous value yet.
     const value = entry.has ? entry.value : (entry.pending ?? state.valueOf(entry));
     if (Object.prototype.toString.call(value) === "[object Promise]") {
-      throw mockNotSeenByNode(id, parent, FACTORY_NOT_SETTLED);
+      throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
     }
     return jestMockInterop(value);
   };
   mocks.forImport = (rawId, importerFile) => {
-    const parent = { filename: importerFile };
+    const parent = importer(importerFile);
     const id = viteIdOf(rawId);
     const bare = typeof id === "string" ? id.replace(/[?#].*$/, "") : null;
     const file = bare !== null && path.isAbsolute(bare) ? bare : null;
     if (file !== null) {
-      const entry = state.lookup(canonical(file), file);
+      // The bridge has the file only, not the import as written.
+      const entry = state.lookup(canonical(file), undefined);
       if (entry === BYPASSED) return NONE;
       if (entry !== undefined) return jestMockForImport(entry, id, parent);
-      if (pendingCount() > 0 && assertNoPendingMockOf(state, file, id, parent)) return NONE;
+      if (pendingCount() > 0 && assertNoPendingMockOf(state, file, parent)) return NONE;
     }
     const byId = globalThis.__vitest_mocker__?.getMockerRegistry?.()?.registryById;
     // Keyed by Vite's id, as Vitest's registry is: the bridge has the id Vite resolved.
@@ -1723,7 +1840,7 @@ function installLoadHook(state) {
     // that names a missing export); once the test has imported it, that one.
     const imported = worker()?.evaluatedModules?.getModuleById?.(`mock:${entry.id}`)?.exports;
     if (entry.type === "manual" && imported != null && !vitestMockBuilding(entry)) return imported;
-    return vitestMockModule(entry, id, parent);
+    return vitestMockModule(entry, parent);
   };
 
   // experimental.nodeMocks, for Node's ESM loader (loader.mjs), which decides at resolve,
@@ -1740,19 +1857,34 @@ function installLoadHook(state) {
   /**
    * A mark for the mock that applies to `file`, as `request` from `parentFile` resolved
    * it, or null: the same mark for the same registration, a new one for each new one.
+   * REAL when a mock covers the file and this request is past it.
    */
   nodeMockForRegistry.markFor = (file, request, parentFile) => {
     if (!nodeMocks) return null;
-    const parent = { filename: parentFile };
+    const parent = importer(parentFile);
     const jestEntry = state.entryOf(canonical(file), request);
-    // A package's own relative import of a file a root mock covers is real (entryOf).
-    if (jestEntry === BYPASSED) return null;
-    if (jestEntry !== undefined) return markOf(jestEntry);
-    if (pendingCount() > 0 && assertNoPendingMockOf(state, file, request, parent)) return null;
+    // A package's own import by path of a file a root mock covers is real (entryOf).
+    if (jestEntry === BYPASSED) return nodeMockForRegistry.REAL;
+    if (jestEntry !== undefined) return markEntry(jestEntry, parentFile);
+    if (pendingCount() > 0 && assertNoPendingMockOf(state, file, parent)) return null;
     const index = vitestMocks();
     const entry = index === null ? undefined : vitestMockFor(index, request, parent, file);
     // A mark is a cache entry for good: none for a mock Vitest is still building.
-    return entry === undefined || vitestMockBuilding(entry) ? null : markOf(entry);
+    return entry === undefined || vitestMockBuilding(entry) ? null : markEntry(entry, parentFile);
+  };
+  /**
+   * The value a mocked import's module (loader.mjs, mockModule) is built from, from its
+   * load to its evaluation: the same one, whatever is registered in between.
+   */
+  const handed = new Map();
+  mocks.hand = (url, value) => handed.set(url, value);
+  mocks.real = (file) => {
+    state.realNext = file;
+  };
+  mocks.take = (url) => {
+    const value = handed.get(url);
+    handed.delete(url);
+    return value;
   };
 
   // A Vitest mock for this request, or NONE: the pending check (R7) and the match (R5).
@@ -1760,9 +1892,9 @@ function installLoadHook(state) {
     const reachable = index !== null && mayReachMock(index, request, parent);
     if (!reachable && !pending) return NONE;
     const filename = resolve();
-    if (pending && assertNoPendingMockOf(state, filename, request, parent)) return NONE;
+    if (pending && assertNoPendingMockOf(state, filename, parent)) return NONE;
     if (!reachable) return NONE;
     const entry = vitestMockFor(index, request, parent, filename);
-    return entry === undefined ? NONE : vitestMockValue(entry, request, parent);
+    return entry === undefined ? NONE : vitestMockValue(entry, parent);
   }
 }

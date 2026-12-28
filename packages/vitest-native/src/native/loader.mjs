@@ -7,9 +7,11 @@ import { projectContext } from "../context.mjs";
 import { cjsConditionsWithout } from "./export-condition-recovery.mjs";
 import { ownershipResolverInputs, workerSharedResolver } from "./shared-resolver.mjs";
 import path from "node:path";
+import { compileFunction } from "node:vm";
 import fs from "node:fs";
 import {
   heldTransform,
+  isModuleGoal,
   transformRN,
   isFlow,
   cjsExportNames,
@@ -560,6 +562,9 @@ export function resolveSync(specifier, context, nextResolve) {
 // module is its own entry in Node's ESM cache, apart from Vitest's load of the real
 // file, and a new one for each registration (and so each test file).
 const MOCK_PARAM = "vitest-native-mock";
+// The query that marks an import past a mock of the CommonJS file it reaches (realModule).
+const REAL_PARAM = "vitest-native-real";
+const REAL_NEXT = "&vnnext";
 
 /**
  * A module Node loaded importing a mocked module: the mocked file's URL, marked. Decided
@@ -571,6 +576,8 @@ const MOCK_PARAM = "vitest-native-mock";
 function resolveMocked(specifier, context, nextResolve) {
   const mockFor = globalThis.__vitest_native_node_mock_for;
   if (mockFor?.markFor === undefined) return null;
+  // The imports realModule makes: decided already.
+  if (specifier.includes(`${REAL_PARAM}=`)) return null;
   const parent =
     typeof context.parentURL === "string" && context.parentURL.startsWith("file:")
       ? fileURLToPath(context.parentURL)
@@ -590,9 +597,18 @@ function resolveMocked(specifier, context, nextResolve) {
   }
   const plain = preset ? null : resolved;
   if (typeof resolved?.url !== "string" || !resolved.url.startsWith("file:")) return plain;
-  const mark = mockFor.markFor(fileURLToPath(resolved.url), specifier, parent);
+  // A generation facade's import of the module it stands for (generationFacade) has the
+  // file only, not the import as written.
+  const request = specifier.includes(NODE_SERVED) ? undefined : specifier;
+  const mark = mockFor.markFor(fileURLToPath(resolved.url), request, parent);
   if (mark === null) return plain;
   const join = resolved.url.includes("?") ? "&" : "?";
+  if (mark === mockFor.REAL) {
+    // An ES module is real by its own URL; CommonJS is evaluated by its path, as a mocked
+    // import's is.
+    if (plain === null || !isCommonJsFile(fileURLToPath(resolved.url))) return plain;
+    return { ...resolved, url: `${resolved.url}${join}${REAL_PARAM}=1`, shortCircuit: true };
+  }
   return { ...resolved, url: `${resolved.url}${join}${MOCK_PARAM}=${mark}`, shortCircuit: true };
 }
 
@@ -820,21 +836,67 @@ function loadAsPublished(url, context, nextLoad) {
 /**
  * A mocked module for an ES module Node loaded (R4): an ES module whose default export is
  * the mock's `default` and whose named exports are the mock's own keys, as the test's
- * import reads them. The value comes through Node's CommonJS loader, whose mock step
- * answers it from the same registration (R3).
+ * import reads them. It takes the value it was built from over the worker's dispatcher
+ * (R3): requiring the file by its path would ask for the real module, as under Jest.
  */
-function mockModule(url, file, value) {
+function mockModule(url, value) {
+  nodeDispatch().channel("mocks").hand(url, value);
   const names = Object.keys(value).filter((name) => name !== "default" && name !== "__esModule");
   return {
     format: "module",
     source: [
-      `import { createRequire } from "node:module";`,
-      `const m = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
+      `const mocks = globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks");`,
+      `const m = mocks.take(${JSON.stringify(url)});`,
       `export default m.default;`,
       ...names.map(
         (name, i) =>
           `const e${i} = m[${JSON.stringify(name)}];\nexport { e${i} as ${JSON.stringify(name)} };`,
       ),
+    ].join("\n"),
+    shortCircuit: true,
+  };
+}
+
+/**
+ * Whether Node runs `file` as CommonJS: `.cjs`, or `.js` outside a `type: module` package
+ * that has no ES module syntax, which Node looks for where no `type` is given.
+ */
+function isCommonJsFile(file) {
+  if (file.endsWith(".cjs")) return true;
+  if (!file.endsWith(".js") || isModuleGoal(file)) return false;
+  try {
+    const code = fs.readFileSync(file, "utf8").replace(/^#!.*/, "");
+    compileFunction(code, ["exports", "require", "module", "__filename", "__dirname"]);
+    return true;
+  } catch {
+    return false; // An ES module, or code the engine compiles, which is required by path.
+  }
+}
+
+/**
+ * The real CommonJS module of a mocked file, for an import past the mock: a package's own
+ * import of its file by path (#917). Node evaluates CommonJS an import reached by its path
+ * with no parent, which is served the mock an import by name asked for. Here Node's own
+ * import of the file follows a module that says its load is the real one (`mocks.real`),
+ * so its names and evaluation order are Node's.
+ */
+function realModule(url, file) {
+  if (url.includes(REAL_NEXT)) {
+    return {
+      format: "module",
+      source: `globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks").real(${JSON.stringify(file)});`,
+      shortCircuit: true,
+    };
+  }
+  const inner = JSON.stringify(url + NODE_SERVED);
+  return {
+    format: "module",
+    source: [
+      `import ${JSON.stringify(url + REAL_NEXT)};`,
+      `export * from ${inner};`,
+      `export { default } from ${inner};`,
+      // Node asks for no load of a file it holds already, which would leave it expected.
+      `globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks").real(null);`,
     ].join("\n"),
     shortCircuit: true,
   };
@@ -1170,8 +1232,13 @@ function loadModule(url, context, nextLoad) {
   // Only a URL resolveMocked marked is a mock; every other load of the file is real.
   if (NODE_MOCKS && url.includes(`${MOCK_PARAM}=`)) {
     const mockFor = globalThis.__vitest_native_node_mock_for;
-    const value = mockFor === undefined ? undefined : mockFor.forImport(file);
-    if (value !== undefined && value !== mockFor.NONE) return mockModule(url, file, value);
+    const mark = Number(new URL(url).searchParams.get(MOCK_PARAM));
+    const value = mockFor === undefined ? undefined : mockFor.forImport(mark);
+    if (value !== undefined && value !== mockFor.NONE) return mockModule(url, value);
+  }
+
+  if (NODE_MOCKS && url.includes(`${REAL_PARAM}=`) && !url.includes(NODE_SERVED)) {
+    return realModule(url, file);
   }
 
   // Asset imports (`import logo from './logo.png'`, `import font from './Icon.ttf'`)

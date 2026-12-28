@@ -8,5 +8,8 @@ it("names it", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   await expect(importFrom("dispatch-consumer-lib/esm-consumer.mjs")).rejects.toMatchObject({
     code: "MOCK_NOT_SEEN_BY_NODE",
+    message: expect.stringMatching(
+      /the vi\.mock of 'dispatch-target-lib' cannot be served to .*esm-consumer\.mjs's import: /,
+    ),
   });
 });

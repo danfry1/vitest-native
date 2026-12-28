@@ -1,0 +1,14 @@
+{
+  "name": "vn-cjs-lib",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    ".": "./index.js",
+    "./widget": "./widget.js",
+    "./shape": "./shape.js",
+    "./own-url": "./own-url.mjs",
+    "./own-imports": "./own-imports.mjs",
+    "./required": "./required.cjs",
+    "./package.json": "./package.json"
+  }
+}
