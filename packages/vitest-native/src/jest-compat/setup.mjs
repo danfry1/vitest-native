@@ -407,7 +407,7 @@ if (typeof globalThis.__vnInteropMock !== "function") globalThis.__vnInteropMock
       if (!registry.isEmpty()) {
         throw new VitestNativeError(
           "HOT_STATE_RESTORE_FAILED",
-          `${registry.entries.size + registry.unresolved.size} jest.mock registrations remain`,
+          `${registry.allEntries().length} jest.mock registrations remain`,
         );
       }
     },

@@ -820,16 +820,17 @@ function loadAsPublished(url, context, nextLoad) {
 /**
  * A mocked module for an ES module Node loaded (R4): an ES module whose default export is
  * the mock's `default` and whose named exports are the mock's own keys, as the test's
- * import reads them. The value comes through Node's CommonJS loader, whose mock step
- * answers it from the same registration (R3).
+ * import reads them. It takes the value it was built from over the worker's dispatcher
+ * (R3): requiring the file by its path would ask for the real module, as under Jest.
  */
-function mockModule(url, file, value) {
+function mockModule(url, value) {
+  nodeDispatch().channel("mocks").hand(url, value);
   const names = Object.keys(value).filter((name) => name !== "default" && name !== "__esModule");
   return {
     format: "module",
     source: [
-      `import { createRequire } from "node:module";`,
-      `const m = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
+      `const mocks = globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks");`,
+      `const m = mocks.take(${JSON.stringify(url)});`,
       `export default m.default;`,
       ...names.map(
         (name, i) =>
@@ -1170,8 +1171,9 @@ function loadModule(url, context, nextLoad) {
   // Only a URL resolveMocked marked is a mock; every other load of the file is real.
   if (NODE_MOCKS && url.includes(`${MOCK_PARAM}=`)) {
     const mockFor = globalThis.__vitest_native_node_mock_for;
-    const value = mockFor === undefined ? undefined : mockFor.forImport(file);
-    if (value !== undefined && value !== mockFor.NONE) return mockModule(url, file, value);
+    const mark = Number(new URL(url).searchParams.get(MOCK_PARAM));
+    const value = mockFor === undefined ? undefined : mockFor.forImport(mark);
+    if (value !== undefined && value !== mockFor.NONE) return mockModule(url, value);
   }
 
   // Asset imports (`import logo from './logo.png'`, `import font from './Icon.ttf'`)
