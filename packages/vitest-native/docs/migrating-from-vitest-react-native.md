@@ -29,7 +29,7 @@ npm i -D vitest-native @react-native/babel-preset @babel/core
 Keep your existing `vitest`, `vite`, `react`, `react-native`, and
 `@testing-library/react-native`. Requirements: **Vitest 5.x, Vite ^8.0.5, the React
 version required by your RN release, React Native 0.86–0.89, and
-RNTL 13–14.** RNTL 14 uses async rendering APIs and requires a supported Node (22.22.3+, 24.12+ or 26+).
+RNTL 13–14.** RNTL 14 uses async rendering APIs and requires a supported Node (22.22.3+, 24.12+ except 24.13.0, or 26+).
 
 ## 2. Update `vitest.config`
 
@@ -84,7 +84,7 @@ Your existing tests render against real React Native exactly as before.
 
 ## What's new (and optional)
 
-- **Native is the zero-config default**, but a fast **mock engine** is one option
+- **Real React Native needs no configuration**, but a fast **mock engine** is one option
   away — `reactNative({ engine: 'mock' })` — for pure-logic and environment-control
   tests. A CI-gated cross-check keeps the mock behaviorally honest against real RN.
 - **Presets** auto-shadow common native libraries (Reanimated, Gesture Handler,

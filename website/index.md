@@ -27,9 +27,10 @@ A second engine, `engine: 'mock'`, runs without React Native at all, for pure-lo
 
 ## A first test
 
-`npx vitest-native init` writes the config, or add the plugin yourself:
+`npx vitest-native init` writes the config, or add the plugin yourself ([Vite+ projects](/guide/install#configure) use a different file):
 
-```ts [vitest.config.ts]
+<!-- doc-snippet: vitest.config.mts -->
+```ts [vitest.config.mts]
 import { defineConfig } from 'vitest/config'
 import { reactNative } from 'vitest-native'
 
@@ -38,6 +39,20 @@ export default defineConfig({
 })
 ```
 
+<!-- doc-snippet: src/Greeting.tsx -->
+```tsx [Greeting.tsx]
+import { Text, View } from 'react-native'
+
+export function Greeting({ name }: { name: string }) {
+  return (
+    <View>
+      <Text>Hello, {name}!</Text>
+    </View>
+  )
+}
+```
+
+<!-- doc-snippet: src/Greeting.test.tsx -->
 ```tsx [Greeting.test.tsx]
 import { expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react-native'
@@ -45,11 +60,11 @@ import { Greeting } from './Greeting'
 
 it('renders the name', async () => {
   await render(<Greeting name="Ada" />)
-  expect(screen.getByText('Hello, Ada!')).toBeTruthy()
+  expect(screen.getByText('Hello, Ada!')).toBeOnTheScreen()
 })
 ```
 
-Run it with `npx vitest`. The plugin sets up React Native Testing Library, assets and platform files, so there is no `setupFiles`, Jest preset or `transformIgnorePatterns` to write. [Quick start →](/guide/quick-start)
+Run it with `npx vitest`. The plugin sets up React Native Testing Library, assets and platform files, so there is no `setupFiles`, Jest preset or `transformIgnorePatterns` to write. In TypeScript, the RNTL matchers need [one line for their types](/guide/matchers#typescript). [Quick start →](/guide/quick-start)
 
 ## How it's checked
 

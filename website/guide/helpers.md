@@ -17,7 +17,7 @@ All helpers work under both engines, with two exceptions: `setPlatform` and the 
 ## `setPlatform(os)`
 
 ::: warning Mock engine only
-Under the default `native` engine, `setPlatform()` throws: the platform is baked in when the real React Native module graph loads (`Platform.ios`/`Platform.android` and every `.ios.ts`/`.android.ts` file have already been selected). Set it in config instead — `reactNative({ platform: 'android' })` — or run both platforms as separate Vitest projects.
+Under the native engine, `setPlatform()` throws: the platform is baked in when the real React Native module graph loads (`Platform.ios`/`Platform.android` and every `.ios.ts`/`.android.ts` file have already been selected). Set it in config instead — `reactNative({ platform: 'android' })` — or run both platforms as separate Vitest projects.
 :::
 
 Switch the platform for a test (mock engine). Affects `Platform.OS` and platform-specific behavior.

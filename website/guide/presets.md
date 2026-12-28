@@ -123,7 +123,7 @@ The preset is detected from the `@react-navigation/*` packages in the table abov
 Unistyles 3 resolves styles in native code, so its preset stands in for it. Its Babel plugin switches itself off under test (`NODE_ENV=test`), so nothing else needs configuring. The themes come from your app: load the module that calls `StyleSheet.configure` before any test renders, as the app does at startup:
 
 ```ts
-// vitest.config.ts
+// vitest.config.mts
 test: { setupFiles: ['./src/unistyles.ts'] }
 ```
 
@@ -194,7 +194,7 @@ export default () => ({
 ```
 
 ```ts
-// vitest.config.ts: beside the auto-detected presets
+// vitest.config.mts: beside the auto-detected presets
 reactNative({ presets: { './test/presets/my-lib.ts': true } })
 // or in a full list, which replaces auto-detection
 reactNative({ presets: [presets.reanimated(), './test/presets/my-lib.ts'] })

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error — runtime .mjs outside the package, no types
 import { classify, GROUPS, RULES } from "../../../.github/scripts/classify-change.mjs";
 // @ts-expect-error — runtime .mjs, no types
-import { HERO_RUN, SNIPPET_FILES, SNIPPET_PAGES } from "../scripts/doc-snippets.mjs";
+import { RECORDED_RUNS, SNIPPET_FILES, SNIPPET_PAGES } from "../scripts/doc-snippets.mjs";
 import { gitFixture } from "./git-fixture";
 
 // .github/scripts/classify-change.mjs decides which gate jobs a change runs. Only a pull
@@ -75,7 +75,7 @@ describe("change-based selection", () => {
     expect(
       runs(["website/.vitepress/proof.ts", `${P}tests/site-proof.test.ts`, "website/index.md"]),
     ).toEqual(["full"]);
-    for (const file of [...Object.values(SNIPPET_FILES), HERO_RUN]) {
+    for (const file of [...Object.values(SNIPPET_FILES), ...Object.values(RECORDED_RUNS)]) {
       expect(runs([file as string]), file as string).toEqual(["packed", "unit"]);
     }
     for (const page of ["website/guide/fidelity.md", "website/guide/fidelity-matrix.md"]) {
@@ -144,7 +144,7 @@ describe("change-based selection", () => {
     expect(snippets([".changeset/x.md", "website/guide/quick-start.md"])).toBe(true);
     // The landing page's hero test and its committed run output are not Markdown, so a
     // change to one runs the packed cells, which run the snippets and check the output.
-    for (const file of [...Object.values(SNIPPET_FILES), HERO_RUN]) {
+    for (const file of [...Object.values(SNIPPET_FILES), ...Object.values(RECORDED_RUNS)]) {
       const out = classify("pull_request", [file]);
       expect(out.packed || out.snippets, file).toBe(true);
     }
@@ -399,7 +399,7 @@ describe("what each narrowed path is read by", () => {
     const paths = (file: string) =>
       [...code(path.join(repoRoot, file)).matchAll(/website[\w./"', -]*/g)].map((m) => m[0]);
     for (const ref of paths(`${P}scripts/doc-snippets.mjs`)) {
-      expect(ref).toMatch(/^website\/(\.vitepress\/hero\/|guide\/[\w-]+\.md)/);
+      expect(ref).toMatch(/^website\/(\.vitepress\/hero\/|guide\/[\w-]+\.md|index\.md)/);
     }
     for (const file of [`${P}scripts/fidelity-matrix.mjs`, `${P}scripts/fidelity-report.mjs`]) {
       for (const ref of paths(file)) expect(ref, file).toMatch(/fidelity(-matrix)?\.md/);

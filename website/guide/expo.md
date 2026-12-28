@@ -1,6 +1,6 @@
 # Expo
 
-Expo apps run under the default native engine with no Expo-specific package. Every Expo package's
+Expo apps run under the native engine, which the default (`engine: 'auto'`) picks, with no Expo-specific package. Every Expo package's
 own JavaScript runs for real — `expo` itself, expo-router, the React Navigation stack underneath
 it, and Expo modules such as `expo-constants` or `expo-splash-screen` — and only their native
 modules are mocked, the way `jest-expo` runs them.
@@ -52,7 +52,7 @@ test('navigates between file-based routes', async () => {
   expect(screen).toHavePathname('/')
 
   await testRouter.push('/details/42')
-  expect(screen.getByText('details for 42')).toBeTruthy()
+  expect(screen.getByText('details for 42')).toBeOnTheScreen()
 })
 ```
 
@@ -70,7 +70,6 @@ import { jestCompatSetup, jestMockTransform } from 'vitest-native/jest-compat'
 export default defineConfig({
   plugins: [reactNative(), jestMockTransform()],
   test: {
-    environment: 'node',
     globals: true,
     setupFiles: [jestCompatSetup],
   },

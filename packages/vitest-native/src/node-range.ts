@@ -1,3 +1,4 @@
+import { docsUrl } from "./docs-url.mjs";
 import { VitestNativeError } from "./errors.mjs";
 
 /**
@@ -8,6 +9,19 @@ import { VitestNativeError } from "./errors.mjs";
  * mattering). Lines from 26 on are admitted, and added to CI as they ship.
  */
 export const SUPPORTED_NODE = ">=22.22.3 <23 || >=24.12.0 <25 || >=26.0.0";
+
+/**
+ * Supported releases that can fail for a reason of their own: `doctor`'s warning, and the
+ * page that explains it. The requirement tables name each one (a test holds them to it).
+ */
+export const KNOWN_BAD_NODE: Readonly<Record<string, { warning: string; docs: string }>> = {
+  "24.13.0": {
+    warning:
+      "Node 24.13.0 can crash a test run at startup with a segmentation fault (an intermittent " +
+      "V8 garbage-collection crash on worker threads). Use another Node 24 release, such as 24.14 or later.",
+    docs: docsUrl("/guide/troubleshooting#node-24-13-0-segmentation-fault-at-startup"),
+  },
+};
 
 /** Each supported line's first release, for the message on a release below it. */
 const LINE_FLOORS: Record<number, string> = { 22: "22.22.3", 24: "24.12.0" };

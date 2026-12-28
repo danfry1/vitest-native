@@ -25,7 +25,7 @@ const lines: Line[] = runOutput
       <HeroCode />
     </div>
     <div class="terminal" role="group" aria-label="Run output">
-      <div class="command"><span class="prompt" aria-hidden="true">$</span> npx vitest run</div>
+      <div class="command"><span class="prompt" aria-hidden="true">$</span> npx vitest run --reporter=verbose</div>
       <div v-for="(line, index) in lines" :key="index" :class="['line', line.kind]">
         <template v-if="line.kind === 'banner'">
           <span class="dim">[vitest-native]</span> {{ line.text }}<strong>{{ line.detail }}</strong>

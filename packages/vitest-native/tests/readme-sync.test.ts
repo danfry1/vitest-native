@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { expoSdkList, PEER_REQUIREMENTS, SUPPORTED_EXPO_SDKS } from "../src/peer-requirements.js";
+import { docsUrl } from "../src/docs-url.mjs";
+import { KNOWN_BAD_NODE } from "../src/node-range";
 import { recommendedFloors } from "./support/recommended-floors";
 
 // GitHub shows the repository's README.md and npm shows the package's, so the two are
@@ -15,6 +17,8 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const repoRoot = path.resolve(packageRoot, "../..");
 const ROOT_README = path.join(repoRoot, "README.md");
 const PACKAGE_README = path.join(packageRoot, "README.md");
+
+const SITE_URL = docsUrl("");
 
 const CONTRIBUTORS = /<!-- contributors:start -->[\s\S]*?<!-- contributors:end -->/;
 const outsideContributors = (file: string) =>
@@ -49,7 +53,7 @@ describe("README.md", () => {
 
   // "22.13.0" is written "22.13", "22.22.3" as is.
 
-  function expectedRequirements(): Map<string, string> {
+  function expectedRequirements(site: string): Map<string, string> {
     const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
     const { rn } = JSON.parse(
       fs.readFileSync(path.join(repoRoot, ".github", "rn-matrix.json"), "utf8"),
@@ -59,7 +63,13 @@ describe("README.md", () => {
     const nodeRow = (manifest.engines.node as string).split("||").map((range) => {
       const floor = range.trim().match(/>=(\S+)/)![1];
       const short = floor.replace(/(\.0)+$/, "");
-      return range.includes("<") ? `${short}+ on Node ${floor.split(".")[0]}` : `${short}+`;
+      const major = floor.split(".")[0];
+      // A supported release that doctor warns on is named, with a link to why.
+      const bad = Object.entries(KNOWN_BAD_NODE)
+        .filter(([version]) => version.split(".")[0] === major)
+        .map(([version, { docs }]) => `[${version}](${docs.replace(SITE_URL, site)})`);
+      const except = bad.length > 0 ? ` except ${bad.join(" and ")}` : "";
+      return `${short}+${range.includes("<") ? ` on Node ${major}` : ""}${except}`;
     });
     const rows = new Map([
       [
@@ -96,11 +106,11 @@ describe("README.md", () => {
   }
 
   it.each([
-    ["README.md", PACKAGE_README],
-    ["website/guide/install.md", path.join(repoRoot, "website/guide/install.md")],
-  ])("%s states the supported versions the plugin and CI use", (_name, file) => {
+    ["README.md", PACKAGE_README, SITE_URL],
+    ["website/guide/install.md", path.join(repoRoot, "website/guide/install.md"), ""],
+  ])("%s states the supported versions the plugin and CI use", (_name, file, site) => {
     expect(Object.fromEntries(requirementRows(file))).toEqual(
-      Object.fromEntries(expectedRequirements()),
+      Object.fromEntries(expectedRequirements(site)),
     );
   });
 });

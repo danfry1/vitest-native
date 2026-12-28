@@ -45,7 +45,12 @@ import {
   unsupportedExpoSdkMessage,
   unsupportedReactNativeMessage,
 } from "../peer-requirements.js";
-import { SUPPORTED_NODE, satisfiesNodeRange, unsupportedNodeMessage } from "../node-range.js";
+import {
+  KNOWN_BAD_NODE,
+  SUPPORTED_NODE,
+  satisfiesNodeRange,
+  unsupportedNodeMessage,
+} from "../node-range.js";
 import { installedViteVersion, ownVitestPackage, usesVitePlus } from "../host.js";
 import { docsUrl } from "../docs-url.mjs";
 import { escapeRegExp } from "../regexp.js";
@@ -354,11 +359,11 @@ export function resolutionRoot(start: string, exists = fs.existsSync): string {
   }
 }
 
-/** doctor's warning for Node 24.13.0, which troubleshooting.md explains. */
-export const NODE_24_13_0_CRASH =
-  "Node 24.13.0 can crash a test run at startup with a segmentation fault (an intermittent " +
-  "V8 garbage-collection crash on worker threads). Use another Node 24 release, such as 24.14 or later. " +
-  `See ${docsUrl("/guide/troubleshooting#node-24-13-0-segmentation-fault-at-startup")}`;
+/** doctor's warning for a supported Node release known to fail, or null. */
+export function knownBadNodeWarning(nodeVersion: string): string | null {
+  const known = KNOWN_BAD_NODE[nodeVersion];
+  return known ? `${known.warning} See ${known.docs}` : null;
+}
 
 export function runDoctor(root: string, nodeVersion: string = process.versions.node): DoctorResult {
   const lines: string[] = [];
@@ -391,7 +396,8 @@ export function runDoctor(root: string, nodeVersion: string = process.versions.n
     // at startup in about 1.5% of cold hot-runtime runs, and in no run of 24.12, 24.14, 24.16 or 24.18
     // (the troubleshooting guide, "Node 24.13.0: segmentation fault at startup"). Exactly
     // this release: nothing else is known.
-    if (nodeVersion === "24.13.0") warn(NODE_24_13_0_CRASH);
+    const knownBad = knownBadNodeWarning(nodeVersion);
+    if (knownBad) warn(knownBad);
   } else {
     // The plugin's own startup message, so both say which release to install.
     fail(unsupportedNodeMessage(nodeVersion));

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { SUPPORTED_NODE } from "../src/node-range";
+import { KNOWN_BAD_NODE, SUPPORTED_NODE } from "../src/node-range";
 import { PEER_REQUIREMENTS, SUPPORTED_REACT_NATIVE, expoSdkList } from "../src/peer-requirements";
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,7 +53,12 @@ function expectedFacts(): Record<string, string[]> {
   }
   const { minimumMinor, maximumMinor } = SUPPORTED_REACT_NATIVE;
   return {
-    "Node(?:\\.js)?": nodeFacts,
+    "Node(?:\\.js)?": [
+      ...nodeFacts,
+      ...Object.entries(KNOWN_BAD_NODE).map(
+        ([version, { docs }]) => `except [${version}](${docs})`,
+      ),
+    ],
     Vitest: [`${vitest.minimum.split(".")[0]}.x`],
     Vite: [vite.minimum],
     React: [react.minimum.split(".")[0]],

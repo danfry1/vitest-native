@@ -46,7 +46,7 @@ import { jestCompatAliases, jestCompatSetup, jestMockTransform } from 'vitest-na
 export default defineConfig({
   plugins: [reactNative(), jestMockTransform()],
   resolve: {
-    dedupe: ['react', 'react-test-renderer', 'react-is'],
+    dedupe: ['react', 'react-test-renderer', 'test-renderer', 'react-is'],
     alias: { ...jestCompatAliases() },
   },
   test: {
