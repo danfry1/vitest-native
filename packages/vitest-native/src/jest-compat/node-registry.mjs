@@ -439,12 +439,19 @@ function createState() {
    * BYPASSED, the real module. Jest matches a root mock by name, and its module id for a
    * request includes the root mock it names (jest-resolve `getModuleID`), so a package's
    * own load of the file is the real module, past an explicit jest.mock of the spec too
-   * (#899, #917). An engine load that knows the file only passes no `request`, and is
-   * matched by file.
+   * (#899, #917). An explicit jest.mock written as a path is served to such a request. A
+   * load that knows the file only passes no `request`, and is matched by file.
    */
   state.entryOf = (file, request) => {
     const byPath = typeof request === "string" && isPathRequest(request);
     const registered = state.entries.get(file);
+    // Mocked by path: a request by path is that module id under Jest, and one by the name
+    // a root mock has is not.
+    if (registered !== undefined && isPathRequest(registered.spec)) {
+      if (byPath) return registered;
+      const root = state.byName.get(request) ?? state.byAlias.get(request);
+      if (root !== undefined) return root;
+    }
     const aliased = aliasEntryOf(file, request, registered);
     if (aliased !== undefined) return aliased;
     if (registered !== undefined && !byPath) return registered;
@@ -1554,16 +1561,17 @@ function isPackageOwnRelativeLoad(entry, request, filename, parentFile) {
 }
 
 /**
- * Whether the precompiled React Native registry makes this load: it requires a target
- * outside itself (`react`) by the path it resolved, whatever the module it runs wrote.
+ * Whether this load's path stands for a request made another way, which it does not have:
+ * - Node's ESM loader, and the hot facade in its place, evaluate the CommonJS an `import`
+ *   resolved to by its path, with no parent module. An import a package wrote as a path
+ *   arrives with one (loader.mjs, realModule).
+ * - The precompiled React Native registry requires a target outside itself (`react`) by
+ *   the path it resolved, whatever the module it runs wrote.
  */
-function isRegistryPathLoad(state, request, parent) {
-  return (
-    state.registryFile !== null &&
-    typeof parent?.filename === "string" &&
-    path.isAbsolute(request) &&
-    canonical(parent.filename) === state.registryFile
-  );
+function isResolvedPathLoad(state, request, parent) {
+  if (!path.isAbsolute(request)) return false;
+  if (typeof parent?.filename !== "string") return true;
+  return state.registryFile !== null && canonical(parent.filename) === state.registryFile;
 }
 
 function installLoadHook(state) {
@@ -1635,7 +1643,7 @@ function installLoadHook(state) {
       // The engine's own loads by path stand for a request made by name.
       const entry = state.lookup(
         filename,
-        byFile || isRegistryPathLoad(state, request, parent) ? undefined : request,
+        byFile || isResolvedPathLoad(state, request, parent) ? undefined : request,
       );
       // R8: requireActual's load is the real module, past a vi.mock too; it may still
       // share Vite's instance of a project file below, as before.
@@ -1719,6 +1727,8 @@ function installLoadHook(state) {
     return mocked === undefined ? NONE : vitestMockValue(mocked, parent);
   }
   nodeMockForRegistry.NONE = NONE;
+  /** markFor's answer for a request that must get the real module of a mocked file. */
+  nodeMockForRegistry.REAL = "real";
   /**
    * What each mark was given for: the mock, and the import that asked. The mock is held
    * weakly, since a mark outlives the file its mock was registered in.
@@ -1840,13 +1850,14 @@ function installLoadHook(state) {
   /**
    * A mark for the mock that applies to `file`, as `request` from `parentFile` resolved
    * it, or null: the same mark for the same registration, a new one for each new one.
+   * REAL when a mock covers the file and this request is past it.
    */
   nodeMockForRegistry.markFor = (file, request, parentFile) => {
     if (!nodeMocks) return null;
     const parent = importer(parentFile);
     const jestEntry = state.entryOf(canonical(file), request);
-    // A package's own relative import of a file a root mock covers is real (entryOf).
-    if (jestEntry === BYPASSED) return null;
+    // A package's own import by path of a file a root mock covers is real (entryOf).
+    if (jestEntry === BYPASSED) return nodeMockForRegistry.REAL;
     if (jestEntry !== undefined) return markEntry(jestEntry, parentFile);
     if (pendingCount() > 0 && assertNoPendingMockOf(state, file, parent)) return null;
     const index = vitestMocks();

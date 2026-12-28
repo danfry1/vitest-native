@@ -231,6 +231,14 @@ describe("jest.mock, jest.unmock and root mocks across copies, as Jest decides t
     expect(served(esmRoot, esmRoot)).toBeUndefined();
   });
 
+  it("serves a factory written as a path to requests by path, and the root mock by name", () => {
+    const manual = rootMock("esm-lib/cid");
+    const explicit = factoryMock(esmRoot);
+    expect(registry.lookup(esmRoot, esmRoot)).toBe(explicit);
+    expect(registry.lookup(esmRoot, "./cid.js")).toBe(explicit);
+    expect(registry.lookup(esmRoot, "esm-lib/cid")).toBe(manual);
+  });
+
   it("serves a factory with no root mock to a request of its file by absolute path", () => {
     const entry = factoryMock("other");
     expect(served(otherIndex, otherIndex)).toBe(entry);

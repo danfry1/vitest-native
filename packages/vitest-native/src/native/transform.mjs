@@ -596,7 +596,7 @@ export function needsTransform(file, src) {
 }
 
 /** Is this file an ES module to Node: `.mjs`/`.mts`, or `type: module` and not `.cjs`/`.cts`? */
-function isModuleGoal(file) {
+export function isModuleGoal(file) {
   if (/\.m[jt]s$/.test(file)) return true;
   if (/\.c[jt]s$/.test(file)) return false;
   return moduleGoal(file);

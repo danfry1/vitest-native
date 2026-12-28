@@ -10,6 +10,7 @@ import path from "node:path";
 import fs from "node:fs";
 import {
   heldTransform,
+  isModuleGoal,
   transformRN,
   isFlow,
   cjsExportNames,
@@ -560,6 +561,8 @@ export function resolveSync(specifier, context, nextResolve) {
 // module is its own entry in Node's ESM cache, apart from Vitest's load of the real
 // file, and a new one for each registration (and so each test file).
 const MOCK_PARAM = "vitest-native-mock";
+// The query that marks an import past a mock of the CommonJS file it reaches (realModule).
+const REAL_PARAM = "vitest-native-real";
 
 /**
  * A module Node loaded importing a mocked module: the mocked file's URL, marked. Decided
@@ -571,6 +574,9 @@ const MOCK_PARAM = "vitest-native-mock";
 function resolveMocked(specifier, context, nextResolve) {
   const mockFor = globalThis.__vitest_native_node_mock_for;
   if (mockFor?.markFor === undefined) return null;
+  // A generation facade's own import of the module it stands for (generationFacade): the
+  // import it serves was decided already.
+  if (specifier.includes(NODE_SERVED)) return null;
   const parent =
     typeof context.parentURL === "string" && context.parentURL.startsWith("file:")
       ? fileURLToPath(context.parentURL)
@@ -593,6 +599,12 @@ function resolveMocked(specifier, context, nextResolve) {
   const mark = mockFor.markFor(fileURLToPath(resolved.url), specifier, parent);
   if (mark === null) return plain;
   const join = resolved.url.includes("?") ? "&" : "?";
+  if (mark === mockFor.REAL) {
+    // An ES module is real by its own URL; CommonJS is evaluated by its path, as a mocked
+    // import's is.
+    if (plain === null || !isCommonJsFile(fileURLToPath(resolved.url))) return plain;
+    return { ...resolved, url: `${resolved.url}${join}${REAL_PARAM}=1`, shortCircuit: true };
+  }
   return { ...resolved, url: `${resolved.url}${join}${MOCK_PARAM}=${mark}`, shortCircuit: true };
 }
 
@@ -832,6 +844,38 @@ function mockModule(url, value) {
       `const mocks = globalThis[Symbol.for("vitest-native.node-dispatch")].channel("mocks");`,
       `const m = mocks.take(${JSON.stringify(url)});`,
       `export default m.default;`,
+      ...names.map(
+        (name, i) =>
+          `const e${i} = m[${JSON.stringify(name)}];\nexport { e${i} as ${JSON.stringify(name)} };`,
+      ),
+    ].join("\n"),
+    shortCircuit: true,
+  };
+}
+
+/** Whether Node runs `file` as CommonJS: `.cjs`, or `.js` outside a `type: module` package. */
+const isCommonJsFile = (file) =>
+  file.endsWith(".cjs") || (file.endsWith(".js") && !isModuleGoal(file));
+
+/**
+ * The real CommonJS module of a mocked file, for an import past the mock: a package's own
+ * import of its file by path (#917). Node evaluates CommonJS an import reached by its path
+ * with no parent, which is served the mock an import by name asked for. This requires the
+ * file from itself, a request by path. Its names are the module's own keys, as a mocked
+ * module's are: Node's lexer cannot be asked for them here.
+ */
+function realModule(url, file) {
+  const value = createRequire(url)(file);
+  const names = Object.keys(Object(value)).filter(
+    (name) => name !== "default" && name !== "module.exports",
+  );
+  return {
+    format: "module",
+    source: [
+      `import { createRequire } from "node:module";`,
+      `const m = createRequire(${JSON.stringify(url)})(${JSON.stringify(file)});`,
+      `export default m;`,
+      `export { m as "module.exports" };`,
       ...names.map(
         (name, i) =>
           `const e${i} = m[${JSON.stringify(name)}];\nexport { e${i} as ${JSON.stringify(name)} };`,
@@ -1175,6 +1219,8 @@ function loadModule(url, context, nextLoad) {
     const value = mockFor === undefined ? undefined : mockFor.forImport(mark);
     if (value !== undefined && value !== mockFor.NONE) return mockModule(url, value);
   }
+
+  if (NODE_MOCKS && url.includes(`${REAL_PARAM}=`)) return realModule(url, file);
 
   // Asset imports (`import logo from './logo.png'`, `import font from './Icon.ttf'`)
   // from ANY package: Node's ESM loader can't parse a binary asset as a module and

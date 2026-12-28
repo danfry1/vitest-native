@@ -4,6 +4,7 @@
 // mock reaches Node through its ESM loader. `--mode hot` runs the files in one reused
 // worker; `--mode resolver` adds experimental.ownershipModel 'resolver' to nodeMocks, and
 // `--mode resolution` uses ownershipModel 'resolution', which implies nodeMocks.
+// `--mode off` and `--mode off-hot` leave nodeMocks off, for what holds without it.
 import "./support/fresh-dist.mts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,9 +19,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 placeFixturePackages();
 
 export default defineConfig(({ mode }) => {
-  if (!["stock", "hot", "resolver", "resolution"].includes(mode)) {
-    throw new Error(`run with --mode stock, hot, resolver or resolution (got '${mode}')`);
+  if (!["stock", "hot", "resolver", "resolution", "off", "off-hot"].includes(mode)) {
+    throw new Error(
+      `run with --mode stock, hot, resolver, resolution, off or off-hot (got '${mode}')`,
+    );
   }
+  const off = mode.startsWith("off");
+  const hot = mode === "hot" || mode === "off-hot";
   return {
     root: path.join(here, "root-mocks-esm"),
     plugins: [
@@ -29,13 +34,13 @@ export default defineConfig(({ mode }) => {
         // Fixture packages only: no library's own Jest setup registers mocks, so a file's
         // jest.* calls are the only registrations (unmock-every-root.test.ts).
         presets: [],
-        hotRuntime: mode === "hot" ? { allowUnboundedMemory: true } : false,
+        hotRuntime: hot ? { allowUnboundedMemory: true } : false,
         experimental:
           mode === "resolution"
             ? { ownershipModel: "resolution" }
             : mode === "resolver"
               ? { ownershipModel: "resolver", nodeMocks: true }
-              : { nodeMocks: true },
+              : { nodeMocks: !off },
       }),
       jestMockTransform(),
     ],
@@ -43,8 +48,8 @@ export default defineConfig(({ mode }) => {
       environment: "node",
       globals: true,
       setupFiles: [path.resolve(here, "../dist/jest-compat/setup.mjs")],
-      include: ["*.test.ts"],
-      ...(mode === "hot" ? { maxWorkers: 1, fileParallelism: false } : {}),
+      include: [off ? "commonjs-import.test.ts" : "*.test.ts"],
+      ...(hot ? { maxWorkers: 1, fileParallelism: false } : {}),
     },
   };
 });
