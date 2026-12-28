@@ -15,6 +15,10 @@ export default defineConfig({
       "./tests/support/registry-wait.setup.ts",
       "./tests/support/preset-readiness.setup.ts",
     ],
+    // Setup shared by a file (a scratch git repository, a compile) starts processes, which a
+    // busy Windows runner can take longer than the default 10 s over. A stuck one still fails
+    // here, well before the job's own limit.
+    hookTimeout: 60_000,
     // The native-engine suite (tests-native/) runs under its own config via
     // `test:native`; never run it under the default mock engine. `.tmp-spike*`
     // are scratch spikes that ship with their own setup. `crosscheck/**` runs only
