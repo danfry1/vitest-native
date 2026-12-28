@@ -14,6 +14,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import "../../scripts/release-age.mjs";
+import { copyFixture } from "../../scripts/support/consumer-fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const scratch = path.resolve(root, "../../.tmp");
@@ -44,7 +45,7 @@ const packed = run("pack", "npm", ["pack", "--ignore-scripts", "--pack-destinati
 assert.equal(packed.status, 0, packed.output);
 const tarball = fs.readdirSync(dir).find((file) => file.endsWith(".tgz"));
 assert.ok(tarball);
-fs.cpSync(path.join(root, "consumer-tests/current-rn"), app, { recursive: true });
+copyFixture("current-rn", app);
 const manifestFile = path.join(app, "package.json");
 const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
 manifest.devDependencies["vitest-native"] = `file:${path.join(dir, tarball)}`;

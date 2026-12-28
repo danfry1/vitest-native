@@ -18,11 +18,11 @@ const fixtures = fs
 const RELATIVE_IMPORT = /\b(?:from|import|require\(|import\()\s*["'](\.{1,2}\/[^"']+)["']/g;
 const SUFFIXES = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".ios.tsx", ".ios.ts"];
 
-/** The relative imports in a test file or its helpers that name no file in the project. */
+/** The relative imports in the project's scripts that name no file in it. */
 function missingImports(root: string): string[] {
   return fs
     .readdirSync(root, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.test\.[jt]sx?$/.test(file) && !file.includes("node_modules"))
+    .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.includes("node_modules"))
     .flatMap((file) =>
       [...fs.readFileSync(path.join(root, file), "utf8").matchAll(RELATIVE_IMPORT)]
         .map((match) => match[1])
@@ -44,7 +44,7 @@ describe("consumer fixtures", () => {
   });
   afterAll(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
-  it.each(fixtures)("%s is copied with every file its tests import", (fixture) => {
+  it.each(fixtures)("%s is copied with every file it imports", (fixture) => {
     const target = path.join(scratch, fixture);
     copyFixture(fixture, target);
     expect(missingImports(target)).toEqual([]);
@@ -58,8 +58,22 @@ describe("consumer fixtures", () => {
   });
 
   it("are copied only through copyFixture", () => {
-    const script = fs.readFileSync(path.join(PACKAGE, "scripts/test-consumers.mjs"), "utf8");
-    expect(script).toContain("copyFixture(");
-    expect(script).not.toMatch(/consumer-tests"|FIXTURES_ROOT/);
+    const helper = "scripts/support/consumer-fixtures.mjs";
+    const direct = ["scripts", "validation"]
+      .flatMap((dir) =>
+        fs
+          .readdirSync(path.join(PACKAGE, dir), { recursive: true, encoding: "utf8" })
+          .map((file) => path.join(dir, file).split(path.sep).join("/")),
+      )
+      .filter((file) => file.endsWith(".mjs") && !file.includes("node_modules") && file !== helper)
+      .filter((file) => {
+        const code = fs
+          .readFileSync(path.join(PACKAGE, file), "utf8")
+          .replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
+        return (
+          /consumer-tests|FIXTURES_ROOT/.test(code) && /\b(?:cp|cpSync|copyFileSync)\(/.test(code)
+        );
+      });
+    expect(direct).toEqual([]);
   });
 });
