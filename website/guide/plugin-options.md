@@ -211,7 +211,7 @@ The worker count and memory limits come from a plan derived from the host or con
 
 Behaviour that is not the default yet. Each setting is decided, made the default or removed, by the date recorded in `src/flags.ts`.
 
-- `ownershipModel: 'resolver'`: Vite and Node resolve every bare import through one shared resolver, so a package loaded by both is one module. Where a package's `exports` has both `import` and `require` builds, both sides load the `require` one.
+- `ownershipModel: 'resolver'`: Vite and Node resolve every bare import through one shared resolver, so a package loaded by both is one module. Where a package's `exports` has both `import` and `require` builds, both sides load the `require` one, where Metro gives an import the `import` one ([package entry points](/guide/how-it-works#package-entry-points)).
 - `ownershipModel: 'resolution'`: also routes Node's `require()` of a file Vite loads to Vite's own instance, so the order a test loads files in cannot split a module. It turns `nodeMocks` on.
 - `nodeMocks: true`: a `vi.mock` applies to the modules Node loads too, as `jest.mock` does under Jest. Default `false`; on with `ownershipModel: 'resolution'`, which refuses it set to `false`.
 
