@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import "../../scripts/release-age.mjs";
+import { copyFixture } from "../../scripts/support/consumer-fixtures.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const fixturesRoot = path.join(packageRoot, "consumer-tests");
 const requested = process.argv.slice(2);
 const fixtures = requested.length ? requested : ["bare", "current-rn"];
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vn-selective-matrix-"));
@@ -175,7 +175,7 @@ try {
     const sourceFixture = fixture === "expo-router" ? "expo" : fixture;
     const isExpo = sourceFixture === "expo";
     const isRouter = fixture === "expo-router";
-    fs.cpSync(path.join(fixturesRoot, sourceFixture), root, { recursive: true });
+    copyFixture(sourceFixture, root);
     writeExperiment(root, { isExpo, isRouter });
     console.log(`\n── selective persistence: ${fixture} ──`);
     run("npm", ["install"], root);

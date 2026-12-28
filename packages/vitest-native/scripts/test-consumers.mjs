@@ -7,11 +7,11 @@ import "./release-age.mjs";
 import { CANARY_INSTALL_FLAGS } from "./release-age.mjs";
 import { HERO_RUN, HERO_TEST, heroRunLines, writeSnippets } from "./doc-snippets.mjs";
 import { scratchInstall } from "./scratch-install.mjs";
+import { copyFixture } from "./support/consumer-fixtures.mjs";
 import { floorBannerProblem } from "./support/engine-banner.mjs";
 import { expoLatestEntries, runEachExpoEntry } from "./support/expo-latest.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const fixturesRoot = path.join(packageRoot, "consumer-tests");
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "vitest-native-consumers-"));
 const packRoot = path.join(tempRoot, "package");
 fs.mkdirSync(packRoot);
@@ -125,7 +125,7 @@ function addPackedDependency(fixtureRoot, tarball) {
  */
 function runPnpmMonorepo(tarball) {
   const fixtureRoot = path.join(tempRoot, "monorepo-pnpm");
-  fs.cpSync(path.join(fixturesRoot, "monorepo-pnpm"), fixtureRoot, { recursive: true });
+  copyFixture("monorepo-pnpm", fixtureRoot);
   const members = ["apps/mobile", "packages/ui"].map((rel) => path.join(fixtureRoot, rel));
   for (const dir of [fixtureRoot, ...members]) addPackedDependency(dir, tarball);
 
@@ -188,7 +188,7 @@ function pinVersions(dir, pins) {
 
 function runExpoPnpmSuite(tarball, sdk) {
   const fixtureRoot = path.join(tempRoot, `expo-pnpm-suite-sdk${sdk}`);
-  fs.cpSync(path.join(fixturesRoot, "expo-pnpm-suite"), fixtureRoot, { recursive: true });
+  copyFixture("expo-pnpm-suite", fixtureRoot);
   const app = path.join(fixtureRoot, "apps/mobile");
   const library = path.join(fixtureRoot, "packages/ui");
   // A workspace package shaped like a real monorepo's: it runs @suite/ui's setup file,
@@ -270,7 +270,7 @@ const REANIMATED_FLOOR_ROWS = [
 
 async function runLibraryFloors(tarball) {
   const fixtureRoot = path.join(tempRoot, "reanimated-floor");
-  fs.cpSync(path.join(fixturesRoot, "reanimated-floor"), fixtureRoot, { recursive: true });
+  copyFixture("reanimated-floor", fixtureRoot);
   addPackedDependency(fixtureRoot, tarball);
   await scratchInstall(fixtureRoot, { tarballs: [tarball] });
   const reactNativeVersion = JSON.parse(
@@ -340,15 +340,7 @@ function runExpoVersions(tarball, leg, entries) {
   // Every entry runs, so a red run shows which SDKs drifted, not only the first.
   runEachExpoEntry(entries, ({ fixture, expo }, resolved) => {
     const fixtureRoot = path.join(tempRoot, `${fixture}-${leg}`);
-    fs.cpSync(path.join(fixturesRoot, fixture), fixtureRoot, { recursive: true });
-    if (fixture === "expo-sdk57") {
-      // As in the fixtures leg: the runtime-surface reader the SDK 57 test checks.
-      fs.mkdirSync(path.join(fixtureRoot, "src", "lib"), { recursive: true });
-      fs.copyFileSync(
-        path.join(packageRoot, "tests", "support", "expo-runtime-surface.ts"),
-        path.join(fixtureRoot, "src", "lib", "expo-runtime-surface.ts"),
-      );
-    }
+    copyFixture(fixture, fixtureRoot);
     const manifestPath = path.join(fixtureRoot, "package.json");
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     manifest.dependencies.expo = expo;
@@ -412,7 +404,7 @@ function runExpoVersions(tarball, leg, entries) {
 // run is nothing but what the pages show.
 function runDocSnippets(tarball) {
   const fixtureRoot = path.join(tempRoot, "doc-snippets");
-  fs.cpSync(path.join(fixturesRoot, "expo-template"), fixtureRoot, { recursive: true });
+  copyFixture("expo-template", fixtureRoot);
   for (const name of fs.readdirSync(fixtureRoot)) {
     if (name.startsWith("vitest.config.")) fs.rmSync(path.join(fixtureRoot, name));
   }
@@ -497,21 +489,7 @@ try {
       "mock-rntl14",
     ]) {
       const fixtureRoot = path.join(tempRoot, fixture);
-      fs.cpSync(path.join(fixturesRoot, fixture), fixtureRoot, { recursive: true });
-      if (fixture === "expo-sdk57") {
-        // The reader of Expo's runtime surface is the unit test's; this fixture checks the
-        // stand-in against SDK 57, installed only here (src/expo-runtime-surface.test.tsx).
-        fs.mkdirSync(path.join(fixtureRoot, "src", "lib"), { recursive: true });
-        fs.copyFileSync(
-          path.join(packageRoot, "tests", "support", "expo-runtime-surface.ts"),
-          path.join(fixtureRoot, "src", "lib", "expo-runtime-surface.ts"),
-        );
-        // The workspace runs this at the newest react-native-svg, this fixture at the floor.
-        fs.copyFileSync(
-          path.join(packageRoot, "tests", "support", "svg-checks.tsx"),
-          path.join(fixtureRoot, "src", "lib", "svg-checks.tsx"),
-        );
-      }
+      copyFixture(fixture, fixtureRoot);
       addPackedDependency(fixtureRoot, tarball);
       run("npm", ["install"], fixtureRoot);
       run("npm", ["test"], fixtureRoot);
@@ -614,7 +592,7 @@ try {
     // duplicated), which fails with the null-hooks-dispatcher error and reads exactly
     // like a broken generated config.
     const initFixture = path.join(tempRoot, "init-generated");
-    fs.cpSync(path.join(fixturesRoot, "bare"), initFixture, { recursive: true });
+    copyFixture("bare", initFixture);
     for (const name of fs.readdirSync(initFixture)) {
       if (name.startsWith("vitest.config.")) fs.rmSync(path.join(initFixture, name));
     }
@@ -642,7 +620,7 @@ try {
     // The fixture's jest.config.json is written the way a real project writes one, and
     // its suite asserts on what the generated config is supposed to deliver.
     const migrateFixture = path.join(tempRoot, "jest-migration");
-    fs.cpSync(path.join(fixturesRoot, "jest-migration"), migrateFixture, { recursive: true });
+    copyFixture("jest-migration", migrateFixture);
     addPackedDependency(migrateFixture, tarball);
     run("npm", ["install"], migrateFixture);
     run(
