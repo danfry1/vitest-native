@@ -104,3 +104,29 @@ it("keeps a hook's shared value across renders", async () => {
   expect(seen[0]).toBe(seen[2]);
   expect(seen[1]).toBe(seen[3]);
 });
+
+it("useSharedValue calls an initial value given as a function, once", async () => {
+  let calls = 0;
+  let value: any;
+  function Probe() {
+    value = R.useSharedValue(() => {
+      calls++;
+      return 5;
+    });
+    return <Text>probe</Text>;
+  }
+  const view = await render(<Probe />);
+  await view.rerender(<Probe />);
+  expect(value.get()).toBe(5);
+  expect(calls).toBe(1);
+});
+
+it.each(["useScrollOffset", "useScrollViewOffset"])("%s gives the offset passed to it", (name) =>
+  render(<Offset name={name} />),
+);
+
+function Offset({ name }: { name: string }) {
+  const provided = R.useSharedValue(3);
+  expect(R[name](R.useAnimatedRef(), provided)).toBe(provided);
+  return <Text>probe</Text>;
+}

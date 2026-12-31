@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   latestLibrarySpecs,
   latestSupportedSpecs,
+  newestBefore,
 } from "../../../.github/scripts/latest-supported.mjs";
 import { PEER_REQUIREMENTS } from "../src/peer-requirements";
 import { SUPPORTED_LIBRARY_VERSIONS } from "../src/preset-map";
@@ -29,6 +30,21 @@ describe("latest-supported specs", () => {
         { name: "react", minimum: "19.0.0" },
       ]),
     ).toEqual(["vitest@^6", "@vitest/coverage-v8@^6"]);
+  });
+
+  it("picks the newest release old enough to install, by version, not by date", () => {
+    const published = {
+      "4.9.0": "2026-12-01",
+      "4.10.0": "2026-12-02",
+      "4.8.2": "2026-12-03",
+      "4.11.0": "2026-12-20",
+      "5.0.0-beta.1": "2026-12-01",
+    };
+    const pick = (cutoff: string) =>
+      newestBefore(Object.keys(published), published, Date.parse(cutoff));
+    expect(pick("2026-12-10")).toBe("4.10.0");
+    expect(pick("2026-12-21")).toBe("4.11.0");
+    expect(pick("2026-11-01")).toBeUndefined();
   });
 
   it("installs each conformance-checked library at its supported range", () => {
