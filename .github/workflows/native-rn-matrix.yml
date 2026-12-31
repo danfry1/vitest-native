@@ -132,18 +132,18 @@ jobs:
         run: bun install --frozen-lockfile
 
       # The install-age gate (bunfig.toml minimumReleaseAge) is respected here too:
-      # we deliberately stay >=7 days behind. The supported rows are long past that.
+      # each row takes its newest patch that is at least seven days old.
       - name: Pin react-native + babel-preset to ${{ matrix.rn }}
         env:
           RN_VERSION: ${{ matrix.rn }}
         run: |
-          bun add -d "react-native@$RN_VERSION" "@react-native/babel-preset@$RN_VERSION" --cwd packages/vitest-native
+          node .github/scripts/install-exact.mjs "react-native@$RN_VERSION" "@react-native/babel-preset@$RN_VERSION"
 
       # vitest-native's on-disk caches (Babel transform of the RN graph + V8
       # compile cache), keyed per matrix cell — each cell transforms a different
       # RN version. Entries are content/version-keyed internally, so a stale
       # restore is a miss, never a wrong hit. Restored after the version pins
-      # (bun add reshapes node_modules), saved at the end on main only. The key
+      # (the install reshapes node_modules), saved at the end on main only. The key
       # follows the package's version and source, as in .github/actions/setup.
       - name: Restore vitest-native transform output
         id: transform-cache

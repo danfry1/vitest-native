@@ -50,8 +50,12 @@ export function newestBefore(versions, published, cutoff) {
   return newest;
 }
 
-/** `name@range` as `name@version`, read from the npm registry. */
-function exactSpec(spec, cutoff) {
+/**
+ * `name@range` as `name@version`: the newest release in the range that is as old as
+ * bunfig's minimumReleaseAge, read from the npm registry.
+ */
+export function exactSpec(spec) {
+  const cutoff = Date.now() - minimumReleaseAge();
   const view = (...args) =>
     JSON.parse(execFileSync("npm", ["view", ...args, "--json"], { encoding: "utf8" }));
   const name = spec.slice(0, spec.indexOf("@", 1));
@@ -68,7 +72,6 @@ function minimumReleaseAge() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const libraries = process.argv.includes("--libraries");
-  const cutoff = Date.now() - minimumReleaseAge();
   const specs = libraries ? latestLibrarySpecs() : latestSupportedSpecs();
-  console.log(specs.map((spec) => exactSpec(spec, cutoff)).join(libraries ? "\n" : " "));
+  console.log(specs.map((spec) => exactSpec(spec)).join(libraries ? "\n" : " "));
 }

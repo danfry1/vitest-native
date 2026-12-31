@@ -298,7 +298,7 @@ jobs:
       # back-compat leg to its target RNTL before building and running the suite.
       - name: Pin RNTL for the back-compat leg
         if: matrix.rntl
-        run: bun add -d "@testing-library/react-native@${{ matrix.rntl }}" --cwd packages/vitest-native
+        run: node .github/scripts/install-exact.mjs "@testing-library/react-native@${{ matrix.rntl }}"
 
       - name: Build
         run: bun run build

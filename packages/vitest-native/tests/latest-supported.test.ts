@@ -84,17 +84,21 @@ describe("the install of those releases", () => {
   });
 });
 
-// A `bun add` in a workflow can keep the locked version and test nothing new.
-describe("the workflows that test other releases", () => {
-  const workflows = new URL("../../../.github/workflows/", import.meta.url);
-  it.each(fs.readdirSync(workflows).filter((file) => file.endsWith(".yml")))(
-    "%s adds no range with a plain bun add",
-    (file) => {
-      const adds = fs
-        .readFileSync(new URL(file, workflows), "utf8")
-        .split("\n")
-        .filter((line) => /^\s*(?!#)(run: )?.*\bbun add -d /.test(line) && !/^\s*#/.test(line));
-      for (const line of adds) expect(line).not.toMatch(/@[\^~><]|\$specs|\bvite(st)?@/);
-    },
+// `bun add` can keep the locked version, and the job then tests nothing new.
+it("every workflow installs other releases through install-exact.mjs", () => {
+  const github = new URL("../../../.github/", import.meta.url);
+  const files = fs
+    .readdirSync(github, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.ya?ml$/.test(file));
+  expect(files.length).toBeGreaterThan(5);
+  const adds = files.flatMap((file) =>
+    fs
+      .readFileSync(new URL(file.replaceAll("\\", "/"), github), "utf8")
+      .split("\n")
+      .filter(
+        (line) => !/^\s*#/.test(line) && /\bbun\s+(add|update|upgrade|a|i\s+\S*@)\b/.test(line),
+      )
+      .map((line) => `${file}: ${line.trim()}`),
   );
+  expect(adds).toEqual([]);
 });

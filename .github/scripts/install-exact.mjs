@@ -3,11 +3,15 @@
 // word: a range keeps the locked version it admits, and an entry in the root
 // package.json's `overrides` wins over any version asked for.
 //
-//   node .github/scripts/install-exact.mjs [bun add flags] <name>@<version or dist-tag>…
+//   node .github/scripts/install-exact.mjs [bun add flags] <name>@<version>…
+//
+// A version can be exact, a dist-tag (`latest`), or a range (`0.86`): the newest release in
+// it that is as old as bunfig's minimumReleaseAge. Every workflow installs through this.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { exactSpec } from "./latest-supported.mjs";
 
 /** `name@version`, split at the version's `@`. */
 export function splitSpec(spec) {
@@ -38,7 +42,7 @@ function main(args) {
     .map(splitSpec)
     .map(({ name, version }) => {
       if (/^\d+\.\d+\.\d+/.test(version)) return { name, version };
-      if (!/^[a-z]+$/.test(version)) throw new Error(`${name}@${version} is not one release`);
+      if (!/^[a-z]+$/.test(version)) return splitSpec(exactSpec(`${name}@${version}`));
       const view = ["view", `${name}@${version}`, "version"];
       return { name, version: execFileSync("npm", view, { encoding: "utf8" }).trim() };
     });
