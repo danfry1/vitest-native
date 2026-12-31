@@ -5,8 +5,17 @@ import { createViewMock } from "../mocks/components/View.js";
 import { createScrollViewMock } from "../mocks/components/ScrollView.js";
 import { builtInPreset } from "./built-in.js";
 import { libraryMockModule, type LibraryMock } from "./library-mock.js";
-import { sharedValue as workingSharedValue } from "./reanimated.js";
+import { resetSharedValue, sharedValue } from "./reanimated.js";
 import type { PresetFactoryContext } from "../types.js";
+
+/** The public exports mockCorrections adds to a mock without them. */
+const ADDED_NAMES = [
+  "useAnimatedKeyboard",
+  "KeyboardState",
+  "KEYBOARD_BORDER_RADIUS",
+  "KEYBOARD_HAS_ROUNDED_CORNERS",
+  "KeyboardContext",
+];
 
 // Under the native engine the module is keyboard-controller's own Jest mock
 // (`react-native-keyboard-controller/jest`), as a Jest suite installs it: its hooks
@@ -18,13 +27,7 @@ const KEYBOARD_CONTROLLER_MOCK: LibraryMock = {
   file: "jest/index.js",
   // The mock (1.22.9) leaves out public exports and gives shared values without Reanimated
   // 4's shape; mockCorrections lists each correction. A mock that has a name keeps its own.
-  addsNames: [
-    "useAnimatedKeyboard",
-    "KeyboardState",
-    "KEYBOARD_BORDER_RADIUS",
-    "KEYBOARD_HAS_ROUNDED_CORNERS",
-    "KeyboardContext",
-  ],
+  addsNames: ADDED_NAMES,
   extend: (mock, _dir, { React }) => mockCorrections(React, mock),
 };
 
@@ -57,18 +60,22 @@ function returnedBy(hook: unknown): any {
 }
 
 /**
- * The library's own mock, with what it lacks of the package's public API (#708):
+ * The library's own mock, or the mock engine's module below, with what it lacks of the
+ * package's public API (#708):
  *
  * - `useReanimatedKeyboardAnimation()` and `useReanimatedFocusedInput().input` are shared
  *   values with listeners and modify(), which the preset's Reanimated reads (the mock's are
  *   `{ value, get, set }`); `useReanimatedFocusedInput()` has `update`.
  * - `KeyboardContext`, with the package's default value (src/context.ts), and a
- *   `useKeyboardContext()` that reads it, so it has `enabled`, `layout`, `update` and the
- *   setters, where the mock's returns the animation values only.
+ *   `useKeyboardContext()` that reads it, so it has `enabled`, `layout`, `selection` (from
+ *   1.25), `update` and the setters, where the mock's returns the animation values only.
  * - `useAnimatedKeyboard()` and `KeyboardState` (src/compat.ts): a height and a state per
  *   component, at 0 and UNKNOWN, as before any keyboard event.
  * - `KEYBOARD_BORDER_RADIUS` 0 and `KEYBOARD_HAS_ROUNDED_CORNERS` false, a keyboard without
  *   rounded corners, and `KeyboardController.setTranslucent`.
+ *
+ * The shared values are the module's, one each for the file as the mock's are, so a write
+ * lasts until `_reset`, which vitest-native's resetAllMocks() calls.
  */
 export function mockCorrections(
   React: PresetFactoryContext["React"],
@@ -76,6 +83,21 @@ export function mockCorrections(
 ): Record<string, any> {
   const out: Record<string, any> = { ...mock };
   const noop = () => {};
+  const resets: (() => void)[] = [];
+  const workingSharedValue = (init: unknown) => {
+    // A copy each time: a test may change the focused input in place, through modify().
+    const value = sharedValue(structuredClone(init));
+    resets.push(() => {
+      resetSharedValue(value);
+      value.set(structuredClone(init));
+    });
+    return value;
+  };
+  /** Internal: called by resetAllMocks(). */
+  out._reset = () => {
+    mock._reset?.();
+    for (const reset of resets) reset();
+  };
 
   const animation = returnedBy(mock.useReanimatedKeyboardAnimation);
   const reanimated =
@@ -102,6 +124,7 @@ export function mockCorrections(
         returnedBy(mock.useKeyboardAnimation) ?? returnedBy(mock.useKeyboardContext)?.animated,
       reanimated,
       layout: workingSharedValue(null),
+      selection: workingSharedValue(null),
       update: () => Promise.resolve(),
       setKeyboardHandlers: () => noop,
       setInputHandlers: () => noop,
@@ -112,6 +135,7 @@ export function mockCorrections(
   const contextKeys = [
     "enabled",
     "layout",
+    "selection",
     "update",
     "setKeyboardHandlers",
     "setInputHandlers",
@@ -130,8 +154,8 @@ export function mockCorrections(
     out.useAnimatedKeyboard = vi.fn(function useAnimatedKeyboard() {
       const values = React.useRef<Record<"height" | "state", unknown> | null>(null);
       values.current ??= {
-        height: workingSharedValue(0),
-        state: workingSharedValue(states.UNKNOWN),
+        height: sharedValue(0),
+        state: sharedValue(states.UNKNOWN),
       };
       return values.current;
     });
@@ -184,6 +208,7 @@ export function keyboardController(): Preset {
           "useFocusedInputHandler",
           "useKeyboardController",
           "useWindowDimensions",
+          ...ADDED_NAMES,
         ],
         factory: ({ React }) => {
           const { asHost } = hosts(React);
@@ -195,15 +220,15 @@ export function keyboardController(): Preset {
             return Component;
           }
 
-          // A reanimated SharedValue-shaped handle (read via `.value`, with get/set).
-          const sharedValue = (value: unknown) => ({
+          // A value read via `.value`; mockCorrections replaces the shared ones.
+          const restingValue = (value: unknown) => ({
             value,
             get: () => value,
             set: () => {},
           });
           const animationValues = {
-            animated: { progress: sharedValue(0), height: sharedValue(0) },
-            reanimated: { progress: sharedValue(0), height: sharedValue(0) },
+            animated: { progress: restingValue(0), height: restingValue(0) },
+            reanimated: { progress: restingValue(0), height: restingValue(0) },
           };
           const lastKeyboardEvent = {
             height: 0,
@@ -215,7 +240,7 @@ export function keyboardController(): Preset {
           };
           const keyboardState = { ...lastKeyboardEvent, isVisible: false };
           const focusedInput = {
-            input: sharedValue({
+            input: restingValue({
               target: 1,
               parentScrollViewTarget: -1,
               layout: { x: 0, y: 0, width: 200, height: 40, absoluteX: 0, absoluteY: 100 },
@@ -231,7 +256,7 @@ export function keyboardController(): Preset {
             Group: hostComponent("KeyboardToolbar.Group"),
           });
 
-          return {
+          return mockCorrections(React, {
             // providers + views
             KeyboardProvider: hostComponent("KeyboardProvider"),
             KeyboardControllerView: hostComponent("KeyboardControllerView"),
@@ -290,19 +315,19 @@ export function keyboardController(): Preset {
               },
             },
             // hooks
-            useKeyboardAnimation: () => animationValues.animated,
-            useReanimatedKeyboardAnimation: () => animationValues.reanimated,
+            useKeyboardAnimation: vi.fn(() => animationValues.animated),
+            useReanimatedKeyboardAnimation: vi.fn(() => animationValues.reanimated),
             useResizeMode: () => {},
             useGenericKeyboardHandler: () => {},
             useKeyboardHandler: () => {},
-            useKeyboardContext: () => animationValues,
+            useKeyboardContext: vi.fn(() => animationValues),
             useKeyboardState: (selector?: (s: typeof keyboardState) => unknown) =>
               selector ? selector(keyboardState) : keyboardState,
-            useReanimatedFocusedInput: () => focusedInput,
+            useReanimatedFocusedInput: vi.fn(() => focusedInput),
             useFocusedInputHandler: () => {},
             useKeyboardController: () => ({ enabled: true, setEnabled: vi.fn() }),
             useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
-          };
+          });
         },
       }),
     },

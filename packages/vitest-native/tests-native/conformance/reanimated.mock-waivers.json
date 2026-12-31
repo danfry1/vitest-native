@@ -159,7 +159,8 @@
     "export": "getViewProp",
     "path": "getViewProp",
     "reason": "the mock engine's preset implements a subset of the library (presets guide lists it)",
-    "issue": "#783"
+    "issue": "#783",
+    "before": "4.9.0"
   },
   {
     "export": "isConfigured",

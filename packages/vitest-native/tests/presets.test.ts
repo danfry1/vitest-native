@@ -1638,10 +1638,45 @@ describe("preset: keyboardController", () => {
     expect(result.current.progress.value).toBe(0);
   });
 
-  it("useKeyboardState supports a selector; useKeyboardContext returns the values", () => {
+  it("useKeyboardState supports a selector", () => {
     expect(mock.useKeyboardState()).toMatchObject({ isVisible: false });
     expect(mock.useKeyboardState((s: any) => s.isVisible)).toBe(false);
-    expect(mock.useKeyboardContext()).toHaveProperty("reanimated");
+  });
+
+  it("useKeyboardContext reads KeyboardContext, whose default has the package's members", async () => {
+    const { result } = await renderHook(() => mock.useKeyboardContext());
+    const context = result.current;
+    expect(context.enabled).toBe(true);
+    expect(context.selection.get()).toBeNull();
+    expect(context.reanimated.height).toBe(mock.useReanimatedKeyboardAnimation().height);
+    const provided = { ...context, enabled: false };
+    const inside = await renderHook(() => mock.useKeyboardContext(), {
+      wrapper: ({ children }: { children: React.ReactNode }) =>
+        React.createElement(mock.KeyboardContext.Provider, { value: provided }, children),
+    });
+    expect(inside.result.current).toBe(provided);
+  });
+
+  it("a shared value a hook gives keeps a write and tells its listeners", async () => {
+    const { height } = mock.useReanimatedKeyboardAnimation();
+    const { input } = mock.useReanimatedFocusedInput();
+    const heard: number[] = [];
+    height.addListener(1, (value: number) => heard.push(value));
+    height.set(300);
+    input.set(null);
+    expect(height.get()).toBe(300);
+    // What resetAllMocks() calls, so no write or listener reaches the next test.
+    mock._reset();
+    expect(height.get()).toBe(0);
+    expect(input.get()).toMatchObject({ target: 1 });
+    height.set(10);
+    input.modify((value: any) => {
+      value.layout.height = 999;
+      return value;
+    });
+    mock._reset();
+    expect(input.get().layout.height).toBe(40);
+    expect(heard).toEqual([300]);
   });
 
   it("useKeyboardController returns enabled + setEnabled", async () => {

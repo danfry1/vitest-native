@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { PERMANENT_REASONS, waiverProblems } from "../tests-native/conformance/waivers";
+import { PERMANENT_REASONS, waiverProblems, waiversFor } from "../tests-native/conformance/waivers";
 
 const dir = path.join(import.meta.dirname, "../tests-native/conformance");
 const files = fs.readdirSync(dir).filter((file) => file.endsWith("waivers.json"));
@@ -32,6 +32,14 @@ describe("waiverProblems", () => {
       "useThing: no reason",
     ]);
   });
+});
+
+it("a waiver with `before` applies only to releases older than it", () => {
+  const always = { export: "a" };
+  const dropped = { export: "b", before: "4.9.0" };
+  expect(waiversFor([always, dropped], "4.8.1")).toEqual([always, dropped]);
+  expect(waiversFor([always, dropped], "4.9.0")).toEqual([always]);
+  expect(waiversFor([always, dropped], "4.10.0")).toEqual([always]);
 });
 
 it("finds the waiver files", () => {
