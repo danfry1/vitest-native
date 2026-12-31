@@ -38,16 +38,8 @@ function noOpMock() {
 
 /** The same names, as a mock that does what they say. */
 function workingMock() {
-  // Reanimated 4's shared value shape, whole.
-  const value = {
-    _isReanimatedSharedValue: true,
-    value: 0,
-    get: () => 0,
-    set: NOOP,
-    modify: NOOP,
-    addListener: NOOP,
-    removeListener: NOOP,
-  };
+  // Reanimated 4's shared value, its listeners included.
+  const value = sharedValue(0);
   return {
     interpolate: () => "theirs",
     clamp: () => "theirs",
@@ -71,6 +63,44 @@ function workingMock() {
     default: { interpolate: () => "theirs", clamp: () => "theirs", ScrollView: () => null },
   };
 }
+
+/**
+ * The same names, as reanimated 4.8's mock has them: values with the whole shape whose
+ * listeners are never called, kept by hooks that use React's useState.
+ */
+function deafMock() {
+  const deaf = (value: unknown) => ({
+    _isReanimatedSharedValue: true,
+    value,
+    get: () => value,
+    set: NOOP,
+    modify: NOOP,
+    addListener: NOOP,
+    removeListener: NOOP,
+  });
+  const held = (init: unknown) => React.useState(() => deaf(init))[0];
+  return {
+    ...noOpMock(),
+    makeMutable: deaf,
+    useDerivedValue: (updater: () => unknown) => deaf(updater()),
+    useSharedValue: held,
+    useScrollOffset: () => held(0),
+    useScrollViewOffset: () => held(0),
+    useTimestamp: () => held(0),
+  };
+}
+
+/** Every name that gives shared values. */
+const VALUE_NAMES = [
+  "useSharedValue",
+  "makeMutable",
+  "useDerivedValue",
+  "useScrollOffset",
+  "useScrollViewOffset",
+  "useTimestamp",
+  "useAnimatedKeyboard",
+  "useAnimatedSensor",
+] as const;
 
 const NAMES = [
   "useSharedValue",
@@ -138,6 +168,7 @@ describe("reanimated mock corrections", () => {
     };
     const mock = {
       ...noOpMock(),
+      ...workingMock(),
       useAnimatedScrollHandler: needsRender,
       useComposedEventHandler: needsRender,
       useScrollOffset: needsRender,
@@ -146,6 +177,59 @@ describe("reanimated mock corrections", () => {
     expect(fixed.useAnimatedScrollHandler).toBe(needsRender);
     expect(fixed.useComposedEventHandler).toBe(needsRender);
     expect(fixed.useScrollOffset).toBe(needsRender);
+  });
+
+  it("replace every shared value when the mock's never call their listeners", async () => {
+    const mock = deafMock();
+    const fixed = mockCorrections(React, mock, dir);
+    for (const name of VALUE_NAMES) expect(fixed[name], name).not.toBe(mock[name]);
+    const { result } = await renderHook(() => {
+      const progress = fixed.useSharedValue(0);
+      return { progress, sweep: fixed.useDerivedValue(() => progress.get() * 360) };
+    });
+    result.current.progress.set(0.5);
+    expect(result.current.sweep.get()).toBe(180);
+  });
+
+  // A derived value follows only values that record their reads.
+  it.each(VALUE_NAMES)("replace every shared value when only %s gives a broken one", (name) => {
+    const mock = { ...workingMock(), [name]: noOpMock()[name] } as Record<string, any>;
+    const fixed = mockCorrections(React, mock, dir, false, allHelpers);
+    for (const other of VALUE_NAMES) expect(fixed[other], other).not.toBe(mock[other]);
+  });
+
+  it("call the mock's keyboard and sensor hooks on every render", async () => {
+    const calls = { keyboard: 0, sensor: 0 };
+    const mock = {
+      ...deafMock(),
+      useAnimatedKeyboard: () => {
+        calls.keyboard++;
+        return React.useState(() => ({ height: 0, state: 0 }))[0];
+      },
+      useAnimatedSensor: () => {
+        calls.sensor++;
+        return React.useState(() => ({ sensor: { value: { x: 7 } } }))[0];
+      },
+    };
+    const fixed = mockCorrections(React, mock, dir);
+    calls.keyboard = calls.sensor = 0;
+    const { result, rerender } = await renderHook(() => ({
+      keyboard: fixed.useAnimatedKeyboard(),
+      sensor: fixed.useAnimatedSensor(1),
+    }));
+    const first = result.current;
+    await rerender(undefined);
+    expect(calls).toEqual({ keyboard: 2, sensor: 2 });
+    expect(result.current.keyboard).toBe(first.keyboard);
+    expect(result.current.sensor.sensor.get()).toEqual({ x: 7 });
+  });
+
+  it("call an initial value given as a function, and use a provided scroll offset", () => {
+    const fixed = mockCorrections(React, noOpMock(), dir);
+    expect(fixed.useSharedValue(() => 5).value).toBe(5);
+    const offset = fixed.makeMutable(3);
+    expect(fixed.useScrollOffset(null, offset)).toBe(offset);
+    expect(fixed.useScrollViewOffset(null, offset)).toBe(offset);
   });
 
   it("probe hooks without printing what a hook that needs a render logs", () => {

@@ -9,9 +9,14 @@
 //
 // With --libraries: the libraries whose presets and mocks the conformance probes check,
 // each at the newest release inside its supported range (SUPPORTED_LIBRARY_VERSIONS in
-// src/preset-map.ts), one spec per line, since a range can hold spaces:
+// src/preset-map.ts) that is as old as bunfig's minimumReleaseAge, one spec per line:
 //
-//   node .github/scripts/latest-supported.mjs --libraries   →   react-native-reanimated@>=4.5.0 <5 …
+//   node .github/scripts/latest-supported.mjs --libraries   →   react-native-reanimated@4.9.0 …
+//
+// An exact version, because `bun add` with a range keeps the locked version when the range
+// admits it, and the check would then run on what the lockfile already has.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import { PEER_REQUIREMENTS } from "../../packages/vitest-native/src/peer-requirements.ts";
 import { SUPPORTED_LIBRARY_VERSIONS } from "../../packages/vitest-native/src/preset-map.ts";
 
@@ -31,7 +36,43 @@ export function latestLibrarySpecs(ranges = SUPPORTED_LIBRARY_VERSIONS) {
   return Object.entries(ranges).map(([name, range]) => `${name}@${range}`);
 }
 
+/** The newest of `versions` (each with its publish date) published before `cutoff`. */
+export function newestBefore(versions, published, cutoff) {
+  const parts = (version) => version.split(".").map(Number);
+  const [newest] = versions
+    .filter((version) => /^\d+\.\d+\.\d+$/.test(version))
+    .filter((version) => Date.parse(published[version]) <= cutoff)
+    .sort((a, b) => {
+      const [x, y] = [parts(a), parts(b)];
+      return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
+    });
+  return newest;
+}
+
+/** `name@range` as `name@version`, read from the npm registry. */
+function exactSpec(spec, cutoff) {
+  const view = (...args) =>
+    JSON.parse(execFileSync("npm", ["view", ...args, "--json"], { encoding: "utf8" }));
+  const name = spec.slice(0, spec.indexOf("@", 1));
+  const version = newestBefore([view(spec, "version")].flat(), view(name, "time"), cutoff);
+  if (version === undefined) throw new Error(`no release of ${spec} is old enough to install`);
+  return `${name}@${version}`;
+}
+
+/** bunfig's minimumReleaseAge, in milliseconds. */
+function minimumReleaseAge() {
+  const bunfig = fs.readFileSync(new URL("../../bunfig.toml", import.meta.url), "utf8");
+  return Number(/^minimumReleaseAge\s*=\s*(\d+)/m.exec(bunfig)[1]) * 1000;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  if (process.argv.includes("--libraries")) console.log(latestLibrarySpecs().join("\n"));
+  if (process.argv.includes("--libraries")) {
+    const cutoff = Date.now() - minimumReleaseAge();
+    console.log(
+      latestLibrarySpecs()
+        .map((spec) => exactSpec(spec, cutoff))
+        .join("\n"),
+    );
+  }
   else console.log(latestSupportedSpecs().join(" "));
 }

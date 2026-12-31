@@ -1,8 +1,9 @@
 name: Library conformance (newest supported)
 
-# The conformance probes (test:native:conformance) on the newest release of each library
-# inside its supported range (SUPPORTED_LIBRARY_VERSIONS in src/preset-map.ts), where the
-# Full gate runs them on the locked versions. The probes extract each contract from the
+# The conformance probes (test:native:conformance), and the tests of how Reanimated's shared
+# and derived values behave, on the newest release of each library inside its supported
+# range (SUPPORTED_LIBRARY_VERSIONS in src/preset-map.ts), where the Full gate runs them on
+# the locked versions. The probes extract each contract from the
 # installed library, so a new release inside the range that our presets or mocks no longer
 # match fails here before users see it. bunfig's minimumReleaseAge still applies: nothing
 # installed is younger than seven days.
@@ -15,6 +16,8 @@ on:
       - "packages/vitest-native/src/preset-map.ts"
       - "packages/vitest-native/tests-native/conformance/**"
       - "packages/vitest-native/tests-native/vitest.conformance.config.mts"
+      - "packages/vitest-native/tests-native/reanimated-shapes/**"
+      - "packages/vitest-native/tests-native/vitest.reanimated-shapes.config.mts"
       - ".github/scripts/latest-supported.mjs"
       - ".github/workflows/library-conformance.yml"
   schedule:
@@ -48,14 +51,17 @@ jobs:
 
       - name: Each library at the newest release inside its supported range
         run: |
-          mapfile -t specs < <(node .github/scripts/latest-supported.mjs --libraries)
+          node .github/scripts/latest-supported.mjs --libraries > "$RUNNER_TEMP/specs"
+          mapfile -t specs < "$RUNNER_TEMP/specs"
           printf 'Installing: %s\n' "${specs[@]}"
           bun add -d "${specs[@]}" --ignore-scripts --cwd packages/vitest-native
-
-      - name: Resolved versions
-        run: |
-          for name in react-native-reanimated react-native-worklets react-native-gesture-handler; do
-            node -e "console.log('$name', require('./packages/vitest-native/node_modules/$name/package.json').version)"
+          # Fail when the install kept another version: the checks below would then say
+          # nothing about the newest one.
+          for spec in "${specs[@]}"; do
+            name=${spec%@*}
+            installed=$(node -p "require('./packages/vitest-native/node_modules/$name/package.json').version")
+            echo "$name $installed"
+            [ "$installed" = "${spec##*@}" ] || { echo "::error::$name is $installed, not ${spec##*@}"; exit 1; }
           done
 
       - name: Build
@@ -63,6 +69,10 @@ jobs:
 
       - name: Conformance probes
         run: node packages/vitest-native/scripts/ci/with-deadline.mjs 900 -- bun run --filter vitest-native test:native:conformance
+
+      - name: Reanimated's shared and derived values
+        if: ${{ !cancelled() }}
+        run: node packages/vitest-native/scripts/ci/with-deadline.mjs 300 -- bun run --filter vitest-native test:native:reanimated-shapes
 
       - uses: ./.github/actions/save-caches
 

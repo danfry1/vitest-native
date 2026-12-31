@@ -125,6 +125,30 @@ export function isSharedValueShaped(value: unknown): boolean {
   );
 }
 
+/**
+ * Whether `value` is a shared value that works: its shape, and a listener that hears a
+ * write. Reanimated 4.8's mock gives the whole shape with an `addListener` that does
+ * nothing, so a derived value over one never changed.
+ */
+function isWorkingSharedValue(value: unknown): boolean {
+  if (!isSharedValueShaped(value)) return false;
+  const shared = value as SharedValue;
+  const id = "vitest-native probe";
+  try {
+    const before = shared.value;
+    let heard = false;
+    shared.addListener(id, () => {
+      heard = true;
+    });
+    shared.value = typeof before === "number" ? before + 1 : {};
+    shared.removeListener(id);
+    shared.value = before;
+    return heard;
+  } catch {
+    return false;
+  }
+}
+
 /** What a probe answers when the call throws: a hook that needs a render, taken as working. */
 const NEEDS_RENDER = Symbol("needs a render");
 
@@ -186,6 +210,9 @@ export function sharedValue<T>(init: T) {
 }
 
 type SharedValue = ReturnType<typeof sharedValue<unknown>>;
+
+/** What useSharedValue starts from: an initial value given as a function is called for it. */
+const initialValue = (init: unknown) => (typeof init === "function" ? init() : init);
 
 /** The shared values read while a derived value's updater runs, or null outside one. */
 let derivedReads: Set<SharedValue> | null = null;
@@ -350,64 +377,69 @@ export function mockCorrections(
   if (neverCalls((h) => mock.useComposedEventHandler?.([h]))) {
     fixed.useComposedEventHandler = handlers.useComposedEventHandler;
   }
-  // Every hook that gives a shared value, and makeMutable: probed outside a render (the
-  // mock's hooks need none) and replaced only while what it gives lacks Reanimated 4's
-  // shape (isSharedValueShaped). 4.7.1's mock gives shared values without modify() or
-  // listeners, a derived value without the mark, `{ value: 0 }` for the offsets and the
-  // timestamp, plain numbers for the keyboard, a sensor without get(), and makeMutable's
-  // argument itself (#351: "first.get is not a function").
   const gives = (name: string, call: (hook: Fn) => unknown) => {
     const hook = mock[name];
     return typeof hook === "function" ? probeHook(() => call(hook)) : undefined;
   };
-  const wrong = (name: string, call: (hook: Fn) => unknown) => {
+  // Every hook that gives a shared value, and makeMutable, probed outside a render: all
+  // are replaced as soon as one gives a value that does not work (isWorkingSharedValue).
+  // Together, because a derived value follows only values that record their reads
+  // (sharedValue), and because a hook that needs a render tells nothing here: from 4.8
+  // the mock's hooks keep their value with useState, and only makeMutable answers.
+  // 4.7.1's mock gives shared values without modify() or listeners, a derived value
+  // without the mark, `{ value: 0 }` for the offsets and the timestamp, plain numbers for
+  // the keyboard, a sensor without get(), and makeMutable's argument itself (#351:
+  // "first.get is not a function"); 4.8's gives the shape, with listeners never called.
+  const valuesOf: Record<string, (hook: Fn) => unknown[]> = {
+    useSharedValue: (hook) => [hook(0)],
+    makeMutable: (hook) => [hook(0)],
+    useDerivedValue: (hook) => [hook(() => 0)],
+    useScrollOffset: (hook) => [hook(null)],
+    useScrollViewOffset: (hook) => [hook(null)],
+    useTimestamp: (hook) => [hook()],
+    useAnimatedKeyboard: (hook) => {
+      const keyboard = hook();
+      return [keyboard?.height, keyboard?.state];
+    },
+    useAnimatedSensor: (hook) => [hook(0)?.sensor],
+  };
+  const broken = Object.entries(valuesOf).some(([name, call]) => {
     if (typeof mock[name] !== "function") return false;
     const given = gives(name, call);
-    return given !== NEEDS_RENDER && !isSharedValueShaped(given);
-  };
-  if (wrong("useSharedValue", (hook) => hook(0))) {
-    fixed.useSharedValue = (init: unknown) => perComponent(React, () => sharedValue(init));
-  }
-  if (wrong("makeMutable", (hook) => hook(0))) {
-    fixed.makeMutable = (init: unknown) => sharedValue(init);
-  }
-  if (wrong("useDerivedValue", (hook) => hook(() => 0))) {
-    fixed.useDerivedValue = (updater: () => unknown) => derivedValue(React, updater);
-  }
-  for (const name of ["useScrollOffset", "useScrollViewOffset", "useTimestamp"]) {
-    if (wrong(name, (hook) => hook())) {
-      fixed[name] = () => perComponent(React, () => sharedValue(0));
+    return given !== NEEDS_RENDER && !(given as unknown[]).every(isWorkingSharedValue);
+  });
+  if (broken) {
+    const offset = (_ref: unknown, provided?: SharedValue) =>
+      perComponent(React, () => provided ?? sharedValue<unknown>(0));
+    const working: Record<string, Fn> = {
+      useSharedValue: (init: unknown) => perComponent(React, () => sharedValue(initialValue(init))),
+      makeMutable: (init: unknown) => sharedValue(init),
+      useDerivedValue: (updater: () => unknown) => derivedValue(React, updater),
+      useScrollOffset: offset,
+      useScrollViewOffset: offset,
+      useTimestamp: () => perComponent(React, () => sharedValue(0)),
+      // The mock's own hooks are called on every render, as they may call React's.
+      // height 0 and state 0 (KeyboardState.UNKNOWN), as the mock's numbers are.
+      useAnimatedKeyboard: (...args: unknown[]) => {
+        const given = mock.useAnimatedKeyboard(...args);
+        return perComponent(React, () => ({
+          ...given,
+          height: sharedValue(0),
+          state: sharedValue(0),
+        }));
+      },
+      // The mock's own reading (x, y, z, interfaceOrientation …), as the value.
+      useAnimatedSensor: (...args: unknown[]) => {
+        const given = mock.useAnimatedSensor(...args) ?? {};
+        return perComponent(React, () => ({
+          ...given,
+          sensor: sharedValue(given.sensor?.value ?? given.sensor),
+        }));
+      },
+    };
+    for (const [name, hook] of Object.entries(working)) {
+      if (typeof mock[name] === "function") fixed[name] = hook;
     }
-  }
-  const keyboard = gives("useAnimatedKeyboard", (hook) => hook()) as Record<string, unknown>;
-  if (
-    typeof mock.useAnimatedKeyboard === "function" &&
-    (keyboard as unknown) !== NEEDS_RENDER &&
-    !(isSharedValueShaped(keyboard?.height) && isSharedValueShaped(keyboard?.state))
-  ) {
-    const own = mock.useAnimatedKeyboard as Fn;
-    // height 0 and state 0 (KeyboardState.UNKNOWN), as the mock's numbers are.
-    fixed.useAnimatedKeyboard = (...args: unknown[]) =>
-      perComponent(React, () => ({
-        ...own(...args),
-        height: sharedValue(0),
-        state: sharedValue(0),
-      }));
-  }
-  const sensor = gives("useAnimatedSensor", (hook) => hook(0)) as Record<string, unknown>;
-  if (
-    typeof mock.useAnimatedSensor === "function" &&
-    (sensor as unknown) !== NEEDS_RENDER &&
-    !isSharedValueShaped(sensor?.sensor)
-  ) {
-    const own = mock.useAnimatedSensor as Fn;
-    // The mock's own reading (x, y, z, interfaceOrientation …), as the value.
-    fixed.useAnimatedSensor = (...args: unknown[]) =>
-      perComponent(React, () => {
-        const given = own(...args) ?? {};
-        const reading = given.sensor?.value ?? given.sensor;
-        return { ...given, sensor: sharedValue(reading) };
-      });
   }
   // Layout animations and Keyframe: the mock gives one shared object per builder, with
   // its methods returning itself, so `new FadeIn()`, `instanceof FadeIn` and a class that
@@ -845,9 +877,9 @@ function scrollHandlers(React: typeof import("react"), useSharedValue?: Fn) {
     if (Object.keys(events).length > 0) composed[SCROLL_EVENTS] = events;
     return composed;
   }
-  function useScrollOffset() {
+  function useScrollOffset(_ref?: unknown, provided?: unknown) {
     const value = useSharedValue ? useSharedValue(0) : undefined;
-    return React.useRef(value).current;
+    return React.useRef(provided ?? value).current;
   }
   return { useAnimatedScrollHandler, useComposedEventHandler, useScrollOffset };
 }
@@ -982,8 +1014,7 @@ export function reanimated(): Preset {
           const createSharedValue = (init: any) => sharedValue(init);
 
           function useSharedValue(init: any) {
-            const ref = React.useRef(createSharedValue(init));
-            return ref.current;
+            return perComponent(React, () => sharedValue(initialValue(init)));
           }
 
           function useAnimatedStyle(updater: () => any) {
