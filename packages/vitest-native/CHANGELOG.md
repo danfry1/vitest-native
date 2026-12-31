@@ -28,6 +28,9 @@
 - **Under the hot runtime, a file no longer inherits `expect.extend` matchers or React Native
   Testing Library `configure()` options from an earlier file.** Add the call to the file that needs
   it, or to a setup file.
+- **With jest-compat, a `jest.mock` written as a path to an installed package's file no longer
+  replaces that package's `__mocks__` file for a request by name**, as in Jest. Write the package
+  name in `jest.mock` to replace it.
 - Each entry below that starts with "Behaviour change:" has the details.
 
 ### Minor Changes
@@ -114,6 +117,16 @@
 - a73e933: **With one worker, a file that inherits an open `act()` scope now says when the cause is an un-awaited `act()`.** Add `await` to the `act()` call (or the RNTL call that wraps it) in the file the message names. Under `hotRuntime` with one worker, the `HOT_RESIDENT_UNUSABLE` message previously described every open scope as a likely timeout. When nothing in the file that left it failed, it now names an `act()` call there that was not awaited. It also no longer names an earlier file whose scope has since closed. The wait for the scope to close is unchanged.
 - c318751: **Updated `flow-remove-types` to 2.347.0 and `magic-string` to 1.5.0.** They strip Flow types from React Native libraries that Vite serves, and rewrite `jest.mock` calls. No action needed.
 - ab1e43e: **Native engine: an ES module library can import every name React Native still provides.** `unstable_batchedUpdates`, and names React Native adds outside its main export list such as `Touchable`, were not offered to a library Node loads as an ES module. Importing one failed with `does not provide an export named '…'`, or gave `undefined` through the library's own `export *`. No action needed.
+
+- ba60eb2: **Suites using jest-compat match Jest in more cases when a `__mocks__` file or `jest.mock` applies to an installed package.**
+
+  - A package that loads its own file by absolute path gets the real module.
+  - A `__mocks__` file for a pnpm npm alias applies to the alias's other installed copies.
+  - A `jest.mock` written as a path applies to requests by path; a request by name gets the `__mocks__` file.
+
+  Imports made by modules Node loads need `experimental.nodeMocks`. Change a path-written `jest.mock` to the package name if it should replace that package's `__mocks__` file; otherwise no action needed.
+
+- 3e911db: **`vitest-native init` writes the config the setup pages show.** It, and `init --jest-compat`, no longer set `test.environment: 'node'`, which is Vitest's default. No action needed.
 
 ### Thank you
 
