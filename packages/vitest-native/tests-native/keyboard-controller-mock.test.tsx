@@ -18,6 +18,7 @@ import {
   useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller";
 import { expect, it, vi } from "vitest";
+import { resetAllMocks } from "vitest-native/helpers";
 
 /** Renders `hook` in a component and returns what it gave on each render. */
 async function renderHook<T>(hook: () => T, wrap = (node: React.ReactElement) => node) {
@@ -121,4 +122,17 @@ it("the corrected hooks still answer after vi.resetAllMocks()", async () => {
   expect(seen[0].animation.progress.get()).toBe(0);
   expect(typeof seen[0].focused.update).toBe("function");
   expect(seen[0].context.enabled).toBe(true);
+});
+
+it("resetAllMocks() returns the shared values to a closed keyboard, without listeners", async () => {
+  const { seen } = await renderHook(() => useReanimatedKeyboardAnimation());
+  const { height } = seen[0];
+  const heard: number[] = [];
+  height.addListener(1, (value: number) => heard.push(value));
+  height.set(300);
+  resetAllMocks();
+  expect(height.get()).toBe(0);
+  height.set(10);
+  resetAllMocks();
+  expect(heard).toEqual([300]);
 });

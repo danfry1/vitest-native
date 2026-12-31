@@ -1659,12 +1659,18 @@ describe("preset: keyboardController", () => {
 
   it("a shared value a hook gives keeps a write and tells its listeners", async () => {
     const { height } = mock.useReanimatedKeyboardAnimation();
+    const { input } = mock.useReanimatedFocusedInput();
     const heard: number[] = [];
     height.addListener(1, (value: number) => heard.push(value));
     height.set(300);
-    height.removeListener(1);
+    input.set(null);
     expect(height.get()).toBe(300);
-    height.set(0);
+    // What resetAllMocks() calls, so no write or listener reaches the next test.
+    mock._reset();
+    expect(height.get()).toBe(0);
+    expect(input.get()).toMatchObject({ target: 1 });
+    height.set(10);
+    mock._reset();
     expect(heard).toEqual([300]);
   });
 

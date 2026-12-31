@@ -207,7 +207,18 @@ export function sharedValue<T>(init: T) {
       listeners.delete(id);
     },
   };
+  sharedValueResets.set(shared, () => {
+    current = init;
+    listeners.clear();
+  });
   return shared;
+}
+
+const sharedValueResets = new WeakMap<object, () => void>();
+
+/** Returns a value sharedValue() made to what it started from, without its listeners. */
+export function resetSharedValue(shared: object): void {
+  sharedValueResets.get(shared)?.();
 }
 
 type SharedValue = ReturnType<typeof sharedValue<unknown>>;

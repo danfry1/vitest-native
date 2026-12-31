@@ -22,7 +22,7 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
-import { screens } from "../src/presets/screens.js";
+import { flagDefaults, screens } from "../src/presets/screens.js";
 
 /** Every name react-native-screens 4.26.2 exports from its entry point. */
 const REAL_SURFACE = [
@@ -189,7 +189,7 @@ describe("screens preset surface", () => {
       featureFlags: { experiment: Record<string, boolean>; stable: Record<string, boolean> };
       compatibilityFlags: Record<string, boolean>;
     };
-    // react-native-screens 4.25 src/flags.ts, and the orientation flag 4.31 has.
+    // react-native-screens 4.25.2 (the installed version) src/flags.ts, and 4.27's flag.
     expect(featureFlags).toEqual({
       experiment: {
         synchronousScreenUpdatesEnabled: false,
@@ -212,6 +212,17 @@ describe("screens preset surface", () => {
     });
     featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
     expect(featureFlags.experiment.synchronousScreenUpdatesEnabled).toBe(true);
+  });
+
+  it("turns the synchronous updates on from 4.26, as the package does", () => {
+    const synchronous = (version: string | null) =>
+      Object.entries(flagDefaults(version).experiment)
+        .filter(([name]) => name.startsWith("synchronous"))
+        .map(([, value]) => value);
+    expect(synchronous("4.25.2")).toEqual([false, false, false]);
+    expect(synchronous("4.26.0")).toEqual([true, true, true]);
+    expect(synchronous("4.31.0")).toEqual([true, true, true]);
+    expect(synchronous(null)).toEqual([true, true, true]);
   });
 
   it("keeps the v3 names a project on the older major still imports", () => {

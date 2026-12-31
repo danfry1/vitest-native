@@ -56,7 +56,7 @@ const OPT_OUT =
  * (cjs-bridge.ts), and an `exports` map may not expose `./package.json`. Returned in
  * Node's spelling (nodeRealpath), the directory require() is given.
  */
-function packageDir(name: string, root: string): string | null {
+export function packageDir(name: string, root: string): string | null {
   for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, "node_modules", name);
     if (fs.existsSync(path.join(candidate, "package.json"))) {

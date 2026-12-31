@@ -36,7 +36,7 @@ jobs:
   newest-libraries:
     name: Conformance on the newest supported libraries
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     # Read-only, and no package's install scripts run.
     permissions:
       contents: read

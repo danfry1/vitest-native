@@ -1,8 +1,45 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { Preset } from "../types.js";
 import { vi } from "vitest";
 import { hosts } from "../mocks/host-classes.js";
 import { builtInPreset } from "./built-in.js";
 import { activeReactNative } from "./active-react-native.js";
+import { workerRoot } from "./library-mock.js";
+import { packageDir } from "./skia.js";
+import { satisfiesNodeRange } from "../node-range.js";
+
+/**
+ * The package's `featureFlags` as it starts (src/flags.ts), for the installed `version`:
+ * 4.26 turned the synchronous updates on. Without a version, the newest release's.
+ */
+export function flagDefaults(version: string | null) {
+  const synchronous = version === null || satisfiesNodeRange(version, ">=4.26.0");
+  return {
+    experiment: {
+      synchronousScreenUpdatesEnabled: synchronous,
+      synchronousHeaderConfigUpdatesEnabled: synchronous,
+      synchronousHeaderSubviewUpdatesEnabled: synchronous,
+      androidLegacyTopInsetBehavior: false,
+      androidResetScreenShadowStateOnOrientationChangeEnabled: true,
+      // From 4.27.
+      iosOrientationInheritanceFixEnabled: true,
+      iosPreventReattachmentOfDismissedScreens: true,
+      iosPreventReattachmentOfDismissedModals: true,
+      ios26AllowInteractionsDuringTransition: true,
+    },
+    stable: { debugLogging: false },
+  };
+}
+
+function installedVersion(): string | null {
+  try {
+    const dir = packageDir("react-native-screens", workerRoot());
+    return dir && JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version;
+  } catch {
+    return null;
+  }
+}
 
 export function screens(): Preset {
   return builtInPreset({
@@ -141,22 +178,8 @@ export function screens(): Preset {
           });
           const executeNativeBackPress = vi.fn(() => true);
           const isSearchBarAvailableForCurrentPlatform = true;
-          // The package's defaults (4.25's src/flags.ts, and the flags added since), settable
-          // as there.
-          const featureFlags = {
-            experiment: {
-              synchronousScreenUpdatesEnabled: false,
-              synchronousHeaderConfigUpdatesEnabled: false,
-              synchronousHeaderSubviewUpdatesEnabled: false,
-              androidLegacyTopInsetBehavior: false,
-              androidResetScreenShadowStateOnOrientationChangeEnabled: true,
-              iosOrientationInheritanceFixEnabled: true,
-              iosPreventReattachmentOfDismissedScreens: true,
-              iosPreventReattachmentOfDismissedModals: true,
-              ios26AllowInteractionsDuringTransition: true,
-            },
-            stable: { debugLogging: false },
-          };
+          // Settable, as the package's are.
+          const featureFlags = flagDefaults(installedVersion());
           // What native-stack reads to pick its code path for screens 4.x.
           const compatibilityFlags = {
             isNewBackTitleImplementation: true,

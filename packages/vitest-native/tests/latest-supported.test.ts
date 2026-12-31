@@ -62,8 +62,7 @@ describe("latest-supported specs", () => {
     ]);
   });
 
-  // Four of twelve were installed at their newest, so a gap on a newer screens or
-  // keyboard-controller showed only once this repository updated to it.
+  // A gap on a library left at its locked version shows only once this repository updates.
   it("moves every library a conformance probe checks, within its major when it has no range", () => {
     const probed: string[] = probedLibraries();
     expect(probed).toEqual(

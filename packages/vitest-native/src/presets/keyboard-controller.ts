@@ -5,7 +5,7 @@ import { createViewMock } from "../mocks/components/View.js";
 import { createScrollViewMock } from "../mocks/components/ScrollView.js";
 import { builtInPreset } from "./built-in.js";
 import { libraryMockModule, type LibraryMock } from "./library-mock.js";
-import { sharedValue as workingSharedValue } from "./reanimated.js";
+import { resetSharedValue, sharedValue } from "./reanimated.js";
 import type { PresetFactoryContext } from "../types.js";
 
 /** The public exports mockCorrections adds to a mock without them. */
@@ -73,6 +73,9 @@ function returnedBy(hook: unknown): any {
  *   component, at 0 and UNKNOWN, as before any keyboard event.
  * - `KEYBOARD_BORDER_RADIUS` 0 and `KEYBOARD_HAS_ROUNDED_CORNERS` false, a keyboard without
  *   rounded corners, and `KeyboardController.setTranslucent`.
+ *
+ * The shared values are the module's, one each for the file as the mock's are, so a write
+ * lasts until `_reset`, which vitest-native's resetAllMocks() calls.
  */
 export function mockCorrections(
   React: PresetFactoryContext["React"],
@@ -80,6 +83,17 @@ export function mockCorrections(
 ): Record<string, any> {
   const out: Record<string, any> = { ...mock };
   const noop = () => {};
+  const shared: object[] = [];
+  const workingSharedValue = (init: unknown) => {
+    const value = sharedValue(init);
+    shared.push(value);
+    return value;
+  };
+  /** Internal: called by resetAllMocks(). */
+  out._reset = () => {
+    mock._reset?.();
+    shared.forEach(resetSharedValue);
+  };
 
   const animation = returnedBy(mock.useReanimatedKeyboardAnimation);
   const reanimated =
@@ -136,8 +150,8 @@ export function mockCorrections(
     out.useAnimatedKeyboard = vi.fn(function useAnimatedKeyboard() {
       const values = React.useRef<Record<"height" | "state", unknown> | null>(null);
       values.current ??= {
-        height: workingSharedValue(0),
-        state: workingSharedValue(states.UNKNOWN),
+        height: sharedValue(0),
+        state: sharedValue(states.UNKNOWN),
       };
       return values.current;
     });
@@ -202,15 +216,15 @@ export function keyboardController(): Preset {
             return Component;
           }
 
-          // A reanimated SharedValue-shaped handle (read via `.value`, with get/set).
-          const sharedValue = (value: unknown) => ({
+          // A value read via `.value`; mockCorrections replaces the shared ones.
+          const restingValue = (value: unknown) => ({
             value,
             get: () => value,
             set: () => {},
           });
           const animationValues = {
-            animated: { progress: sharedValue(0), height: sharedValue(0) },
-            reanimated: { progress: sharedValue(0), height: sharedValue(0) },
+            animated: { progress: restingValue(0), height: restingValue(0) },
+            reanimated: { progress: restingValue(0), height: restingValue(0) },
           };
           const lastKeyboardEvent = {
             height: 0,
@@ -222,7 +236,7 @@ export function keyboardController(): Preset {
           };
           const keyboardState = { ...lastKeyboardEvent, isVisible: false };
           const focusedInput = {
-            input: sharedValue({
+            input: restingValue({
               target: 1,
               parentScrollViewTarget: -1,
               layout: { x: 0, y: 0, width: 200, height: 40, absoluteX: 0, absoluteY: 100 },
