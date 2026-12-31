@@ -59,6 +59,8 @@ it("useKeyboardContext reads KeyboardContext, whose default is the package's", a
   const context = seen[0];
   expect(context.enabled).toBe(true);
   expect(context.layout.get()).toBeNull();
+  // From keyboard-controller 1.25; the installed version's types may not have it.
+  expect((context as unknown as { selection: typeof context.layout }).selection.get()).toBeNull();
   await expect(context.update()).resolves.toBeUndefined();
   expect(typeof context.setKeyboardHandlers({} as never)).toBe("function");
   expect(context.reanimated.height).toBe(

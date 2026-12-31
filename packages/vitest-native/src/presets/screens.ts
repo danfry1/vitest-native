@@ -141,7 +141,8 @@ export function screens(): Preset {
           });
           const executeNativeBackPress = vi.fn(() => true);
           const isSearchBarAvailableForCurrentPlatform = true;
-          // The package's defaults (src/flags.ts), settable as there.
+          // The package's defaults (4.25's src/flags.ts, and the flags added since), settable
+          // as there.
           const featureFlags = {
             experiment: {
               synchronousScreenUpdatesEnabled: false,
@@ -149,6 +150,7 @@ export function screens(): Preset {
               synchronousHeaderSubviewUpdatesEnabled: false,
               androidLegacyTopInsetBehavior: false,
               androidResetScreenShadowStateOnOrientationChangeEnabled: true,
+              iosOrientationInheritanceFixEnabled: true,
               iosPreventReattachmentOfDismissedScreens: true,
               iosPreventReattachmentOfDismissedModals: true,
               ios26AllowInteractionsDuringTransition: true,

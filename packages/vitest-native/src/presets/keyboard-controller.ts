@@ -8,6 +8,15 @@ import { libraryMockModule, type LibraryMock } from "./library-mock.js";
 import { sharedValue as workingSharedValue } from "./reanimated.js";
 import type { PresetFactoryContext } from "../types.js";
 
+/** The public exports mockCorrections adds to a mock without them. */
+const ADDED_NAMES = [
+  "useAnimatedKeyboard",
+  "KeyboardState",
+  "KEYBOARD_BORDER_RADIUS",
+  "KEYBOARD_HAS_ROUNDED_CORNERS",
+  "KeyboardContext",
+];
+
 // Under the native engine the module is keyboard-controller's own Jest mock
 // (`react-native-keyboard-controller/jest`), as a Jest suite installs it: its hooks
 // return React Native `Animated.Value`s and are mock functions. Under the mock engine,
@@ -18,13 +27,7 @@ const KEYBOARD_CONTROLLER_MOCK: LibraryMock = {
   file: "jest/index.js",
   // The mock (1.22.9) leaves out public exports and gives shared values without Reanimated
   // 4's shape; mockCorrections lists each correction. A mock that has a name keeps its own.
-  addsNames: [
-    "useAnimatedKeyboard",
-    "KeyboardState",
-    "KEYBOARD_BORDER_RADIUS",
-    "KEYBOARD_HAS_ROUNDED_CORNERS",
-    "KeyboardContext",
-  ],
+  addsNames: ADDED_NAMES,
   extend: (mock, _dir, { React }) => mockCorrections(React, mock),
 };
 
@@ -57,14 +60,15 @@ function returnedBy(hook: unknown): any {
 }
 
 /**
- * The library's own mock, with what it lacks of the package's public API (#708):
+ * The library's own mock, or the mock engine's module below, with what it lacks of the
+ * package's public API (#708):
  *
  * - `useReanimatedKeyboardAnimation()` and `useReanimatedFocusedInput().input` are shared
  *   values with listeners and modify(), which the preset's Reanimated reads (the mock's are
  *   `{ value, get, set }`); `useReanimatedFocusedInput()` has `update`.
  * - `KeyboardContext`, with the package's default value (src/context.ts), and a
- *   `useKeyboardContext()` that reads it, so it has `enabled`, `layout`, `update` and the
- *   setters, where the mock's returns the animation values only.
+ *   `useKeyboardContext()` that reads it, so it has `enabled`, `layout`, `selection` (from
+ *   1.25), `update` and the setters, where the mock's returns the animation values only.
  * - `useAnimatedKeyboard()` and `KeyboardState` (src/compat.ts): a height and a state per
  *   component, at 0 and UNKNOWN, as before any keyboard event.
  * - `KEYBOARD_BORDER_RADIUS` 0 and `KEYBOARD_HAS_ROUNDED_CORNERS` false, a keyboard without
@@ -102,6 +106,7 @@ export function mockCorrections(
         returnedBy(mock.useKeyboardAnimation) ?? returnedBy(mock.useKeyboardContext)?.animated,
       reanimated,
       layout: workingSharedValue(null),
+      selection: workingSharedValue(null),
       update: () => Promise.resolve(),
       setKeyboardHandlers: () => noop,
       setInputHandlers: () => noop,
@@ -112,6 +117,7 @@ export function mockCorrections(
   const contextKeys = [
     "enabled",
     "layout",
+    "selection",
     "update",
     "setKeyboardHandlers",
     "setInputHandlers",
@@ -184,6 +190,7 @@ export function keyboardController(): Preset {
           "useFocusedInputHandler",
           "useKeyboardController",
           "useWindowDimensions",
+          ...ADDED_NAMES,
         ],
         factory: ({ React }) => {
           const { asHost } = hosts(React);
@@ -231,7 +238,7 @@ export function keyboardController(): Preset {
             Group: hostComponent("KeyboardToolbar.Group"),
           });
 
-          return {
+          return mockCorrections(React, {
             // providers + views
             KeyboardProvider: hostComponent("KeyboardProvider"),
             KeyboardControllerView: hostComponent("KeyboardControllerView"),
@@ -290,19 +297,19 @@ export function keyboardController(): Preset {
               },
             },
             // hooks
-            useKeyboardAnimation: () => animationValues.animated,
-            useReanimatedKeyboardAnimation: () => animationValues.reanimated,
+            useKeyboardAnimation: vi.fn(() => animationValues.animated),
+            useReanimatedKeyboardAnimation: vi.fn(() => animationValues.reanimated),
             useResizeMode: () => {},
             useGenericKeyboardHandler: () => {},
             useKeyboardHandler: () => {},
-            useKeyboardContext: () => animationValues,
+            useKeyboardContext: vi.fn(() => animationValues),
             useKeyboardState: (selector?: (s: typeof keyboardState) => unknown) =>
               selector ? selector(keyboardState) : keyboardState,
-            useReanimatedFocusedInput: () => focusedInput,
+            useReanimatedFocusedInput: vi.fn(() => focusedInput),
             useFocusedInputHandler: () => {},
             useKeyboardController: () => ({ enabled: true, setEnabled: vi.fn() }),
             useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
-          };
+          });
         },
       }),
     },

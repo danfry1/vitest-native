@@ -1,9 +1,9 @@
 name: Library conformance (newest supported)
 
 # The conformance probes (test:native:conformance), and the tests of how Reanimated's shared
-# and derived values behave, on the newest release of each library inside its supported
-# range (SUPPORTED_LIBRARY_VERSIONS in src/preset-map.ts), where the Full gate runs them on
-# the locked versions. The probes extract each contract from the
+# and derived values behave, on the newest release of each probed library inside its
+# supported range (SUPPORTED_LIBRARY_VERSIONS in src/preset-map.ts), or its major when it has
+# none, where the Full gate runs them on the locked versions. The probes extract each contract from the
 # installed library, so a new release inside the range that our presets or mocks no longer
 # match fails here before users see it. bunfig's minimumReleaseAge still applies: nothing
 # installed is younger than seven days.
@@ -61,6 +61,10 @@ jobs:
 
       - name: Conformance probes
         run: node packages/vitest-native/scripts/ci/with-deadline.mjs 900 -- bun run --filter vitest-native test:native:conformance
+
+      - name: Conformance probes, mock engine
+        if: ${{ !cancelled() }}
+        run: node packages/vitest-native/scripts/ci/with-deadline.mjs 300 -- bun run --filter vitest-native test:native:conformance-mock
 
       - name: Reanimated's shared and derived values
         if: ${{ !cancelled() }}

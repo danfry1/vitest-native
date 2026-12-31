@@ -17,6 +17,20 @@ export const PERMANENT_REASONS = [
 
 const ISSUE = /^#[1-9]\d*$/;
 
+/**
+ * The waivers that concern `version` of the library: one with `before` covers an export the
+ * library dropped in that release, so on it and later there is nothing to waive.
+ */
+export function waiversFor<W extends { before?: string }>(
+  waivers: readonly W[],
+  version: string,
+): W[] {
+  return waivers.filter(
+    ({ before }) =>
+      before === undefined || version.localeCompare(before, "en", { numeric: true }) < 0,
+  );
+}
+
 /** One line per waiver that names neither an issue nor a permanent reason, or has no reason. */
 export function waiverProblems(
   waivers: readonly { export: string; path?: string; reason?: string; issue?: string }[],

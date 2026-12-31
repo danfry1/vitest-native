@@ -10,6 +10,7 @@ import {
   latestLibrarySpecs,
   latestSupportedSpecs,
   newestBefore,
+  probedLibraries,
 } from "../../../.github/scripts/latest-supported.mjs";
 // @ts-expect-error — runtime .mjs, no types
 import { mismatches, splitSpec, withOverrides } from "../../../.github/scripts/install-exact.mjs";
@@ -56,9 +57,22 @@ describe("latest-supported specs", () => {
     for (const [name, range] of Object.entries(SUPPORTED_LIBRARY_VERSIONS)) {
       expect(specs).toContain(`${name}@${range}`);
     }
-    expect(latestLibrarySpecs({ "react-native-reanimated": ">=5.0.0 <6" })).toEqual([
+    expect(latestLibrarySpecs({ "react-native-reanimated": ">=5.0.0 <6" }, [])).toEqual([
       "react-native-reanimated@>=5.0.0 <6",
     ]);
+  });
+
+  // Four of twelve were installed at their newest, so a gap on a newer screens or
+  // keyboard-controller showed only once this repository updated to it.
+  it("moves every library a conformance probe checks, within its major when it has no range", () => {
+    const probed: string[] = probedLibraries();
+    expect(probed).toEqual(
+      expect.arrayContaining(["react-native-screens", "react-native-keyboard-controller"]),
+    );
+    const moved = latestLibrarySpecs().map((spec: string) => splitSpec(spec).name);
+    expect(probed.filter((name) => !moved.includes(name))).toEqual([]);
+    expect(latestLibrarySpecs({}, ["react-native-screens"])).toEqual(["react-native-screens@^4"]);
+    expect(() => latestLibrarySpecs({}, ["not-installed"])).toThrow("not-installed");
   });
 });
 

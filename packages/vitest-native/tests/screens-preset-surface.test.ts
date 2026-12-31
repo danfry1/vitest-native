@@ -189,7 +189,7 @@ describe("screens preset surface", () => {
       featureFlags: { experiment: Record<string, boolean>; stable: Record<string, boolean> };
       compatibilityFlags: Record<string, boolean>;
     };
-    // react-native-screens 4.25 src/flags.ts.
+    // react-native-screens 4.25 src/flags.ts, and the orientation flag 4.31 has.
     expect(featureFlags).toEqual({
       experiment: {
         synchronousScreenUpdatesEnabled: false,
@@ -197,6 +197,7 @@ describe("screens preset surface", () => {
         synchronousHeaderSubviewUpdatesEnabled: false,
         androidLegacyTopInsetBehavior: false,
         androidResetScreenShadowStateOnOrientationChangeEnabled: true,
+        iosOrientationInheritanceFixEnabled: true,
         iosPreventReattachmentOfDismissedScreens: true,
         iosPreventReattachmentOfDismissedModals: true,
         ios26AllowInteractionsDuringTransition: true,

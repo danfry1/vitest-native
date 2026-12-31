@@ -22,13 +22,15 @@ import {
   type ExportContract,
   type Shape,
 } from "./shape";
-import { waiverProblems } from "./waivers";
+import { waiverProblems, waiversFor } from "./waivers";
 
 export interface Waiver {
   export: string;
   path?: string;
   reason: string;
   issue: string;
+  /** The release that dropped the export: the waiver does not apply from it on. */
+  before?: string;
 }
 export interface ProbeOptions {
   /** Arguments for exports whose parameter types cannot make working ones. */
@@ -170,9 +172,10 @@ export async function checkExport(
 export function probeModule(
   module: Record<string, unknown>,
   contract: Contract,
-  waivers: Waiver[],
+  allWaivers: Waiver[],
   options: ProbeOptions = {},
 ): void {
+  const waivers = waiversFor(allWaivers, contract.version);
   const used = new Set<Waiver>();
   const report: { unchecked: string[]; extra: string[] } = { unchecked: [], extra: [] };
 
@@ -196,7 +199,7 @@ export function probeModule(
   }
 
   it(`${contract.package}: every waiver names an issue or a permanent reason`, () => {
-    const problems = waiverProblems(waivers);
+    const problems = waiverProblems(allWaivers);
     if (problems.length > 0)
       throw new Error(`waivers without a tracked issue:\n${problems.join("\n")}`);
   });

@@ -6,7 +6,8 @@
 //   node .github/scripts/install-exact.mjs [bun add flags] <name>@<version>…
 //
 // A version can be exact, a dist-tag (`latest`), or a range (`0.86`): the newest release in
-// it that is as old as bunfig's minimumReleaseAge. Every workflow installs through this.
+// it that is as old as bunfig's minimumReleaseAge. Every workflow step that
+// moves this package's own dependencies goes through this.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

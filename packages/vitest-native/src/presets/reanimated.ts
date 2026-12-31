@@ -1038,6 +1038,7 @@ export function reanimated(): Preset {
           "cancelAnimation",
           "makeMutable",
           "SharedTransition",
+          "SharedTransitionType",
           "ReduceMotion",
           "KeyboardState",
         ],
@@ -1379,6 +1380,11 @@ export function reanimated(): Preset {
               custom: vi.fn(returnThis),
               progressAnimation: vi.fn(returnThis),
               defaultTransitionType: vi.fn(returnThis),
+            },
+            // From 4.8 (src/layoutReanimation/SharedTransition.ts).
+            SharedTransitionType: {
+              ANIMATION: "animation",
+              PROGRESS_ANIMATION: "progressAnimation",
             },
             ReduceMotion: { System: "system", Always: "always", Never: "never" },
             KeyboardState: { UNKNOWN: 0, OPENING: 1, OPEN: 2, CLOSING: 3, CLOSED: 4 },
