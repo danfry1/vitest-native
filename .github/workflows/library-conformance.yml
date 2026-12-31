@@ -19,6 +19,7 @@ on:
       - "packages/vitest-native/tests-native/reanimated-shapes/**"
       - "packages/vitest-native/tests-native/vitest.reanimated-shapes.config.mts"
       - ".github/scripts/latest-supported.mjs"
+      - ".github/scripts/install-exact.mjs"
       - ".github/workflows/library-conformance.yml"
   schedule:
     - cron: "0 6 * * 1"
@@ -53,16 +54,7 @@ jobs:
         run: |
           node .github/scripts/latest-supported.mjs --libraries > "$RUNNER_TEMP/specs"
           mapfile -t specs < "$RUNNER_TEMP/specs"
-          printf 'Installing: %s\n' "${specs[@]}"
-          bun add -d "${specs[@]}" --ignore-scripts --cwd packages/vitest-native
-          # Fail when the install kept another version: the checks below would then say
-          # nothing about the newest one.
-          for spec in "${specs[@]}"; do
-            name=${spec%@*}
-            installed=$(node -p "require('./packages/vitest-native/node_modules/$name/package.json').version")
-            echo "$name $installed"
-            [ "$installed" = "${spec##*@}" ] || { echo "::error::$name is $installed, not ${spec##*@}"; exit 1; }
-          done
+          node .github/scripts/install-exact.mjs "${specs[@]}" --ignore-scripts
 
       - name: Build
         run: bun run build

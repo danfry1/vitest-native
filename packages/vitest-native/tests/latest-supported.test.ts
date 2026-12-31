@@ -3,6 +3,7 @@
  * newest supported major (.github/scripts/latest-supported.mjs), read from the same peer
  * requirements the startup checks enforce, so a range change moves the column too.
  */
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — runtime .mjs, no types
 import {
@@ -10,6 +11,8 @@ import {
   latestSupportedSpecs,
   newestBefore,
 } from "../../../.github/scripts/latest-supported.mjs";
+// @ts-expect-error — runtime .mjs, no types
+import { mismatches, splitSpec, withOverrides } from "../../../.github/scripts/install-exact.mjs";
 import { PEER_REQUIREMENTS } from "../src/peer-requirements";
 import { SUPPORTED_LIBRARY_VERSIONS } from "../src/preset-map";
 
@@ -57,4 +60,45 @@ describe("latest-supported specs", () => {
       "react-native-reanimated@>=5.0.0 <6",
     ]);
   });
+});
+
+describe("the install of those releases", () => {
+  const wanted = ["vite@8.4.5", "@vitest/coverage-v8@5.1.2"].map((spec) => splitSpec(spec));
+
+  it("reads a scoped name, and refuses a spec with no version", () => {
+    expect(wanted[1]).toEqual({ name: "@vitest/coverage-v8", version: "5.1.2" });
+    expect(() => splitSpec("@vitest/coverage-v8")).toThrow("names no version");
+  });
+
+  it("moves an override of a package it installs, and no other", () => {
+    const manifest = { name: "root", overrides: { vite: "8.3.8", "shell-quote": "1.11.0" } };
+    expect(withOverrides(manifest, wanted)).toEqual({
+      name: "root",
+      overrides: { vite: "8.4.5", "shell-quote": "1.11.0" },
+    });
+  });
+
+  it("names each package installed at another version", () => {
+    const installed = (name: string) => (name === "vite" ? "8.3.8" : "5.1.2");
+    expect(mismatches(wanted, installed)).toEqual(["vite is 8.3.8, not 8.4.5"]);
+  });
+});
+
+// `bun add` can keep the locked version, and the job then tests nothing new.
+it("every workflow installs other releases through install-exact.mjs", () => {
+  const github = new URL("../../../.github/", import.meta.url);
+  const files = fs
+    .readdirSync(github, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.ya?ml$/.test(file));
+  expect(files.length).toBeGreaterThan(5);
+  const adds = files.flatMap((file) =>
+    fs
+      .readFileSync(new URL(file.replaceAll("\\", "/"), github), "utf8")
+      .split("\n")
+      .filter(
+        (line) => !/^\s*#/.test(line) && /\bbun\s+(add|update|upgrade|a|i\s+\S*@)\b/.test(line),
+      )
+      .map((line) => `${file}: ${line.trim()}`),
+  );
+  expect(adds).toEqual([]);
 });

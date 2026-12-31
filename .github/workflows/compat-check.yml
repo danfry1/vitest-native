@@ -58,7 +58,7 @@ jobs:
         # while the PR gate stays pinned and deterministic.
         run: |
           bun install --frozen-lockfile
-          bun add -d react-native@latest @react-native/babel-preset@latest metro-resolver@latest --minimum-release-age=0 --ignore-scripts --cwd packages/vitest-native
+          node .github/scripts/install-exact.mjs react-native@latest @react-native/babel-preset@latest metro-resolver@latest --minimum-release-age=0 --ignore-scripts
 
       - name: Resolved versions
         run: |
@@ -146,16 +146,16 @@ jobs:
             vitest)
               v=$(node .github/scripts/canary-version.mjs vitest)
               if [ -z "$v" ]; then echo "No Vitest prerelease ahead of latest."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-              vite=$(node .github/scripts/canary-version.mjs vite); vite=${vite:-latest}
+              vite=$(node .github/scripts/canary-version.mjs vite); vite=${vite:-$(npm view vite@latest version)}
               # A next major is refused at startup by design; this job asks whether it would work.
               node .github/scripts/raise-peer-ceiling.mjs vitest "$v"
-              [ "$vite" != latest ] && node .github/scripts/raise-peer-ceiling.mjs vite "$vite"
-              bun add -d "vitest@$v" "@vitest/coverage-v8@$v" "vite@$vite" --minimum-release-age=0 --ignore-scripts --cwd packages/vitest-native
+              node .github/scripts/raise-peer-ceiling.mjs vite "$vite"
+              node .github/scripts/install-exact.mjs "vitest@$v" "@vitest/coverage-v8@$v" "vite@$vite" --minimum-release-age=0 --ignore-scripts
               ;;
             react-native)
               v=$(node .github/scripts/canary-version.mjs react-native)
               if [ -z "$v" ]; then echo "No React Native prerelease ahead of latest."; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-              bun add -d "react-native@$v" "@react-native/babel-preset@$v" metro-resolver@latest --minimum-release-age=0 --ignore-scripts --cwd packages/vitest-native
+              node .github/scripts/install-exact.mjs "react-native@$v" "@react-native/babel-preset@$v" metro-resolver@latest --minimum-release-age=0 --ignore-scripts
               ;;
             expo)
               v=$(node .github/scripts/canary-version.mjs expo)
