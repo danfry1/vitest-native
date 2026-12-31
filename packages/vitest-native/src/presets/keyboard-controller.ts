@@ -83,16 +83,20 @@ export function mockCorrections(
 ): Record<string, any> {
   const out: Record<string, any> = { ...mock };
   const noop = () => {};
-  const shared: object[] = [];
+  const resets: (() => void)[] = [];
   const workingSharedValue = (init: unknown) => {
-    const value = sharedValue(init);
-    shared.push(value);
+    // A copy each time: a test may change the focused input in place, through modify().
+    const value = sharedValue(structuredClone(init));
+    resets.push(() => {
+      resetSharedValue(value);
+      value.set(structuredClone(init));
+    });
     return value;
   };
   /** Internal: called by resetAllMocks(). */
   out._reset = () => {
     mock._reset?.();
-    shared.forEach(resetSharedValue);
+    for (const reset of resets) reset();
   };
 
   const animation = returnedBy(mock.useReanimatedKeyboardAnimation);

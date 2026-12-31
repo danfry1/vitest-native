@@ -1670,7 +1670,12 @@ describe("preset: keyboardController", () => {
     expect(height.get()).toBe(0);
     expect(input.get()).toMatchObject({ target: 1 });
     height.set(10);
+    input.modify((value: any) => {
+      value.layout.height = 999;
+      return value;
+    });
     mock._reset();
+    expect(input.get().layout.height).toBe(40);
     expect(heard).toEqual([300]);
   });
 

@@ -35,7 +35,9 @@ export function flagDefaults(version: string | null) {
 function installedVersion(): string | null {
   try {
     const dir = packageDir("react-native-screens", workerRoot());
-    return dir && JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version;
+    if (!dir) return null;
+    const { version } = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    return typeof version === "string" ? version : null;
   } catch {
     return null;
   }
