@@ -115,7 +115,6 @@
   Add the `expect.extend` or `configure()` call to a file or setup file that relied on an earlier file's.
 
 - a73e933: **With one worker, a file that inherits an open `act()` scope now says when the cause is an un-awaited `act()`.** Add `await` to the `act()` call (or the RNTL call that wraps it) in the file the message names. Under `hotRuntime` with one worker, the `HOT_RESIDENT_UNUSABLE` message previously described every open scope as a likely timeout. When nothing in the file that left it failed, it now names an `act()` call there that was not awaited. It also no longer names an earlier file whose scope has since closed. The wait for the scope to close is unchanged.
-- c318751: **Updated `flow-remove-types` to 2.347.0 and `magic-string` to 1.5.0.** They strip Flow types from React Native libraries that Vite serves, and rewrite `jest.mock` calls. No action needed.
 - ab1e43e: **Native engine: an ES module library can import every name React Native still provides.** `unstable_batchedUpdates`, and names React Native adds outside its main export list such as `Touchable`, were not offered to a library Node loads as an ES module. Importing one failed with `does not provide an export named '…'`, or gave `undefined` through the library's own `export *`. No action needed.
 
 - ba60eb2: **Suites using jest-compat match Jest in more cases when a `__mocks__` file or `jest.mock` applies to an installed package.**
@@ -127,6 +126,13 @@
   Imports made by modules Node loads need `experimental.nodeMocks`. Change a path-written `jest.mock` to the package name if it should replace that package's `__mocks__` file; otherwise no action needed.
 
 - 3e911db: **`vitest-native init` writes the config the setup pages show.** It, and `init --jest-compat`, no longer set `test.environment: 'node'`, which is Vitest's default. No action needed.
+
+- 722e4fa: **Updated `flow-remove-types` to 2.349.0 and `magic-string` to 1.5.2.** They strip Flow types from React Native libraries that Vite serves, and rewrite `jest.mock` calls. No action needed.
+- 6fe4c69: **Reanimated 4.8 and later: `useDerivedValue` follows its shared values again, and `addListener` is called.** From 4.8, Reanimated's own Jest mock gives shared values whose listeners do nothing. vitest-native took them as working, so a derived value kept its first result. No action needed.
+
+  - `useSharedValue(() => value)` calls the function for the initial value, as Reanimated does. It gave the function itself.
+  - `useScrollOffset(ref, offset)` gives the offset passed to it.
+  - On 4.8 and later, loading Reanimated for the first time inside a component no longer breaks its next render.
 
 ### Thank you
 
