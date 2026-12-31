@@ -6,3 +6,4 @@
 
 - `useSharedValue(() => value)` calls the function for the initial value, as Reanimated does. It gave the function itself.
 - `useScrollOffset(ref, offset)` gives the offset passed to it.
+- Loading Reanimated for the first time inside a component no longer breaks its next render.

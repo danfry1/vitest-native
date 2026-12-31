@@ -198,6 +198,18 @@ describe("reanimated mock corrections", () => {
     for (const other of VALUE_NAMES) expect(fixed[other], other).not.toBe(mock[other]);
   });
 
+  // `require("react-native-reanimated")` for the first time in a component's body.
+  it("add no hook to a component that is rendering while they are made", async () => {
+    let fixed: Record<string, any> | undefined;
+    const { result, rerender } = await renderHook(() => {
+      fixed ??= mockCorrections(React, deafMock(), dir);
+      return fixed.useSharedValue(1);
+    });
+    const first = result.current;
+    await rerender(undefined);
+    expect(result.current).toBe(first);
+  });
+
   it("call the mock's keyboard and sensor hooks on every render", async () => {
     const calls = { keyboard: 0, sensor: 0 };
     const mock = {

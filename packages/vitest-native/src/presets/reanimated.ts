@@ -40,9 +40,10 @@ const REANIMATED_MOCK: LibraryMock = {
   // their handlers; and what its value hooks give lacks Reanimated 4's shared value shape
   // (no modify() or listeners, which Gesture Handler 3 adds to one given as gesture
   // config; `{ value: 0 }` from the offsets and the timestamp; numbers for the keyboard).
-  // Those names, and only while the mock's value still behaves so (mockCorrections), are
-  // replaced: the helpers by reanimated's own (ownHelpers), the rest by ones that work
-  // (scrollHandlers, sharedValue). A reanimated whose mock does better keeps its own.
+  // Those names are replaced only while the mock's still behave so (mockCorrections): the
+  // helpers by reanimated's own (ownHelpers), the rest by ones that work (scrollHandlers,
+  // sharedValue). The names that give shared values are replaced together, once one gives a
+  // value that does not work.
   // Under the native engine, beside the mock its library registry serves.
   extend: (mock, dir, { React }) => mockCorrections(React, mock, dir, true),
 };
@@ -345,6 +346,37 @@ function perComponent<T>(React: typeof import("react"), create: () => T): T {
  */
 export function mockCorrections(
   React: typeof import("react"),
+  ...rest: [
+    mock: Record<string, any>,
+    dir: string,
+    fromRegistry?: boolean,
+    helpers?: Helpers,
+    real?: Record<string, any> | null,
+  ]
+): Record<string, any> {
+  return outsideRender(React, () => corrections(React, ...rest));
+}
+
+/**
+ * `run()` with no render in progress, as React's private dispatcher tells it. A module
+ * first required inside a component is corrected during that render, where a hook the
+ * probes call would become one of the component's own, on its first render only.
+ */
+function outsideRender<T>(React: typeof import("react"), run: () => T): T {
+  const internals = (React as Record<string, any>)
+    .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  if (internals == null || typeof internals !== "object" || !("H" in internals)) return run();
+  const dispatcher = internals.H;
+  internals.H = null;
+  try {
+    return run();
+  } finally {
+    internals.H = dispatcher;
+  }
+}
+
+function corrections(
+  React: typeof import("react"),
   mock: Record<string, any>,
   dir: string,
   fromRegistry = false,
@@ -385,11 +417,12 @@ export function mockCorrections(
   // are replaced as soon as one gives a value that does not work (isWorkingSharedValue).
   // Together, because a derived value follows only values that record their reads
   // (sharedValue), and because a hook that needs a render tells nothing here: from 4.8
-  // the mock's hooks keep their value with useState, and only makeMutable answers.
+  // the mock's useSharedValue, scroll offsets and timestamp use React's useState.
   // 4.7.1's mock gives shared values without modify() or listeners, a derived value
   // without the mark, `{ value: 0 }` for the offsets and the timestamp, plain numbers for
   // the keyboard, a sensor without get(), and makeMutable's argument itself (#351:
-  // "first.get is not a function"); 4.8's gives the shape, with listeners never called.
+  // "first.get is not a function"). 4.8's shared and derived values have the whole shape,
+  // with listeners never called.
   const valuesOf: Record<string, (hook: Fn) => unknown[]> = {
     useSharedValue: (hook) => [hook(0)],
     makeMutable: (hook) => [hook(0)],
