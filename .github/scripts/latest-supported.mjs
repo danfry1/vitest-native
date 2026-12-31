@@ -1,19 +1,20 @@
 // The install specs for the RN matrix's `latest-supported` column: for each peer with a
-// supported ceiling, the newest release of the newest supported major (`vitest@^5`).
+// supported ceiling, the newest release of the newest supported major (`vitest@^5`) that is
+// as old as bunfig's minimumReleaseAge.
 // Read from the package's own peer requirements (src/peer-requirements.ts, the source the
 // startup checks use), so the column moves when a range does (docs/upstream-policy.md).
 // `@vitest/coverage-v8` follows Vitest's major: a provider and runtime from different
-// releases fail to load. bunfig's minimumReleaseAge still applies to what this resolves.
+// releases fail to load.
 //
-//   node .github/scripts/latest-supported.mjs   →   vitest@^5 vite@^8 …
+//   node .github/scripts/latest-supported.mjs   →   vitest@5.1.2 vite@8.4.5 …
 //
 // With --libraries: the libraries whose presets and mocks the conformance probes check,
 // each at the newest release inside its supported range (SUPPORTED_LIBRARY_VERSIONS in
-// src/preset-map.ts) that is as old as bunfig's minimumReleaseAge, one spec per line:
+// src/preset-map.ts), one spec per line:
 //
 //   node .github/scripts/latest-supported.mjs --libraries   →   react-native-reanimated@4.9.0 …
 //
-// An exact version, because `bun add` with a range keeps the locked version when the range
+// Exact versions, because `bun add` with a range keeps the locked version when the range
 // admits it, and the check would then run on what the lockfile already has.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -66,13 +67,8 @@ function minimumReleaseAge() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  if (process.argv.includes("--libraries")) {
-    const cutoff = Date.now() - minimumReleaseAge();
-    console.log(
-      latestLibrarySpecs()
-        .map((spec) => exactSpec(spec, cutoff))
-        .join("\n"),
-    );
-  }
-  else console.log(latestSupportedSpecs().join(" "));
+  const libraries = process.argv.includes("--libraries");
+  const cutoff = Date.now() - minimumReleaseAge();
+  const specs = libraries ? latestLibrarySpecs() : latestSupportedSpecs();
+  console.log(specs.map((spec) => exactSpec(spec, cutoff)).join(libraries ? "\n" : " "));
 }

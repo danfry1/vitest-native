@@ -150,7 +150,7 @@ jobs:
               # A next major is refused at startup by design; this job asks whether it would work.
               node .github/scripts/raise-peer-ceiling.mjs vitest "$v"
               [ "$vite" != latest ] && node .github/scripts/raise-peer-ceiling.mjs vite "$vite"
-              bun add -d "vitest@$v" "@vitest/coverage-v8@$v" "vite@$vite" --minimum-release-age=0 --ignore-scripts --cwd packages/vitest-native
+              node .github/scripts/install-exact.mjs "vitest@$v" "@vitest/coverage-v8@$v" "vite@$vite" --minimum-release-age=0 --ignore-scripts
               ;;
             react-native)
               v=$(node .github/scripts/canary-version.mjs react-native)

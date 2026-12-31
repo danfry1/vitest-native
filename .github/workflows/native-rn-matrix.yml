@@ -163,8 +163,7 @@ jobs:
         # bunfig's minimumReleaseAge still applies: each at least a week old.
         run: |
           specs=$(node .github/scripts/latest-supported.mjs)
-          echo "Installing: $specs"
-          bun add -d $specs --cwd packages/vitest-native
+          node .github/scripts/install-exact.mjs $specs
 
       - name: Resolved versions
         run: |
