@@ -359,9 +359,11 @@ export function buildReactNativeMock(
   const events = createDeviceEventEmitterMock();
   const getOS = () => mock.Platform.OS;
   const ScrollView = createScrollViewMock(React);
-  const RefreshControl = createRefreshControlMock(React);
+  const RefreshControl = createRefreshControlMock(React, getOS);
   const VirtualizedList = createVirtualizedListMock(React, { ScrollView, RefreshControl, getOS });
   const VirtualizedSectionList = createVirtualizedSectionListMock(React, VirtualizedList);
+  const FlatList = createFlatListMock(React, VirtualizedList);
+  const SectionList = createSectionListMock(React, VirtualizedSectionList, getOS);
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),
@@ -369,8 +371,8 @@ export function buildReactNativeMock(
     Image: createImageMock(() => mock),
     TextInput: createTextInputMock(React),
     ScrollView,
-    FlatList: createFlatListMock(React, VirtualizedList),
-    SectionList: createSectionListMock(React, VirtualizedSectionList, getOS),
+    FlatList,
+    SectionList,
     Modal: createModalMock(),
     Pressable: createPressableMock(React),
     TouchableOpacity: createTouchableOpacityMock(React),
@@ -381,19 +383,22 @@ export function buildReactNativeMock(
     Button: createButtonMock(),
     Switch: createSwitchMock(() => mock.Platform.OS, isReactNative(89, reactNativeVersion)),
     RefreshControl,
-    StatusBar: createStatusBarMock(),
+    StatusBar: createStatusBarMock(getOS, !isReactNative(88, reactNativeVersion)),
     SafeAreaView: createSafeAreaViewMock(),
     KeyboardAvoidingView: createKeyboardAvoidingViewMock(),
     ImageBackground: createImageBackgroundMock(),
     VirtualizedList,
-    InputAccessoryView: createInputAccessoryViewMock(),
-    DrawerLayoutAndroid: createDrawerLayoutAndroidMock(),
+    InputAccessoryView: createInputAccessoryViewMock(
+      getOS,
+      () => mock.Dimensions.get("window").width,
+    ),
+    DrawerLayoutAndroid: createDrawerLayoutAndroidMock(getOS),
 
     // APIs
     Platform: createPlatformMock(platform),
     Dimensions: createDimensionsMock(),
     StyleSheet: createStyleSheetMock(() => mock.Dimensions.get("window").scale),
-    Animated: createAnimatedMock(),
+    Animated: createAnimatedMock({ ScrollView, FlatList, SectionList }),
     Alert: createAlertMock(),
     Linking: createLinkingMock(events, getOS),
     AppState: createAppStateMock(events),

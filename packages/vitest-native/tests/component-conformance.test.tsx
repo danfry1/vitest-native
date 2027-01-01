@@ -433,8 +433,8 @@ describe("StatusBar (conformance)", () => {
     expect(typeof StatusBar.replaceStackEntry).toBe("function");
   });
 
-  it("has currentHeight", () => {
-    expect(typeof StatusBar.currentHeight).toBe("number");
+  it("has a currentHeight on Android only", () => {
+    expect(StatusBar.currentHeight).toBeNull();
   });
 });
 

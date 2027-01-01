@@ -13,7 +13,7 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 
 ## Summary
 
-- **175 / 175 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
+- **182 / 182 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
 - CI runs the same corpus across **React Native 0.86–0.89** on every commit to main.
 - Per-version results straight from the CI matrix: [Fidelity Matrix](/guide/fidelity-matrix).
 - Reproduce it yourself: `bun run crosscheck`.
@@ -21,12 +21,12 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 ### What this number covers
 
 A matching probe count says how many comparisons pass, not how much of the mock they
-reach. The corpus reaches 24 of 30 mocked APIs and 19 of 24 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
+reach. The corpus reaches 24 of 30 mocked APIs and 24 of 24 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
 
 Not reached by any probe:
 
 - APIs: Alert, AssetRegistry, Clipboard, LogBox, useAppState, useVerticalBarEdgeIOS
-- Components: DrawerLayoutAndroid, ImageBackground, InputAccessoryView, SafeAreaView, StatusBar
+- Components: (none)
 
 The `native` engine needs no cross-check — it *is* real React Native.
 
@@ -48,6 +48,7 @@ across both engines.
 | `activityindicator-renders` | ✅ match |
 | `animated-image-renders` | ✅ match |
 | `animated-interpolation-live-style` | ✅ match |
+| `animated-lists` | ✅ match |
 | `animated-scrollview-renders` | ✅ match |
 | `animated-setvalue-updates-rendered-style` | ✅ match |
 | `animated-surface` | ✅ match |
@@ -92,6 +93,7 @@ across both engines.
 | `disabled-TouchableWithoutFeedback-nested-press` | ✅ match |
 | `disabled-View-android` | ✅ match |
 | `disabled-View-ios` | ✅ match |
+| `drawerlayoutandroid-on-ios` | ✅ match |
 | `easing-curves` | ✅ match |
 | `easing-parameterised` | ✅ match |
 | `flatlist-columns` | ✅ match |
@@ -112,6 +114,8 @@ across both engines.
 | `hunt-textinput-maxlength` | ✅ match |
 | `i18nmanager-isrtl` | ✅ match |
 | `image-render` | ✅ match |
+| `imagebackground-props` | ✅ match |
+| `inputaccessoryview-renders` | ✅ match |
 | `keyboard-events` | ✅ match |
 | `keyboardavoidingview-children` | ✅ match |
 | `layout-animation-presets` | ✅ match |
@@ -180,6 +184,7 @@ across both engines.
 | `query-by-testid-miss` | ✅ match |
 | `query-by-text-regex` | ✅ match |
 | `reanimated-interpolate-color` | ✅ match |
+| `refreshcontrol-host` | ✅ match |
 | `remove-all-listeners-reaches-every-emitter` | ✅ match |
 | `responder-props-Button` | ✅ match |
 | `responder-props-Pressable` | ✅ match |
@@ -187,11 +192,13 @@ across both engines.
 | `responder-props-TouchableNativeFeedback` | ✅ match |
 | `responder-props-TouchableOpacity` | ✅ match |
 | `responder-props-TouchableWithoutFeedback` | ✅ match |
+| `safeareaview-renders` | ✅ match |
 | `scrollview-content` | ✅ match |
 | `scrollview-fireevent-scroll` | ✅ match |
 | `sectionlist-render` | ✅ match |
 | `sectionlist-sections` | ✅ match |
 | `share-arguments` | ✅ match |
+| `statusbar-entries` | ✅ match |
 | `stylesheet-create-identity` | ✅ match |
 | `stylesheet-flatten` | ✅ match |
 | `stylesheet-flatten-falsy` | ✅ match |
@@ -233,4 +240,4 @@ They are documented here rather than hidden.
 | Answers that come from a device | Where React Native asks the device and there is none, the mock answers as a working device would. Share.share() resolves to sharedAction, Linking.canOpenURL() to true, and on Android PermissionsAndroid grants every request; Clipboard returns the string last set. Under engine:native these are dismissedAction, false, undefined and an empty string, because no native module is there to answer. ToastAndroid's duration and gravity constants have Android's values on both platforms, where React Native has zeros on iOS. | Neither answer is a device's, so there is nothing to compare. Set the answer a test depends on, for example with vi.mocked(Linking.canOpenURL).mockResolvedValue(false). What both engines are checked on is the arguments these calls refuse. |
 | Appearance.setColorScheme() and listeners | The mock updates useColorScheme and calls Appearance's change listeners as soon as setColorScheme() is called. Real React Native changes the value getColorScheme() returns, and tells hooks and listeners when the device then reports appearanceChanged, which never comes under Node. | On a device the report follows the call, so the mock shows the end result. To change the scheme under either engine, use setColorScheme from vitest-native/helpers, or send appearanceChanged through DeviceEventEmitter. |
 | new NativeEventEmitter() without a native module | On iOS, React Native throws when NativeEventEmitter is given no module. The mock accepts it. | A library passes its own native module, which a suite may not have mocked. Throwing would stop the suite at import, before the test that cares could say so. |
-| What lists render, and when | The mock renders every item of a FlatList, SectionList or VirtualizedList at once. React Native renders the first ten, or initialNumToRender, and adds more as layout events tell it what is on screen; with initialScrollIndex it starts from that item. So under the mock onEndReached does not wait for the last item to render, scrollToIndex needs neither getItemLayout nor onScrollToIndexFailed, and onViewableItemsChanged is never called. The mock also leaves out the console warnings about a list inside a plain ScrollView and about flexWrap. | Nothing is laid out in a test, so React Native's choice of items there is not a device's either. To assert on an item past the tenth under engine:native, pass a larger initialNumToRender. |
+| What lists render, and when | The mock renders every item of a FlatList, SectionList or VirtualizedList at once. React Native renders the first ten, or initialNumToRender, and adds more as layout events tell it what is on screen; with initialScrollIndex it starts from that item. So under the mock onEndReached does not wait for the last item to render, scrollToIndex needs neither getItemLayout nor onScrollToIndexFailed, and onViewableItemsChanged is never called. The mock also leaves out React Native's console warnings about how a list is used, such as one inside a plain ScrollView or items without keys. | Nothing is laid out in a test, so React Native's choice of items there is not a device's either. To assert on an item past the tenth under engine:native, pass a larger initialNumToRender. |

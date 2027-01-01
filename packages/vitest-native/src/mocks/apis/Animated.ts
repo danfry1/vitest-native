@@ -910,25 +910,24 @@ function useAnimatedStyleSubscription(style: any) {
   });
 }
 
+/** `component`, re-rendering with the current values of the animated nodes in its style. */
+function animated(component: any, displayName: string, defaults?: object) {
+  const Component = React.forwardRef((given: any, ref: any) => {
+    const props = { ...defaults, ...given };
+    useAnimatedStyleSubscription(props.style);
+    if (props.style !== undefined) props.style = resolveAnimatedStyle(props.style);
+    return React.createElement(component, { ...props, ref });
+  });
+  Component.displayName = displayName;
+  return Component;
+}
+
 function createAnimatedWrapper(displayName: string) {
   // Render the *base* host (e.g. "Text", "View") — not "Animated.Text" — so RNTL's
   // host-component detection (queryByText only descends into Text hosts) and real RN
   // agree. The Animated.* component still carries its own displayName for identity.
   const hostName = displayName.replace(/^Animated\./, "");
-  const Component = React.forwardRef((props: any, ref: any) => {
-    useAnimatedStyleSubscription(props?.style);
-    if (props && props.style !== undefined) {
-      const { style, ...rest } = props;
-      return React.createElement(hostComponent(hostName), {
-        ...rest,
-        style: resolveAnimatedStyle(style),
-        ref,
-      });
-    }
-    return React.createElement(hostComponent(hostName), { ...props, ref });
-  });
-  Component.displayName = displayName;
-  return Component;
+  return animated(hostComponent(hostName), displayName);
 }
 
 function stopTrackingLink(value: AnimatedValue) {
@@ -981,7 +980,18 @@ class AnimatedDiffClamp extends AnimatedNode {
   }
 }
 
-export function createAnimatedMock() {
+/** The scrolling components that `Animated` has its own of. */
+interface ScrollingComponents {
+  ScrollView: React.ElementType;
+  FlatList: React.ElementType;
+  SectionList: React.ElementType;
+}
+
+export function createAnimatedMock({
+  ScrollView = hostComponent("ScrollView"),
+  FlatList = hostComponent("FlatList"),
+  SectionList = hostComponent("SectionList"),
+}: Partial<ScrollingComponents> = {}) {
   return {
     Value: AnimatedValue,
     ValueXY: AnimatedValueXY,
@@ -1252,27 +1262,17 @@ export function createAnimatedMock() {
     createAnimatedComponent: vi.fn((given: any) => {
       // A host name (createAnimatedComponent("View")) renders through its host class.
       const component = typeof given === "string" ? hostComponent(given) : given;
-      const Wrapper = React.forwardRef((props: any, ref: any) => {
-        useAnimatedStyleSubscription(props?.style);
-        if (props && props.style !== undefined) {
-          const { style, ...rest } = props;
-          return React.createElement(component, {
-            ...rest,
-            style: resolveAnimatedStyle(style),
-            ref,
-          });
-        }
-        return React.createElement(component, { ...props, ref });
-      });
-      Wrapper.displayName = `Animated(${component.displayName || component.name || "Component"})`;
-      return Wrapper;
+      return animated(
+        component,
+        `Animated(${component.displayName || component.name || "Component"})`,
+      );
     }),
     View: createAnimatedWrapper("Animated.View"),
     Text: createAnimatedWrapper("Animated.Text"),
     Image: createAnimatedWrapper("Animated.Image"),
-    ScrollView: createAnimatedWrapper("Animated.ScrollView"),
-    FlatList: createAnimatedWrapper("Animated.FlatList"),
-    SectionList: createAnimatedWrapper("Animated.SectionList"),
+    ScrollView: animated(ScrollView, "Animated.ScrollView", { scrollEventThrottle: 0.0001 }),
+    FlatList: animated(FlatList, "Animated.FlatList"),
+    SectionList: animated(SectionList, "Animated.SectionList"),
   };
 }
 

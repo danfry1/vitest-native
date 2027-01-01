@@ -29,9 +29,12 @@ import {
   DeviceEventEmitter,
   Dimensions,
   Easing,
+  DrawerLayoutAndroid,
   FlatList,
   I18nManager,
   Image,
+  ImageBackground,
+  InputAccessoryView,
   InteractionManager,
   Keyboard,
   KeyboardAvoidingView,
@@ -46,9 +49,11 @@ import {
   Pressable,
   processColor,
   RefreshControl,
+  SafeAreaView,
   ScrollView,
   SectionList,
   Share,
+  StatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -1853,10 +1858,14 @@ probe("list-scroll-targets", async () => {
   const shared = { renderScrollComponent: recordScrolls(calls), getItemLayout: twentyEach };
   await render(
     <View>
-      {lists.FlatList({ ...shared, ref: list })}
+      {lists.FlatList({ ...shared, ref: list, ListFooterComponent: <Text testID="footer" /> })}
       {lists.SectionList({ ...shared, ref: sections, sections: [{ data: people }] })}
     </View>,
   );
+  list.current.scrollToEnd();
+  await fireEvent(screen.getByTestId("footer").parent!, "layout", {
+    nativeEvent: { layout: { x: 0, y: 60, width: 100, height: 30 } },
+  });
   list.current.scrollToEnd();
   list.current.scrollToIndex({ index: 1.5 });
   list.current.scrollToIndex({ index: 2, viewPosition: 0.5, viewOffset: 3, animated: false });
@@ -1958,6 +1967,158 @@ probe("list-prop-edges", async () => ({
   nullKeyExtractor: await rendered(lists.VirtualizedList({ keyExtractor: null })),
   nullSections: String(await rendered(lists.SectionList({ sections: null }))).startsWith("TypeError"),
 }));
+
+// --- Components that render other components, or nothing ---
+
+probe("imagebackground-props", async () => {
+  const ref = React.createRef<any>();
+  const imageRef = React.createRef<any>();
+  await render(
+    <ImageBackground
+      ref={ref}
+      imageRef={imageRef}
+      testID="image"
+      accessibilityLabel="photo"
+      source={{ uri: "https://example.com/a.png" }}
+      style={{ width: 30, margin: 1 }}
+      imageStyle={{ opacity: 0.5 }}
+    >
+      <Text>caption</Text>
+    </ImageBackground>,
+  );
+  const image = screen.getByTestId("image");
+  const { position, width, opacity, margin } = StyleSheet.flatten(image.props.style) as any;
+  return {
+    text: shownText(),
+    label: image.props.accessibilityLabel,
+    image: { position, width, opacity, margin },
+    view: StyleSheet.flatten(image.parent!.props.style),
+    ignoresInvertColors: image.parent!.props.accessibilityIgnoresInvertColors,
+    refs: [typeof ref.current.setNativeProps, imageRef.current !== null],
+  };
+});
+
+probe("statusbar-entries", async () => {
+  const shown = await rendered(<StatusBar barStyle="dark-content" testID="bar" />);
+  const fields = ({ barStyle, hidden }: any) => ({ barStyle, hidden });
+  const first = StatusBar.pushStackEntry({ barStyle: "dark-content" });
+  const second = StatusBar.replaceStackEntry(first, {
+    hidden: true,
+    animated: true,
+    showHideTransition: "slide",
+  });
+  StatusBar.popStackEntry(second);
+  return { shown, first: fields(first), second: fields(second), height: StatusBar.currentHeight };
+});
+
+probe("drawerlayoutandroid-on-ios", async () => {
+  const ref = React.createRef<any>();
+  const navigationView = vi.fn(() => <Text>menu</Text>);
+  await render(
+    <DrawerLayoutAndroid
+      ref={ref}
+      testID="drawer"
+      style={{ margin: 1 }}
+      renderNavigationView={navigationView}
+    >
+      <Text testID="screen">screen</Text>
+    </DrawerLayoutAndroid>,
+  );
+  const methods = ["openDrawer", "closeDrawer", "focus", "blur", "measure", "setNativeProps"];
+  const thrown = [];
+  for (const method of methods) thrown.push(await outcome(() => ref.current[method]({})));
+  return {
+    text: shownText(),
+    byTestId: !!screen.queryByTestId("drawer"),
+    style: StyleSheet.flatten(screen.getByTestId("screen").parent!.props.style),
+    menus: navigationView.mock.calls.length,
+    thrown,
+  };
+});
+
+probe("inputaccessoryview-renders", async () => {
+  await render(
+    <InputAccessoryView nativeID="bar" backgroundColor="red" style={{ margin: 1 }}>
+      <Text testID="done">Done</Text>
+    </InputAccessoryView>,
+  );
+  const safeArea = screen.getByTestId("done").parent!;
+  const { type, props } = safeArea.parent!;
+  const seen = {
+    type,
+    nativeID: props.nativeID,
+    backgroundColor: props.backgroundColor,
+    style: StyleSheet.flatten(props.style),
+    safeArea: StyleSheet.flatten(safeArea.props.style),
+  };
+  await cleanup();
+  await render(<InputAccessoryView nativeID="bar" />);
+  return { ...seen, empty: screen.toJSON() };
+});
+
+probe("refreshcontrol-host", async () => {
+  const onRefresh = vi.fn();
+  const props = { tintColor: "red", title: "x", colors: ["red"], enabled: false, onRefresh };
+  await render(<RefreshControl testID="refresh" refreshing={false} {...props} />);
+  const host = screen.getByTestId("refresh");
+  await fireEvent(host, "refresh", "event");
+  return {
+    type: host.type,
+    props: Object.keys(host.props)
+      .filter((name) => host.props[name] !== undefined)
+      .sort(),
+    calls: onRefresh.mock.calls,
+  };
+});
+
+probe("safeareaview-renders", async () => {
+  await render(
+    <SafeAreaView testID="safe" style={{ flex: 1 }}>
+      <Text>inside</Text>
+    </SafeAreaView>,
+  );
+  return {
+    text: shownText(),
+    style: StyleSheet.flatten(screen.getByTestId("safe").props.style),
+  };
+});
+
+probe("animated-lists", async () => {
+  const seen: Record<string, unknown> = {};
+  const cases: [string, React.ReactElement<any>, string][] = [
+    ["FlatList", <Animated.FlatList data={people} renderItem={row} />, "scrollToIndex"],
+    [
+      "SectionList",
+      <Animated.SectionList sections={[{ data: people }]} renderItem={row} />,
+      "scrollToLocation",
+    ],
+    [
+      "ScrollView",
+      <Animated.ScrollView>
+        <Text>body</Text>
+      </Animated.ScrollView>,
+      "scrollTo",
+    ],
+  ];
+  for (const [name, element, method] of cases) {
+    const ref = React.createRef<any>();
+    const offsets: number[] = [];
+    const style = { opacity: new Animated.Value(0.5) };
+    const onScroll = ({ nativeEvent }: any) => offsets.push(nativeEvent.contentOffset.y);
+    await render(React.cloneElement(element, { ref, testID: "list", style, onScroll }));
+    const list = screen.getByTestId("list");
+    await userEvent.setup().scrollTo(list, { y: 0, momentumY: 40 });
+    seen[name] = {
+      type: list.type,
+      text: shownText(),
+      opacity: (StyleSheet.flatten(list.props.style) as any).opacity,
+      method: typeof ref.current[method],
+      lastOffset: offsets.at(-1),
+    };
+    await cleanup();
+  }
+  return seen;
+});
 
 probe("scrollview-content", async () => {
   const sizes: number[][] = [];
