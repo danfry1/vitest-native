@@ -112,6 +112,10 @@
 
   Change a test that looks for a `FlatList` host element, which is now `RCTScrollView`, and record `ScrollView` and list snapshots again. Every item still renders.
 
+- 618ff1c: **Behaviour change: presets have what newer keyboard-controller, Screens and Reanimated releases export.** `useKeyboardContext().selection` (keyboard-controller 1.25), `featureFlags.experiment.iosOrientationInheritanceFixEnabled` (Screens 4.27) and, under the mock engine, `SharedTransitionType` (Reanimated 4.8) were `undefined`. Under the mock engine keyboard-controller also gains `KeyboardContext`, `useAnimatedKeyboard`, `KeyboardState` and the corner constants, and its shared values keep a write and call their listeners. The Screens flags for synchronous updates are on from 4.26, as in the package.
+
+  Use `resetAllMocks()` from `vitest-native/helpers` between tests that write a keyboard shared value. Under the mock engine, call `useKeyboardContext()` inside a component, as the library requires; it now throws outside a render.
+
 ### Patch Changes
 
 - 9563f26: **Tests that use fixtures (`test.extend`) run again when `hangTimeout` is on, as it is by default under the hot runtime.** Each one failed before it started, with `FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern`. No action needed; `hangTimeout: false` is no longer needed as a workaround.
@@ -179,10 +183,6 @@
   - `useSharedValue(() => value)` calls the function for the initial value, as Reanimated does. It gave the function itself.
   - `useScrollOffset(ref, offset)` gives the offset passed to it.
   - On 4.8 and later, loading Reanimated for the first time inside a component no longer breaks its next render.
-
-- 618ff1c: **Behaviour change: presets have what newer keyboard-controller, Screens and Reanimated releases export.** `useKeyboardContext().selection` (keyboard-controller 1.25), `featureFlags.experiment.iosOrientationInheritanceFixEnabled` (Screens 4.27) and, under the mock engine, `SharedTransitionType` (Reanimated 4.8) were `undefined`. Under the mock engine keyboard-controller also gains `KeyboardContext`, `useAnimatedKeyboard`, `KeyboardState` and the corner constants, and its shared values keep a write and call their listeners. The Screens flags for synchronous updates are on from 4.26, as in the package.
-
-  Use `resetAllMocks()` from `vitest-native/helpers` between tests that write a keyboard shared value. Under the mock engine, call `useKeyboardContext()` inside a component, as the library requires; it now throws outside a render.
 
 ### Thank you
 
