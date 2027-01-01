@@ -38,7 +38,8 @@ describe("on Android", () => {
         <Text>screen</Text>
       </DrawerLayoutAndroid>,
     );
-    const touches = () => screen.getByTestId("menu").parent!.props.pointerEvents;
+    // The drawer's host holds the screen, then the navigation view.
+    const touches = () => (screen.toJSON() as any).children[1].props.pointerEvents;
     const host = screen.getByTestId("drawer");
     expect(host.type).toBe("AndroidDrawerLayout");
     expect(touches()).toBe("none");

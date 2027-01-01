@@ -31,7 +31,7 @@ it.each([
       refreshing={false}
     />,
   );
-  expect((screen.getByTestId("list").children[0] as any).type).toBe(refreshHost);
+  expect((screen.toJSON() as any).children[0].type).toBe(refreshHost);
   list.current.scrollToLocation({ sectionIndex: 0, itemIndex: 1 });
   expect(list.current.getScrollResponder().scrollTo).toHaveBeenCalledWith({
     animated: undefined,
