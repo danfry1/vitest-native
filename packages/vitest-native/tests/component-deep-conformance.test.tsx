@@ -128,7 +128,7 @@ describe("SectionList (conformance)", () => {
     expect(screen.getByTestId("footer-Veggies")).toBeTruthy();
   });
 
-  it("SectionSeparatorComponent appears between sections, not before first", async () => {
+  it("SectionSeparatorComponent goes above and below the items of every section", async () => {
     const SepComponent = () => <View testID="section-sep" />;
     await render(
       <SectionList
@@ -137,9 +137,8 @@ describe("SectionList (conformance)", () => {
         SectionSeparatorComponent={SepComponent}
       />,
     );
-    // With 2 sections, there should be exactly 1 separator (between them)
     const seps = screen.getAllByTestId("section-sep");
-    expect(seps).toHaveLength(1);
+    expect(seps).toHaveLength(4);
   });
 
   it("ItemSeparatorComponent appears between items within a section", async () => {
@@ -179,15 +178,9 @@ describe("SectionList (conformance)", () => {
     expect(screen.getByTestId("empty")).toBeTruthy();
   });
 
-  it("ListEmptyComponent renders when sections is undefined", async () => {
-    await render(
-      <SectionList
-        sections={undefined as any}
-        renderItem={({ item }: any) => <Text>{item}</Text>}
-        ListEmptyComponent={() => <Text testID="empty">No data</Text>}
-      />,
-    );
-    expect(screen.getByTestId("empty")).toBeTruthy();
+  it("throws without sections, as React Native does", async () => {
+    const list = () => render(<SectionList sections={undefined as any} renderItem={() => null} />);
+    await expect(async () => list()).rejects.toThrow("is not iterable");
   });
 
   it("ListHeaderComponent and ListFooterComponent render", async () => {
@@ -225,7 +218,8 @@ describe("SectionList (conformance)", () => {
         renderItem={({ item }: any) => <Text>{item}</Text>}
       />,
     );
-    expect(typeof ref.current.scrollToEnd).toBe("function");
+    // React Native's SectionList has these, and not FlatList's scrollToEnd or scrollToIndex.
+    expect(ref.current.scrollToEnd).toBeUndefined();
     expect(typeof ref.current.scrollToLocation).toBe("function");
     expect(typeof ref.current.flashScrollIndicators).toBe("function");
   });
@@ -264,12 +258,11 @@ describe("VirtualizedList (conformance)", () => {
     expect(screen.getByText("Y")).toBeTruthy();
   });
 
-  it("falls back to data.length when getItemCount not provided", async () => {
-    await render(
-      <VirtualizedList data={["A", "B"]} renderItem={({ item }: any) => <Text>{item}</Text>} />,
-    );
-    expect(screen.getByText("A")).toBeTruthy();
-    expect(screen.getByText("B")).toBeTruthy();
+  it("needs getItemCount, as React Native's does", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const list = <VirtualizedList data={["A", "B"]} renderItem={() => null} />;
+    await expect(async () => render(list)).rejects.toThrow("getItemCount is not a function");
+    vi.mocked(console.error).mockRestore();
   });
 
   it("renders ListEmptyComponent for empty data", async () => {

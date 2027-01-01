@@ -12,7 +12,7 @@ function flattenInto(result: Record<string, any>, styles: readonly any[]): void 
   }
 }
 
-function flattenImpl(style: any): any {
+export function flattenImpl(style: any): any {
   if (style === null || typeof style !== "object") return undefined;
   if (!Array.isArray(style)) return style;
   const result: Record<string, any> = {};

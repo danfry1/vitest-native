@@ -1546,6 +1546,29 @@ describe("preset: bottomSheet", () => {
     expect(getByText("row-b")).toBeTruthy();
   });
 
+  it.each([
+    ["ios", [0], { transform: [{ scaleY: -1 }] }],
+    ["android", undefined, { transform: [{ scale: -1 }] }],
+  ] as const)("section lists follow the platform: %s", async (os, sticky, flipped) => {
+    const { render } = require("@testing-library/react-native");
+    setPlatform(os);
+    try {
+      const { getByTestId } = await render(
+        React.createElement(mock.BottomSheetSectionList, {
+          testID: "list",
+          inverted: true,
+          sections: [{ data: ["row"] }],
+          renderItem: () => null,
+        }),
+      );
+      const { props } = getByTestId("list");
+      expect(props.stickyHeaderIndices).toEqual(sticky);
+      expect(props.style).toEqual(flipped);
+    } finally {
+      setPlatform("ios");
+    }
+  });
+
   it("exposes the public constant enums with the real, complete values", () => {
     expect(mock.SNAP_POINT_TYPE).toEqual({ PROVIDED: 0, DYNAMIC: 1 });
     expect(mock.SHEET_STATE).toEqual({

@@ -59,10 +59,10 @@ describe("ScrollView (conformance)", () => {
     expect(() => ref.current.flashScrollIndicators()).not.toThrow();
   });
 
-  it("getScrollResponder returns object", async () => {
+  it("getScrollResponder returns what scrolls the view", async () => {
     const ref = createRef<any>();
     await render(<ScrollView ref={ref} />);
-    expect(ref.current.getScrollResponder()).toEqual({});
+    expect(ref.current.getScrollResponder()).toBe(ref.current);
   });
 
   it("passes props through", async () => {

@@ -6,7 +6,7 @@ vitest-native's mock engine covers **every stable React Native public export**; 
 
 `View`, `Text`, `TextInput`, `Image`, `ScrollView`, `FlatList`, `SectionList`, `VirtualizedList`, `VirtualizedSectionList`, `Modal`, `Pressable`, `Touchable`, `TouchableOpacity`, `TouchableHighlight`, `TouchableWithoutFeedback`, `TouchableNativeFeedback`, `ActivityIndicator`, `Button`, `Switch`, `RefreshControl`, `StatusBar`, `SafeAreaView`, `KeyboardAvoidingView`, `ImageBackground`, `InputAccessoryView`, `DrawerLayoutAndroid`, `ProgressBarAndroid`
 
-**Component instance methods** are supported via refs: `TextInput` (`focus`, `blur`, `clear`, `isFocused`), `ScrollView` (`scrollTo`, `scrollToEnd`), `FlatList` (`scrollToIndex`, `scrollToOffset`, `scrollToEnd`, `recordInteraction`), `SectionList` (`scrollToIndex`, `scrollToLocation`, `scrollToEnd`, `recordInteraction`).
+**Component instance methods** are supported via refs: `TextInput` (`focus`, `blur`, `clear`, `isFocused`), `ScrollView` (`scrollTo`, `scrollToEnd`), `FlatList` (`scrollToIndex`, `scrollToOffset`, `scrollToEnd`, `recordInteraction`), `SectionList` (`scrollToLocation`, `recordInteraction`).
 
 ## APIs (30)
 

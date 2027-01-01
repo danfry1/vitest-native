@@ -137,7 +137,7 @@ export function validateRNExportShape(exports: string[]): void {
 
 // ─── Parse our mock registry ─────────────────────────────────────────────────
 
-function parseOurExports(): string[] {
+export function parseOurExports(): string[] {
   const registryPath = path.resolve(packageRoot, "src/mocks/registry.ts");
   if (!fs.existsSync(registryPath)) {
     throw new Error(`Registry not found at ${registryPath}`);
@@ -145,13 +145,17 @@ function parseOurExports(): string[] {
 
   const source = fs.readFileSync(registryPath, "utf-8");
 
-  // Match top-level keys in the buildReactNativeMock return object.
-  // These look like `    ExportName: createSomeMock(),` or `    ExportName: { ... },`
-  const inBuildFn = source.slice(source.indexOf("buildReactNativeMock"));
-  const regex = /^\s{4}(\w+)\s*:/gm;
+  // Match top-level keys of the object buildReactNativeMock returns.
+  // These look like `    ExportName: createSomeMock(),`, `    ExportName: { ... },`
+  // or the shorthand `    ExportName,`.
+  const start = source.indexOf("const mock: Record<string, any> = {");
+  const end = source.indexOf("\n  };", start);
+  if (start === -1 || end === -1) throw new Error(`No mock object found in ${registryPath}`);
+  const mockObject = source.slice(start, end);
+  const regex = /^ {4}(\w+)\s*[:,]/gm;
   const exports: string[] = [];
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(inBuildFn)) !== null) {
+  while ((match = regex.exec(mockObject)) !== null) {
     if (match[1] === "default") continue;
     exports.push(match[1]);
   }

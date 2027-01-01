@@ -5,7 +5,10 @@ import { createImageMock } from "./components/Image.js";
 import { createTextInputMock } from "./components/TextInput.js";
 import { createScrollViewMock } from "./components/ScrollView.js";
 import { createFlatListMock } from "./components/FlatList.js";
-import { createSectionListMock } from "./components/SectionList.js";
+import {
+  createSectionListMock,
+  createVirtualizedSectionListMock,
+} from "./components/SectionList.js";
 import { createModalMock } from "./components/Modal.js";
 import { createPressableMock } from "./components/Pressable.js";
 import { createTouchableOpacityMock } from "./components/TouchableOpacity.js";
@@ -242,45 +245,6 @@ function createDeviceInfoMock() {
   };
 }
 
-function createVirtualizedSectionListMock() {
-  const VirtualizedSectionList = React.forwardRef((props: any, ref: any) => {
-    const { sections, renderItem, renderSectionHeader, keyExtractor, ...rest } = props;
-    const children: any[] = [];
-    if (sections) {
-      sections.forEach((section: any, sectionIndex: number) => {
-        if (renderSectionHeader) {
-          children.push(
-            React.createElement(
-              React.Fragment,
-              { key: `h-${sectionIndex}` },
-              renderSectionHeader({ section }),
-            ),
-          );
-        }
-        if (section.data) {
-          section.data.forEach((item: any, index: number) => {
-            const key = keyExtractor ? keyExtractor(item, index) : `${sectionIndex}-${index}`;
-            children.push(
-              React.createElement(
-                React.Fragment,
-                { key },
-                renderItem({ item, index, section, separators: {} }),
-              ),
-            );
-          });
-        }
-      });
-    }
-    return React.createElement(
-      hostComponent("VirtualizedSectionList"),
-      { ...rest, ref },
-      ...children,
-    );
-  });
-  VirtualizedSectionList.displayName = "VirtualizedSectionList";
-  return VirtualizedSectionList;
-}
-
 function createTouchableMock() {
   return {
     Mixin: {},
@@ -394,15 +358,23 @@ export function buildReactNativeMock(
 ) {
   const events = createDeviceEventEmitterMock();
   const getOS = () => mock.Platform.OS;
+  const ScrollView = createScrollViewMock(React);
+  const RefreshControl = createRefreshControlMock(React);
+  const VirtualizedList = createVirtualizedListMock(React, { ScrollView, RefreshControl, getOS });
+  const VirtualizedSectionList = createVirtualizedSectionListMock(
+    React,
+    VirtualizedList,
+    !isReactNative(89, reactNativeVersion),
+  );
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),
     Text: createTextMock(),
     Image: createImageMock(() => mock),
     TextInput: createTextInputMock(React),
-    ScrollView: createScrollViewMock(React),
-    FlatList: createFlatListMock(React),
-    SectionList: createSectionListMock(React),
+    ScrollView,
+    FlatList: createFlatListMock(React, VirtualizedList),
+    SectionList: createSectionListMock(React, VirtualizedSectionList, getOS),
     Modal: createModalMock(),
     Pressable: createPressableMock(React),
     TouchableOpacity: createTouchableOpacityMock(React),
@@ -412,12 +384,12 @@ export function buildReactNativeMock(
     ActivityIndicator: createActivityIndicatorMock(),
     Button: createButtonMock(),
     Switch: createSwitchMock(() => mock.Platform.OS, isReactNative(89, reactNativeVersion)),
-    RefreshControl: createRefreshControlMock(),
+    RefreshControl,
     StatusBar: createStatusBarMock(),
     SafeAreaView: createSafeAreaViewMock(),
     KeyboardAvoidingView: createKeyboardAvoidingViewMock(),
     ImageBackground: createImageBackgroundMock(),
-    VirtualizedList: createVirtualizedListMock(React),
+    VirtualizedList,
     InputAccessoryView: createInputAccessoryViewMock(),
     DrawerLayoutAndroid: createDrawerLayoutAndroidMock(),
 
@@ -469,7 +441,7 @@ export function buildReactNativeMock(
 
     // Additional RN exports
     AppRegistry: createAppRegistryMock(),
-    VirtualizedSectionList: createVirtualizedSectionListMock(),
+    VirtualizedSectionList,
     Touchable: createTouchableMock(),
     processColor: createProcessColorMock(),
     findNodeHandle: createFindNodeHandleMock(),

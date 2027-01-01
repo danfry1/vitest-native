@@ -3,7 +3,10 @@ import { vi } from "vitest";
 import { createTextInputMock } from "../mocks/components/TextInput.js";
 import { createScrollViewMock } from "../mocks/components/ScrollView.js";
 import { createFlatListMock } from "../mocks/components/FlatList.js";
-import { createSectionListMock } from "../mocks/components/SectionList.js";
+import {
+  createSectionListMock,
+  createVirtualizedSectionListMock,
+} from "../mocks/components/SectionList.js";
 import { createVirtualizedListMock } from "../mocks/components/VirtualizedList.js";
 import { createTouchableOpacityMock } from "../mocks/components/TouchableOpacity.js";
 import { createTouchableHighlightMock } from "../mocks/components/TouchableHighlight.js";
@@ -348,6 +351,12 @@ export function bottomSheet(): Preset {
           const BottomSheet = container("BottomSheet", sheetMethods);
           // One component: a scrollable from useBottomSheetScrollableCreator renders it too.
           const BottomSheetScrollView = createScrollViewMock(React);
+          const getOS = () => activeReactNative().Platform.OS;
+          const VirtualizedList = createVirtualizedListMock(React, {
+            ScrollView: BottomSheetScrollView,
+            getOS,
+          });
+          const VirtualizedSectionList = createVirtualizedSectionListMock(React, VirtualizedList);
 
           // Public constant enums, matching the values in the real package.
           const constants = {
@@ -392,10 +401,10 @@ export function bottomSheet(): Preset {
             // library's own mock does the same), so their content renders and they
             // behave under test.
             BottomSheetScrollView,
-            BottomSheetFlatList: createFlatListMock(React),
-            BottomSheetSectionList: createSectionListMock(React),
-            BottomSheetVirtualizedList: createVirtualizedListMock(React),
-            BottomSheetFlashList: createFlatListMock(React),
+            BottomSheetFlatList: createFlatListMock(React, VirtualizedList),
+            BottomSheetSectionList: createSectionListMock(React, VirtualizedSectionList, getOS),
+            BottomSheetVirtualizedList: VirtualizedList,
+            BottomSheetFlashList: createFlatListMock(React, VirtualizedList),
             BottomSheetTextInput: createTextInputMock(React),
             TouchableOpacity: createTouchableOpacityMock(React),
             TouchableHighlight: createTouchableHighlightMock(React),
