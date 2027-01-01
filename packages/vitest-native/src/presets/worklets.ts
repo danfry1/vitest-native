@@ -50,28 +50,38 @@ const flagged = (flag: string) => (value: any) =>
 const next = (update: any, value: any) => (typeof update === "function" ? update(value) : update);
 
 /**
- * A shareable lives on one runtime, where its value is `.value`; another runtime goes through
- * the get and set methods. A test has one runtime, so the one object has both.
+ * A shareable's value is `.value` on its host runtime, and the get and set methods are its
+ * guests'. Worklets run in place here, on the guest object, so a guest also has `.value` and
+ * inherits what the host's decorator adds.
  */
 function createShareable(
   _hostRuntimeId: number,
   initial: unknown,
   config: { hostDecorator?: Function; guestDecorator?: Function } = {},
 ) {
-  let shareable: any = {
-    isHost: false,
-    __shareableRef: true,
-    value: initial,
-    getAsync: async () => shareable.value,
-    getSync: () => shareable.value,
-    setAsync: (update: unknown) => shareable.setSync(update),
-    setSync: (update: unknown) => {
-      shareable.value = next(update, shareable.value);
-    },
+  let host: any = { isHost: true, __shareableRef: true, value: initial };
+  if (config.hostDecorator) host = config.hostDecorator(host);
+  const set = (update: unknown) => {
+    host.value = next(update, host.value);
   };
-  if (config.hostDecorator) shareable = config.hostDecorator(shareable);
-  if (config.guestDecorator) shareable = config.guestDecorator(shareable);
-  return shareable;
+  const guest = Object.create(host, {
+    isHost: { value: false, writable: true, enumerable: true, configurable: true },
+    value: {
+      get: () => host.value,
+      set: (value: unknown) => {
+        host.value = value;
+      },
+      enumerable: true,
+      configurable: true,
+    },
+  });
+  Object.assign(guest, {
+    getAsync: async () => host.value,
+    getSync: () => host.value,
+    setAsync: set,
+    setSync: set,
+  });
+  return config.guestDecorator ? config.guestDecorator(guest) : guest;
 }
 
 function createSynchronizable(initial: unknown, config?: { fixedType?: boolean }) {

@@ -98,6 +98,20 @@ describe("worklets preset under the mock engine", () => {
     expect(shared.getSync()).toBe(0);
   });
 
+  it("takes a guest decorator that defines value through the get and set methods", () => {
+    // As Reanimated's own does (src/mutables.native.ts).
+    const shared = api.createShareable(api.UIRuntimeId, 1, {
+      guestDecorator: (guest: any) =>
+        Object.defineProperty(guest, "value", {
+          get: () => guest.getSync(),
+          set: (value) => guest.setAsync(value),
+        }),
+    });
+    shared.value = 2;
+    expect(shared.value).toBe(2);
+    expect(shared.getSync()).toBe(2);
+  });
+
   it("creates runtimes with a name, an id of their own and their initializer run", () => {
     const initializer = vi.fn();
     const first = api.createWorkletRuntime("background", initializer);
