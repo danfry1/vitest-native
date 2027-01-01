@@ -13,7 +13,7 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 
 ## Summary
 
-- **182 / 182 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
+- **184 / 184 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
 - CI runs the same corpus across **React Native 0.86–0.89** on every commit to main.
 - Per-version results straight from the CI matrix: [Fidelity Matrix](/guide/fidelity-matrix).
 - Reproduce it yourself: `bun run crosscheck`.
@@ -55,6 +55,7 @@ across both engines.
 | `animated-text-renders` | ✅ match |
 | `animated-transform-live-style` | ✅ match |
 | `animated-value-initial-style` | ✅ match |
+| `animated-values-outside-style` | ✅ match |
 | `animated-view-renders` | ✅ match |
 | `app-state-events` | ✅ match |
 | `app-state-unknown-event` | ✅ match |
@@ -116,6 +117,7 @@ across both engines.
 | `image-render` | ✅ match |
 | `imagebackground-props` | ✅ match |
 | `inputaccessoryview-renders` | ✅ match |
+| `inputaccessoryview-width` | ✅ match |
 | `keyboard-events` | ✅ match |
 | `keyboardavoidingview-children` | ✅ match |
 | `layout-animation-presets` | ✅ match |

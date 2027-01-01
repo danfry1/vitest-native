@@ -2,7 +2,7 @@
 "vitest-native": minor
 ---
 
-**Under the mock engine, `ScrollView` and the list components now work as they do in React Native.**
+**Behaviour change: under the mock engine, `ScrollView` and the list components now work as they do in React Native.**
 
 - `onEndReached`, pull to refresh, `userEvent.scrollTo` and `scrollToLocation` work on a list, and its separators, columns, section renderers and styles are followed.
 - More props React Native refuses now throw, such as `alignItems` in a `ScrollView`'s `style` or a `SectionList` without `sections`. Items re-render for a new `renderItem` or `extraData`.

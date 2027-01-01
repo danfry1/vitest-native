@@ -419,10 +419,6 @@ describe("StatusBar (conformance)", () => {
     expect(typeof StatusBar.setBarStyle).toBe("function");
   });
 
-  it("has setBackgroundColor", () => {
-    expect(typeof StatusBar.setBackgroundColor).toBe("function");
-  });
-
   it("has setHidden", () => {
     expect(typeof StatusBar.setHidden).toBe("function");
   });

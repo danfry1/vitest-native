@@ -874,31 +874,53 @@ function resolveAnimatedStyle(style: any): any {
   return style;
 }
 
-// Collect every animated node reachable from a style (same traversal shape as
-// resolveAnimatedStyle) so the wrapper can subscribe to all of them.
-function collectAnimatedNodes(style: any, out: Set<AnimatedNode>) {
-  if (style instanceof AnimatedNode) {
-    out.add(style);
-    return;
-  }
-  if (Array.isArray(style)) {
-    for (const s of style) collectAnimatedNodes(s, out);
-    return;
-  }
-  if (style && typeof style === "object") {
-    for (const key of Object.keys(style)) collectAnimatedNodes(style[key], out);
-  }
+/** A plain object, as React Native's AnimatedObject has it: not a class's, not an element. */
+function isPlainObject(value: any): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || React.isValidElement(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
 }
 
-// Subscribe a component to every animated node in its style, re-rendering on
-// any change — the mock equivalent of real RN's createAnimatedComponent update
-// path (which forceUpdate's under the test renderer). Re-subscribes each render
-// because the style (and the nodes inside it) may be new objects every render.
-function useAnimatedStyleSubscription(style: any) {
+/** The animated nodes in `value`, as deep as React Native looks for them (AnimatedObject.js). */
+function collectAnimatedNodes(value: unknown, out: Set<AnimatedNode>, depth = 0) {
+  if (depth >= 5) return;
+  if (value instanceof AnimatedNode) out.add(value);
+  else if (Array.isArray(value))
+    for (const element of value) collectAnimatedNodes(element, out, depth + 1);
+  else if (isPlainObject(value))
+    for (const key of Object.keys(value)) collectAnimatedNodes(value[key], out, depth + 1);
+}
+
+/** `value` with the current value of each animated node in it. */
+function resolveAnimatedNodes(value: unknown, depth = 0): unknown {
+  if (depth >= 5) return value;
+  if (value instanceof AnimatedNode) return value.__getValue();
+  if (Array.isArray(value)) return value.map((element) => resolveAnimatedNodes(element, depth + 1));
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [key, resolveAnimatedNodes(inner, depth + 1)]),
+  );
+}
+
+/**
+ * `props` with the current values of the animated nodes in them, re-rendering when one
+ * changes: the mock equivalent of real RN's createAnimatedComponent update path (which
+ * forceUpdate's under the test renderer). Re-subscribes each render because the props (and
+ * the nodes inside them) may be new objects every render. A prop without nodes is passed on
+ * as it is, so a memoized component below does not re-render for it.
+ */
+function useAnimatedProps(props: Record<string, unknown>): Record<string, unknown> {
   const [, force] = React.useReducer((n: number) => n + 1, 0);
+  const nodes = new Set<AnimatedNode>();
+  const resolved: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(props)) {
+    const own = new Set<AnimatedNode>();
+    collectAnimatedNodes(value, own);
+    own.forEach((node) => nodes.add(node));
+    if (name === "style") resolved[name] = resolveAnimatedStyle(value);
+    else resolved[name] = own.size > 0 ? resolveAnimatedNodes(value) : value;
+  }
   React.useEffect(() => {
-    const nodes = new Set<AnimatedNode>();
-    collectAnimatedNodes(style, nodes);
     if (nodes.size === 0) return undefined;
     // Graph children (like real RN's attached views), so the subscription
     // survives a user's removeAllListeners() — and lazily attaches any
@@ -908,14 +930,13 @@ function useAnimatedStyleSubscription(style: any) {
       for (const node of nodes) node.__removeChild(force);
     };
   });
+  return resolved;
 }
 
-/** `component`, re-rendering with the current values of the animated nodes in its style. */
+/** `component`, rendered with the current values of the animated nodes in its props. */
 function animated(component: any, displayName: string, defaults?: object) {
   const Component = React.forwardRef((given: any, ref: any) => {
-    const props = { ...defaults, ...given };
-    useAnimatedStyleSubscription(props.style);
-    if (props.style !== undefined) props.style = resolveAnimatedStyle(props.style);
+    const props = useAnimatedProps({ ...defaults, ...given });
     return React.createElement(component, { ...props, ref });
   });
   Component.displayName = displayName;

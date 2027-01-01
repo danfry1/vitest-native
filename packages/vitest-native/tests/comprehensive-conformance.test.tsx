@@ -117,16 +117,10 @@ describe("StatusBar (conformance)", () => {
     expect(() => StatusBar.setHidden(true)).not.toThrow();
   });
 
-  it("setBackgroundColor is callable", () => {
-    expect(() => StatusBar.setBackgroundColor("#000")).not.toThrow();
-  });
-
-  it("setTranslucent is callable", () => {
-    expect(() => StatusBar.setTranslucent(true)).not.toThrow();
-  });
-
-  it("setNetworkActivityIndicatorVisible is callable", () => {
-    expect(() => StatusBar.setNetworkActivityIndicatorVisible(true)).not.toThrow();
+  it("has no setters for what React Native 0.87 stopped setting", () => {
+    expect(StatusBar).not.toHaveProperty("setBackgroundColor");
+    expect(StatusBar).not.toHaveProperty("setTranslucent");
+    expect(StatusBar).not.toHaveProperty("setNetworkActivityIndicatorVisible");
   });
 
   it("pushStackEntry returns the entry", () => {

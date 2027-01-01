@@ -2008,7 +2008,17 @@ probe("statusbar-entries", async () => {
     showHideTransition: "slide",
   });
   StatusBar.popStackEntry(second);
-  return { shown, first: fields(first), second: fields(second), height: StatusBar.currentHeight };
+  return {
+    shown,
+    first: fields(first),
+    second: fields(second),
+    keys: Object.keys(first).sort(),
+    setters: Object.keys(StatusBar)
+      .concat(Object.getOwnPropertyNames(StatusBar))
+      .filter((name, index, all) => /^set[A-Z]/.test(name) && all.indexOf(name) === index)
+      .sort(),
+    height: StatusBar.currentHeight,
+  };
 });
 
 probe("drawerlayoutandroid-on-ios", async () => {
@@ -2118,6 +2128,48 @@ probe("animated-lists", async () => {
     await cleanup();
   }
   return seen;
+});
+
+probe("animated-values-outside-style", async () => {
+  const seen: unknown[] = [];
+  const value = new Animated.Value(0.5);
+  const styleOf = (id: string): any =>
+    StyleSheet.flatten(screen.getByTestId(id).parent!.props.style);
+  await render(
+    <View>
+      <Animated.ScrollView contentContainerStyle={{ paddingTop: value }}>
+        <Text testID="content" />
+      </Animated.ScrollView>
+      <Animated.FlatList
+        data={people}
+        renderItem={row}
+        ListHeaderComponent={<Text testID="header" />}
+        ListHeaderComponentStyle={{ opacity: value }}
+      />
+    </View>,
+  );
+  const look = () => seen.push([styleOf("content").paddingTop, styleOf("header").opacity]);
+  look();
+  await act(() => value.setValue(0.9));
+  look();
+  return seen;
+});
+
+probe("inputaccessoryview-width", async () => {
+  const window = Dimensions.get("window");
+  const screenSize = Dimensions.get("screen");
+  await render(
+    <InputAccessoryView>
+      <Text testID="done" />
+    </InputAccessoryView>,
+  );
+  const width = () =>
+    (StyleSheet.flatten(screen.getByTestId("done").parent!.props.style) as any).width;
+  const before = width() === window.width;
+  await act(() => Dimensions.set({ window: { ...window, width: 800 }, screen: screenSize }));
+  const after = width();
+  await act(() => Dimensions.set({ window, screen: screenSize }));
+  return { before, after };
 });
 
 probe("scrollview-content", async () => {

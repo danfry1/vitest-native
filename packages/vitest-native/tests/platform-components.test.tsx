@@ -9,6 +9,7 @@ import {
   DrawerLayoutAndroid,
   InputAccessoryView,
   RefreshControl,
+  ScrollView,
   StatusBar,
   Text,
 } from "react-native";
@@ -90,13 +91,47 @@ it.each([
 });
 
 it.each([
-  ["0.86.0", true],
-  ["0.89.1", false],
-])("StatusBar entries under React Native %s: Android's colors %s", (version, colors) => {
-  const entry = buildReactNativeMock("ios", version).StatusBar.pushStackEntry({
-    backgroundColor: "red",
-  });
+  ["0.86.0", true, "RCTRefreshControl"],
+  ["0.87.0", false, "RCTRefreshControl"],
+  ["0.88.0", false, "PullToRefreshView"],
+])("under React Native %s: Android status bar colors %s, %s", async (version, colors, host) => {
+  const mock = buildReactNativeMock("ios", version);
+  const entry = mock.StatusBar.pushStackEntry({ backgroundColor: "red" });
   expect("backgroundColor" in entry).toBe(colors);
+  expect("setBackgroundColor" in mock.StatusBar).toBe(colors);
+  await render(<mock.RefreshControl testID="refresh" refreshing={false} />);
+  expect(screen.getByTestId("refresh").type).toBe(host);
+});
+
+it("a StatusBar keeps an entry while it is mounted", async () => {
+  const { rerender, unmount } = await render(<StatusBar hidden />);
+  expect(StatusBar.pushStackEntry).toHaveBeenCalledOnce();
+  await rerender(<StatusBar hidden={false} />);
+  const [[pushed]] = vi.mocked(StatusBar.replaceStackEntry).mock.calls;
+  expect(pushed).toMatchObject({ hidden: { value: true } });
+  await unmount();
+  const [[popped]] = vi.mocked(StatusBar.popStackEntry).mock.calls;
+  expect(popped).toMatchObject({ hidden: { value: false } });
+});
+
+it.each([
+  ["ios", "RCTScrollView", undefined, { margin: 1, padding: 2 }],
+  ["android", "AndroidSwipeRefreshLayout", { margin: 1 }, { padding: 2 }],
+] as const)("a refresh control on %s: the outer host is %s", async (os, outer, around, inner) => {
+  setPlatform(os);
+  await render(
+    <ScrollView
+      testID="scroll"
+      style={{ margin: 1, padding: 2 }}
+      refreshControl={<RefreshControl testID="refresh" refreshing={false} />}
+    >
+      <Text>body</Text>
+    </ScrollView>,
+  );
+  expect((screen.toJSON() as any).type).toBe(outer);
+  expect(screen.getByTestId("refresh").props.style).toEqual(around);
+  expect(screen.getByTestId("scroll").props.style).toEqual(inner);
+  expect(screen.getByText("body")).toBeTruthy();
 });
 
 it("an animated list keeps its value's style, its ref and its items", async () => {

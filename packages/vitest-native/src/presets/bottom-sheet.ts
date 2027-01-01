@@ -350,8 +350,8 @@ export function bottomSheet(): Preset {
 
           const BottomSheet = container("BottomSheet", sheetMethods);
           // One component: a scrollable from useBottomSheetScrollableCreator renders it too.
-          const BottomSheetScrollView = createScrollViewMock(React);
           const getOS = () => activeReactNative().Platform.OS;
+          const BottomSheetScrollView = createScrollViewMock(React, getOS);
           const VirtualizedList = createVirtualizedListMock(React, {
             ScrollView: BottomSheetScrollView,
             getOS,
@@ -427,7 +427,7 @@ export function bottomSheet(): Preset {
               animatedContentHeight: { value: 0 },
               handleContentLayout: vi.fn(),
             }),
-            createBottomSheetScrollableComponent: vi.fn(() => createScrollViewMock(React)),
+            createBottomSheetScrollableComponent: vi.fn(() => createScrollViewMock(React, getOS)),
             enableLogging: vi.fn(),
             ...constants,
             ...bottomSheetAdditions(React, BottomSheetScrollView),

@@ -4,9 +4,10 @@ import { hostComponent } from "../host.js";
 /** A view above the iOS keyboard. Empty, or on Android, it renders nothing. */
 export function createInputAccessoryViewMock(
   getOS: () => string = () => "ios",
-  getWidth: () => number = () => 390,
+  useWidth: () => number = () => 390,
 ) {
   function InputAccessoryView({ children, style, nativeID, backgroundColor }: any) {
+    const width = useWidth();
     if (getOS() !== "ios") {
       console.warn("<InputAccessoryView> is only supported on iOS.");
       return null;
@@ -17,7 +18,7 @@ export function createInputAccessoryViewMock(
       { style: [style, { position: "absolute" }], nativeID, backgroundColor },
       React.createElement(
         hostComponent("SafeAreaView"),
-        { style: [{ flex: 1 }, { width: getWidth() }] },
+        { style: [{ flex: 1 }, { width }] },
         children,
       ),
     );

@@ -1,3 +1,4 @@
+import React from "react";
 import { vi } from "vitest";
 import { mockFn } from "../mock-fn.js";
 
@@ -21,25 +22,47 @@ function stackEntry(props: any, hasAndroidColors: boolean) {
   };
 }
 
-/** `hasAndroidColors`: React Native before 0.88, whose entries carry the props it removed. */
+/**
+ * Sets the device's status bar and renders nothing. `hasAndroidColors` is React Native
+ * before 0.87, which could set the bar's colors, translucency and activity indicator.
+ */
 export function createStatusBarMock(getOS: () => string = () => "ios", hasAndroidColors = false) {
-  /** Sets the device's status bar, and renders nothing. */
-  function StatusBar(_props: any) {
-    return null;
+  const entryOf = (props: any) => stackEntry(props, hasAndroidColors);
+
+  class StatusBar extends React.Component<any> {
+    static displayName = "StatusBar";
+    static setBarStyle = mockFn();
+    static setHidden = mockFn();
+    static pushStackEntry = vi.fn((props: any) => entryOf(props));
+    static popStackEntry = mockFn();
+    static replaceStackEntry = vi.fn((_entry: any, props: any) => entryOf(props));
+    // The edge of a vertical status bar (React Native 0.89), which most devices do not have.
+    static getVerticalBarEdgeIOS = vi.fn((): "leading" | "trailing" | null => null);
+
+    _stackEntry: unknown = null;
+
+    componentDidMount() {
+      this._stackEntry = StatusBar.pushStackEntry(this.props);
+    }
+
+    componentDidUpdate() {
+      this._stackEntry = StatusBar.replaceStackEntry(this._stackEntry, this.props);
+    }
+
+    componentWillUnmount() {
+      StatusBar.popStackEntry(this._stackEntry);
+    }
+
+    render() {
+      return null;
+    }
   }
-  StatusBar.displayName = "StatusBar";
-  StatusBar.setBarStyle = mockFn();
-  StatusBar.setBackgroundColor = mockFn();
-  StatusBar.setHidden = mockFn();
-  StatusBar.setNetworkActivityIndicatorVisible = mockFn();
-  StatusBar.setTranslucent = mockFn();
-  StatusBar.pushStackEntry = vi.fn((props: any) => stackEntry(props, hasAndroidColors));
-  StatusBar.popStackEntry = mockFn();
-  StatusBar.replaceStackEntry = vi.fn((_entry: any, props: any) =>
-    stackEntry(props, hasAndroidColors),
-  );
-  // The edge of a vertical status bar (React Native 0.89), which most devices do not have.
-  StatusBar.getVerticalBarEdgeIOS = vi.fn((): "leading" | "trailing" | null => null);
+  if (hasAndroidColors)
+    Object.assign(StatusBar, {
+      setBackgroundColor: mockFn(),
+      setNetworkActivityIndicatorVisible: mockFn(),
+      setTranslucent: mockFn(),
+    });
   // Android only. It follows setPlatform() until a test sets a height of its own.
   Object.defineProperty(StatusBar, "currentHeight", {
     configurable: true,

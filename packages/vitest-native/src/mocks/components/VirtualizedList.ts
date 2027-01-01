@@ -51,8 +51,8 @@ const scrollEvents: ScrollEventName[] = [
 export function createVirtualizedListMock(
   React: ReactModule,
   {
-    ScrollView = createScrollViewMock(React),
     getOS = () => "ios",
+    ScrollView = createScrollViewMock(React, getOS),
     RefreshControl = createRefreshControlMock(React, getOS),
   }: Partial<ListParts> = {},
 ): React.ComponentClass<any> {

@@ -4,6 +4,7 @@ import { hosts } from "../host-classes.js";
 export function createRefreshControlMock(
   React: typeof import("react"),
   getOS: () => string = () => "ios",
+  iosHost = "PullToRefreshView",
 ): React.ComponentClass<any> {
   const { hostComponent } = hosts(React);
   return class RefreshControl extends React.Component<any> {
@@ -18,7 +19,7 @@ export function createRefreshControlMock(
       const ios = { tintColor, titleColor, title };
       const own = getOS() === "ios" ? ios : android;
       return React.createElement(
-        hostComponent(getOS() === "ios" ? "PullToRefreshView" : "AndroidSwipeRefreshLayout"),
+        hostComponent(getOS() === "ios" ? iosHost : "AndroidSwipeRefreshLayout"),
         {
           ...rest,
           ...Object.fromEntries(Object.entries(own).filter(([name]) => name in this.props)),
