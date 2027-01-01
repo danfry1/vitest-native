@@ -66,6 +66,7 @@ it("tells the mocks written with an async function from the others", () => {
   const code = `
     // vi.mock("commented-out", async () => ({}));
     /* vi.mock("commented-out-too", async () => ({})); */
+    const quotes = text.replace(/["'\`]/g, "").replace(/\\/*$/, "");
     const text = 'vi.mock("in-a-string", async () => ({}))';
     vi.mock("arrow", async (importOriginal) => ({ ...(await importOriginal()) }));
     __vi_import_0__.vi.mock('no-parameters', async () => ({}));
@@ -93,4 +94,12 @@ it("tells the mocks written with an async function from the others", () => {
     "by-name": false,
     both: false,
   });
+});
+
+it("scans a long comment inside a call in linear time", () => {
+  const banner = `${"/".repeat(5000)}\n${"/* a */".repeat(5000)}`;
+  const started = performance.now();
+  expect(factoryMocksIn(`vi.doMock(${banner} name, async () => ({}));`).size).toBe(0);
+  expect(factoryMocksIn(`vi.doMock(${banner} "x", async () => ({}));`).get("x")).toBe(true);
+  expect(performance.now() - started).toBeLessThan(5000);
 });

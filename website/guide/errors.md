@@ -191,7 +191,7 @@ With [`experimental.nodeMocks`](/guide/plugin-options#experimental) on (or `owne
 
 With Vitest 5.1, when a test imports an installed package, the mocks that its declared dependencies (and theirs) can reach are built first: one with an `async` function as its factory, an automock or a `__mocks__` file. A synchronous factory runs when the module is required. So the reason is one of:
 
-- a mock that could not be built first: the package does not declare the dependency, the factory returns a promise without being an `async` function, the factory imports the package that is waiting for it, or the run uses Vitest 5.0;
+- a mock that could not be built first: the package does not declare the dependency, the factory returns a promise without being an `async` function, the same file also mocks the module with a synchronous factory, the mock's factory or `__mocks__` file imports something that was already loading, such as the package that is waiting for it, or the run uses Vitest 5.0;
 - building the mock failed, with the error it failed with;
 - a `vi.doMock` or `vi.doUnmock`, which Vitest applies only on the test's next import;
 - a package that Vite and Node resolve to different files.
