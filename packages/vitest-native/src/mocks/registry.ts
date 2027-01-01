@@ -41,7 +41,7 @@ import { createKeyboardMock } from "./apis/Keyboard.js";
 import { createBackHandlerMock } from "./apis/BackHandler.js";
 import { createVibrationMock } from "./apis/Vibration.js";
 import { createPermissionsAndroidMock } from "./apis/PermissionsAndroid.js";
-import { createAppearanceMock } from "./apis/Appearance.js";
+import { createAppearanceMock, resolveColorScheme } from "./apis/Appearance.js";
 import { createPixelRatioMock } from "./apis/PixelRatio.js";
 import { createLayoutAnimationMock } from "./apis/LayoutAnimation.js";
 import { createClipboardMock } from "./apis/Clipboard.js";
@@ -65,7 +65,10 @@ import { createUseWindowDimensionsMock } from "./apis/useWindowDimensions.js";
 import { createNativeModulesMock } from "./native/NativeModules.js";
 import { createTurboModuleRegistryMock } from "./native/TurboModuleRegistry.js";
 import { createUIManagerMock } from "./native/UIManager.js";
-import { createNativeEventEmitterMock } from "./native/NativeEventEmitter.js";
+import {
+  createEventEmitterMock,
+  createNativeEventEmitterMock,
+} from "./native/NativeEventEmitter.js";
 import { createNativeComponentRegistryMock } from "./native/NativeComponentRegistry.js";
 import { createRequireNativeComponentMock } from "./native/requireNativeComponent.js";
 
@@ -373,6 +376,7 @@ export {
   createNativeModulesMock,
   createTurboModuleRegistryMock,
   createUIManagerMock,
+  createEventEmitterMock,
   createNativeEventEmitterMock,
   createNativeComponentRegistryMock,
   createRequireNativeComponentMock,
@@ -388,6 +392,8 @@ export function buildReactNativeMock(
   platform: "ios" | "android" = "ios",
   reactNativeVersion?: string,
 ) {
+  const events = createDeviceEventEmitterMock();
+  const getOS = () => mock.Platform.OS;
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),
@@ -421,28 +427,28 @@ export function buildReactNativeMock(
     StyleSheet: createStyleSheetMock(() => mock.Dimensions.get("window").scale),
     Animated: createAnimatedMock(),
     Alert: createAlertMock(),
-    Linking: createLinkingMock(),
-    AppState: createAppStateMock(),
-    Keyboard: createKeyboardMock(),
-    BackHandler: createBackHandlerMock(),
+    Linking: createLinkingMock(events, getOS),
+    AppState: createAppStateMock(events),
+    Keyboard: createKeyboardMock(events),
+    BackHandler: createBackHandlerMock(events, getOS),
     Vibration: createVibrationMock(),
-    PermissionsAndroid: createPermissionsAndroidMock(),
+    PermissionsAndroid: createPermissionsAndroidMock(getOS),
     Appearance: createAppearanceMock(),
     PixelRatio: undefined as any, // set below after Dimensions is available
     LayoutAnimation: createLayoutAnimationMock(),
     Clipboard: createClipboardMock(),
-    Share: createShareMock(),
-    AccessibilityInfo: createAccessibilityInfoMock(),
+    Share: createShareMock(getOS),
+    AccessibilityInfo: createAccessibilityInfoMock(events, getOS),
     InteractionManager: createInteractionManagerMock(),
     // Top-level export since RN 0.87 (weekly compat canary, issue #179).
     AssetRegistry: createAssetRegistryMock(),
     PanResponder: createPanResponderMock(),
-    ToastAndroid: createToastAndroidMock(),
+    ToastAndroid: createToastAndroidMock(getOS),
     ActionSheetIOS: createActionSheetIOSMock(),
     LogBox: createLogBoxMock(),
     Easing: createEasingMock(),
     I18nManager: createI18nManagerMock(),
-    DeviceEventEmitter: createDeviceEventEmitterMock(),
+    DeviceEventEmitter: events,
     // Hooks React Native exports from 0.89.
     useAppState: createUseAppStateMock(() => mock.AppState),
     useVerticalBarEdgeIOS: createUseVerticalBarEdgeIOSMock(() => mock),
@@ -453,10 +459,11 @@ export function buildReactNativeMock(
     NativeModules: createNativeModulesMock(),
     TurboModuleRegistry: createTurboModuleRegistryMock(),
     UIManager: createUIManagerMock(),
-    NativeEventEmitter: createNativeEventEmitterMock(),
-    NativeAppEventEmitter: createDeviceEventEmitterMock(),
+    NativeEventEmitter: createNativeEventEmitterMock(events),
+    // The same emitter under its older name, as in React Native.
+    NativeAppEventEmitter: events,
     // Generic event emitter base class (top-level export since RN 0.86)
-    EventEmitter: createNativeEventEmitterMock(),
+    EventEmitter: createEventEmitterMock(),
     NativeComponentRegistry: createNativeComponentRegistryMock(),
     requireNativeComponent: createRequireNativeComponentMock(),
 
@@ -531,19 +538,26 @@ export function buildReactNativeMock(
 
   // Wire Appearance.setColorScheme → useColorScheme so dark mode propagates
   const origSetColorScheme = mock.Appearance.setColorScheme;
-  mock.Appearance.setColorScheme = vi.fn((scheme: "light" | "dark") => {
+  mock.Appearance.setColorScheme = vi.fn((scheme: string) => {
     origSetColorScheme(scheme);
-    mock.useColorScheme._setScheme(scheme);
+    mock.useColorScheme._setScheme(resolveColorScheme(scheme));
   });
 
   // Wire Dimensions.set → useWindowDimensions so responsive layouts propagate
   const origDimensionsSet = mock.Dimensions.set;
   mock.Dimensions.set = vi.fn((dims: any) => {
     origDimensionsSet(dims);
-    if (dims.window) {
-      mock.useWindowDimensions._setDimensions(dims.window);
+    if (dims.window || dims.windowPhysicalPixels) {
+      mock.useWindowDimensions._setDimensions(mock.Dimensions.get("window"));
     }
   });
+
+  // What the device reports, as React Native hears it.
+  events._observe("appearanceChanged", ({ colorScheme }) => {
+    origSetColorScheme(colorScheme);
+    mock.useColorScheme._setScheme(resolveColorScheme(colorScheme));
+  });
+  events._observe("didUpdateDimensions", (update) => mock.Dimensions.set(update));
 
   // Set default to self for `import RN from 'react-native'` compat
   mock.default = mock;

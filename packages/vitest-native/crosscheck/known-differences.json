@@ -33,5 +33,20 @@
     "area": "InteractionManager.runAfterInteractions timing",
     "difference": "The mock runs the task synchronously, during the runAfterInteractions() call. Real React Native defers it, so it has not run when the call returns and has run a tick later. Both run it exactly once.",
     "why": "A test asserting on the result immediately after the call passes under the mock engine and fails under the native one. Awaiting a tick, or asserting through findBy* queries, works under both. Making the mock defer would match React Native and Jest but breaks suites written against the synchronous behaviour, so it is disclosed rather than changed."
+  },
+  {
+    "area": "Answers that come from a device",
+    "difference": "Where React Native asks the device and there is none, the mock answers as a working device would. Share.share() resolves to sharedAction, Linking.canOpenURL() to true, and on Android PermissionsAndroid grants every request; Clipboard returns the string last set. Under engine:native these are dismissedAction, false, undefined and an empty string, because no native module is there to answer. ToastAndroid's duration and gravity constants have Android's values on both platforms, where React Native has zeros on iOS.",
+    "why": "Neither answer is a device's, so there is nothing to compare. Set the answer a test depends on, for example with vi.mocked(Linking.canOpenURL).mockResolvedValue(false). What both engines are checked on is the arguments these calls refuse."
+  },
+  {
+    "area": "Appearance.setColorScheme() and listeners",
+    "difference": "The mock updates useColorScheme and calls Appearance's change listeners as soon as setColorScheme() is called. Real React Native changes the value getColorScheme() returns, and tells hooks and listeners when the device then reports appearanceChanged, which never comes under Node.",
+    "why": "On a device the report follows the call, so the mock shows the end result. To change the scheme under either engine, use setColorScheme from vitest-native/helpers, or send appearanceChanged through DeviceEventEmitter."
+  },
+  {
+    "area": "new NativeEventEmitter() without a native module",
+    "difference": "On iOS, React Native throws when NativeEventEmitter is given no module. The mock accepts it.",
+    "why": "A library passes its own native module, which a suite may not have mocked. Throwing would stop the suite at import, before the test that cares could say so."
   }
 ]

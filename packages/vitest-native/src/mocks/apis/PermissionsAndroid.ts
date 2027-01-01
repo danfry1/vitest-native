@@ -1,14 +1,27 @@
 import { vi } from "vitest";
 
-export function createPermissionsAndroidMock() {
-  return {
+export function createPermissionsAndroidMock(getOS: () => string) {
+  // Off Android, React Native warns and answers as if the permission were refused.
+  const unavailable = () => {
+    if (getOS() === "android") return false;
+    console.warn('"PermissionsAndroid" module works only for Android platform.');
+    return true;
+  };
+  const deprecated = (name: string, instead: string) =>
+    console.warn(
+      `"PermissionsAndroid.${name}" is deprecated. Use "PermissionsAndroid.${instead}" instead`,
+    );
+  const mock = {
     PERMISSIONS: {
       ACCEPT_HANDOVER: "android.permission.ACCEPT_HANDOVER",
       ACCESS_BACKGROUND_LOCATION: "android.permission.ACCESS_BACKGROUND_LOCATION",
       ACCESS_COARSE_LOCATION: "android.permission.ACCESS_COARSE_LOCATION",
       ACCESS_FINE_LOCATION: "android.permission.ACCESS_FINE_LOCATION",
+      ACCESS_LOCAL_NETWORK: "android.permission.ACCESS_LOCAL_NETWORK",
       ACCESS_MEDIA_LOCATION: "android.permission.ACCESS_MEDIA_LOCATION",
       ACTIVITY_RECOGNITION: "android.permission.ACTIVITY_RECOGNITION",
+      ADD_VOICEMAIL: "com.android.voicemail.permission.ADD_VOICEMAIL",
+      ANSWER_PHONE_CALLS: "android.permission.ANSWER_PHONE_CALLS",
       BLUETOOTH_ADVERTISE: "android.permission.BLUETOOTH_ADVERTISE",
       BLUETOOTH_CONNECT: "android.permission.BLUETOOTH_CONNECT",
       BLUETOOTH_SCAN: "android.permission.BLUETOOTH_SCAN",
@@ -27,34 +40,48 @@ export function createPermissionsAndroidMock() {
       READ_MEDIA_AUDIO: "android.permission.READ_MEDIA_AUDIO",
       READ_MEDIA_IMAGES: "android.permission.READ_MEDIA_IMAGES",
       READ_MEDIA_VIDEO: "android.permission.READ_MEDIA_VIDEO",
+      READ_MEDIA_VISUAL_USER_SELECTED: "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
       READ_PHONE_NUMBERS: "android.permission.READ_PHONE_NUMBERS",
       READ_PHONE_STATE: "android.permission.READ_PHONE_STATE",
       READ_SMS: "android.permission.READ_SMS",
+      READ_VOICEMAIL: "com.android.voicemail.permission.READ_VOICEMAIL",
       RECEIVE_MMS: "android.permission.RECEIVE_MMS",
       RECEIVE_SMS: "android.permission.RECEIVE_SMS",
       RECEIVE_WAP_PUSH: "android.permission.RECEIVE_WAP_PUSH",
       RECORD_AUDIO: "android.permission.RECORD_AUDIO",
       SEND_SMS: "android.permission.SEND_SMS",
       USE_SIP: "android.permission.USE_SIP",
+      UWB_RANGING: "android.permission.UWB_RANGING",
       WRITE_CALENDAR: "android.permission.WRITE_CALENDAR",
       WRITE_CALL_LOG: "android.permission.WRITE_CALL_LOG",
       WRITE_CONTACTS: "android.permission.WRITE_CONTACTS",
       WRITE_EXTERNAL_STORAGE: "android.permission.WRITE_EXTERNAL_STORAGE",
+      WRITE_VOICEMAIL: "com.android.voicemail.permission.WRITE_VOICEMAIL",
     },
     RESULTS: {
       GRANTED: "granted" as const,
       DENIED: "denied" as const,
       NEVER_ASK_AGAIN: "never_ask_again" as const,
     },
-    check: vi.fn(() => Promise.resolve(true)),
-    request: vi.fn(() => Promise.resolve("granted")),
+    check: vi.fn(() => Promise.resolve(!unavailable())),
+    request: vi.fn((_permission: string, _rationale?: unknown) =>
+      Promise.resolve(unavailable() ? "denied" : "granted"),
+    ),
     requestMultiple: vi.fn((permissions: string[]) =>
       Promise.resolve(
-        permissions.reduce(
-          (acc: Record<string, string>, p: string) => ({ ...acc, [p]: "granted" }),
-          {},
-        ),
+        unavailable() ? {} : Object.fromEntries(permissions.map((p) => [p, "granted"])),
       ),
     ),
+    // The deprecated names, which answer with a boolean.
+    checkPermission: vi.fn(async () => {
+      deprecated("checkPermission", "check");
+      return !unavailable();
+    }),
+    requestPermission: vi.fn(async (permission: string, rationale?: unknown): Promise<boolean> => {
+      deprecated("requestPermission", "request");
+      if (unavailable()) return false;
+      return (await mock.request(permission, rationale)) === "granted";
+    }),
   };
+  return mock;
 }

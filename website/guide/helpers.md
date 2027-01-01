@@ -73,7 +73,7 @@ extendPresetMock('expo-constants', {
 
 ## `resetAllMocks()`
 
-Reset plugin-controlled state and clear all spies. Under the mock engine that restores the mock's defaults (iOS, 390×844, light mode). Under the native engine it restores the configured platform's initial dimensions and colour scheme. Both engines reset active preset stores and undo `mockNativeModule` and `extendPresetMock` calls. Call it in an `afterEach` to keep tests isolated:
+Reset plugin-controlled state and clear all spies. Under the mock engine that restores the configured platform and the mock's defaults (390×844, light mode). Under the native engine it restores the configured platform's initial dimensions and colour scheme. Both engines reset active preset stores and undo `mockNativeModule` and `extendPresetMock` calls. Call it in an `afterEach` to keep tests isolated:
 
 ```ts
 import { afterEach } from 'vitest'
@@ -82,7 +82,21 @@ import { resetAllMocks } from 'vitest-native/helpers'
 afterEach(() => resetAllMocks())
 ```
 
-Under the mock engine this also resets the Keyboard and AppState state described below.
+Under the mock engine this also resets the Keyboard and AppState state described below, and removes listeners added through `DeviceEventEmitter`, `Keyboard`, `AppState` and `BackHandler`. Other listeners stay, such as one a module adds through its own `NativeEventEmitter` at import.
+
+## Events from the device
+
+A native module reports to JavaScript through `DeviceEventEmitter`. Send the event there and everything that listens for it hears it, under both engines: your own `NativeEventEmitter`, and React Native's `Keyboard`, `AppState`, `Linking`, `Appearance` and `AccessibilityInfo`.
+
+```tsx
+import { DeviceEventEmitter } from 'react-native'
+import { act } from '@testing-library/react-native'
+
+await act(() => DeviceEventEmitter.emit('url', { url: 'myapp://orders/1' }))
+await act(() => DeviceEventEmitter.emit('appStateDidChange', { app_state: 'background' }))
+```
+
+Wrap it in `act` when a mounted component updates in response.
 
 ## Keyboard & AppState helpers
 

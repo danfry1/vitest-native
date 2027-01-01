@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act as rnAct } from '@testing-library/react-native';
 import { resetAllMocks, mockNativeModule, setPlatform, setDimensions, setColorScheme } from 'vitest-native/helpers';
 import {
@@ -499,6 +499,9 @@ describe('Vibration API', () => {
 // ---------------------------------------------------------------------------
 
 describe('PermissionsAndroid API', () => {
+  beforeEach(() => setPlatform('android'));
+  afterEach(() => setPlatform('ios'));
+
   it('request()', async () => {
     const result = await PermissionsAndroid.request('camera' as any);
     expect(result).toBe('granted');
@@ -652,6 +655,9 @@ describe('PanResponder API', () => {
 // ---------------------------------------------------------------------------
 
 describe('ToastAndroid API', () => {
+  beforeEach(() => setPlatform('android'));
+  afterEach(() => setPlatform('ios'));
+
   it('show()', () => {
     ToastAndroid.show('Hello', ToastAndroid.SHORT);
     expect(ToastAndroid.show).toHaveBeenCalledWith('Hello', 0);

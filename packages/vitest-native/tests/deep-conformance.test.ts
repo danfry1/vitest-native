@@ -251,11 +251,11 @@ describe("BackHandler (conformance)", () => {
     expect(() => BackHandler.exitApp()).not.toThrow();
   });
 
-  it("ignores non-hardwareBackPress events", () => {
-    const handler = vi.fn(() => false);
-    BackHandler.addEventListener("other", handler);
+  it("registers a handler under either of the event's names, as React Native does", () => {
+    const handler = vi.fn(() => true);
+    BackHandler.addEventListener("backPress", handler);
     (BackHandler as any)._simulateBackPress();
-    expect(handler).not.toHaveBeenCalled();
+    expect(handler).toHaveBeenCalledOnce();
   });
 });
 
@@ -408,16 +408,8 @@ describe("Keyboard (conformance)", () => {
     expect(hide).toHaveBeenCalledOnce();
   });
 
-  it("removeAllListeners() clears everything", () => {
-    const show = vi.fn();
-    const hide = vi.fn();
-    Keyboard.addListener("keyboardDidShow", show);
-    Keyboard.addListener("keyboardDidHide", hide);
-    Keyboard.removeAllListeners();
-    (Keyboard as any)._show();
-    (Keyboard as any)._hide();
-    expect(show).not.toHaveBeenCalled();
-    expect(hide).not.toHaveBeenCalled();
+  it("removeAllListeners() without an event throws, as React Native's does", () => {
+    expect(() => Keyboard.removeAllListeners()).toThrow("requires a non-null argument");
   });
 
   it("scheduleLayoutAnimation is callable", () => {

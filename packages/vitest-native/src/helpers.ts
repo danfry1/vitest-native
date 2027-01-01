@@ -228,18 +228,11 @@ export function resetAllMocks(): void {
   const mock = getMock();
   clearMockFns(mock);
 
-  // Reset Platform
-  mock.Platform.OS = "ios";
-  mock.Platform.Version = "17.0";
-
-  // Every mock exposing `_reset` — Dimensions, Appearance, Keyboard, AppState,
+  // Every mock exposing `_reset` — Platform, Dimensions, Appearance, Keyboard, AppState,
   // BackHandler, I18nManager and the event emitters — in one sweep.
   //
-  // This was a hand-maintained list of seven, and it had already fallen behind:
-  // NativeAppEventEmitter is a SECOND emitter instance (the registry builds one per
-  // name, so it is not the DeviceEventEmitter object), and nothing reset it. A
-  // listener registered on it survived resetAllMocks and fired in the next test.
-  // Enumerating instead means a stateful mock added later is covered on arrival.
+  // Enumerating, rather than listing them by hand, means a stateful mock added later
+  // is covered on arrival.
   for (const value of Object.values(mock)) {
     const candidate = value as { _reset?: unknown } | null;
     if (candidate && typeof candidate === "object" && typeof candidate._reset === "function") {

@@ -7,10 +7,18 @@
  *          ActionSheetIOS, Pressable accessibility merging.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen } from "@testing-library/react-native";
-import { PermissionsAndroid, NativeEventEmitter, ActionSheetIOS, Pressable } from "react-native";
+import {
+  ActionSheetIOS,
+  DeviceEventEmitter,
+  NativeEventEmitter,
+  PermissionsAndroid,
+  Pressable,
+} from "react-native";
+
+import { setPlatform } from "../src/helpers.js";
 
 // Access internals via the registry for non-exported mocks
 import {
@@ -42,26 +50,41 @@ describe("PermissionsAndroid (conformance)", () => {
     expect(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN).toBe("never_ask_again");
   });
 
-  it("check resolves to true", async () => {
-    const result = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
-    expect(result).toBe(true);
-  });
+  describe("on Android", () => {
+    beforeEach(() => setPlatform("android"));
+    afterEach(() => setPlatform("ios"));
 
-  it("request resolves to 'granted'", async () => {
-    const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
-    expect(result).toBe("granted");
-  });
-
-  it("requestMultiple resolves with all permissions granted", async () => {
-    const perms = [
-      PermissionsAndroid.PERMISSIONS.CAMERA,
-      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-    ];
-    const result = await PermissionsAndroid.requestMultiple(perms);
-    expect(result).toEqual({
-      "android.permission.CAMERA": "granted",
-      "android.permission.RECORD_AUDIO": "granted",
+    it("check resolves to true", async () => {
+      const result = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+      expect(result).toBe(true);
     });
+
+    it("request resolves to 'granted'", async () => {
+      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
+      expect(result).toBe("granted");
+    });
+
+    it("requestMultiple resolves with all permissions granted", async () => {
+      const perms = [
+        PermissionsAndroid.PERMISSIONS.CAMERA,
+        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+      ];
+      const result = await PermissionsAndroid.requestMultiple(perms);
+      expect(result).toEqual({
+        "android.permission.CAMERA": "granted",
+        "android.permission.RECORD_AUDIO": "granted",
+      });
+    });
+  });
+
+  it("warns and refuses off Android, as React Native does", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { CAMERA } = PermissionsAndroid.PERMISSIONS;
+    expect(await PermissionsAndroid.check(CAMERA)).toBe(false);
+    expect(await PermissionsAndroid.request(CAMERA)).toBe("denied");
+    expect(await PermissionsAndroid.requestMultiple([CAMERA])).toEqual({});
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
   });
 
   it("PERMISSIONS has all expected keys", () => {
@@ -79,6 +102,9 @@ describe("PermissionsAndroid (conformance)", () => {
 // ---------------------------------------------------------------------------
 
 describe("NativeEventEmitter lifecycle (conformance)", () => {
+  // Every instance listens on the one device emitter, so listeners outlive the instance.
+  beforeEach(() => DeviceEventEmitter.removeAllListeners());
+
   it("emit fires listener with args", () => {
     const emitter = new NativeEventEmitter();
     const handler = vi.fn();
@@ -123,17 +149,9 @@ describe("NativeEventEmitter lifecycle (conformance)", () => {
     expect(b).toHaveBeenCalledOnce();
   });
 
-  it("removeAllListeners() clears everything", () => {
+  it("removeAllListeners() without an event throws, as React Native's does", () => {
     const emitter = new NativeEventEmitter();
-    const a = vi.fn();
-    const b = vi.fn();
-    emitter.addListener("x", a);
-    emitter.addListener("y", b);
-    emitter.removeAllListeners();
-    emitter.emit("x");
-    emitter.emit("y");
-    expect(a).not.toHaveBeenCalled();
-    expect(b).not.toHaveBeenCalled();
+    expect(() => emitter.removeAllListeners()).toThrow("requires a non-null argument");
   });
 
   it("listenerCount returns correct count", () => {
@@ -149,7 +167,7 @@ describe("NativeEventEmitter lifecycle (conformance)", () => {
     expect(() => emitter.emit("noListeners")).not.toThrow();
   });
 
-  it("different instances have separate listener sets", () => {
+  it("an event reaches the listeners of every instance", () => {
     const e1 = new NativeEventEmitter();
     const e2 = new NativeEventEmitter();
     const h1 = vi.fn();
@@ -158,7 +176,7 @@ describe("NativeEventEmitter lifecycle (conformance)", () => {
     e2.addListener("evt", h2);
     e1.emit("evt");
     expect(h1).toHaveBeenCalledOnce();
-    expect(h2).not.toHaveBeenCalled();
+    expect(h2).toHaveBeenCalledOnce();
   });
 });
 

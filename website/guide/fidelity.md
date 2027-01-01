@@ -13,7 +13,7 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 
 ## Summary
 
-- **118 / 118 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
+- **139 / 139 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
 - CI runs the same corpus across **React Native 0.86–0.89** on every commit to main.
 - Per-version results straight from the CI matrix: [Fidelity Matrix](/guide/fidelity-matrix).
 - Reproduce it yourself: `bun run crosscheck`.
@@ -21,11 +21,11 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 ### What this number covers
 
 A matching probe count says how many comparisons pass, not how much of the mock they
-reach. The corpus reaches 11 of 30 mocked APIs and 17 of 24 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
+reach. The corpus reaches 24 of 30 mocked APIs and 17 of 24 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
 
 Not reached by any probe:
 
-- APIs: AccessibilityInfo, ActionSheetIOS, Alert, AppState, Appearance, AssetRegistry, BackHandler, Clipboard, Keyboard, Linking, LogBox, PermissionsAndroid, Share, ToastAndroid, Vibration, useAppState, useColorScheme, useVerticalBarEdgeIOS, useWindowDimensions
+- APIs: Alert, AssetRegistry, Clipboard, LogBox, useAppState, useVerticalBarEdgeIOS
 - Components: DrawerLayoutAndroid, ImageBackground, InputAccessoryView, RefreshControl, SafeAreaView, StatusBar, VirtualizedList
 
 The `native` engine needs no cross-check — it *is* real React Native.
@@ -40,8 +40,11 @@ across both engines.
 | --- | --- |
 | `a11y-role` | ✅ match |
 | `a11y-state-disabled` | ✅ match |
+| `accessibility-info-events` | ✅ match |
+| `accessibility-info-queries` | ✅ match |
 | `accessibility-label-read` | ✅ match |
 | `accessibility-value` | ✅ match |
+| `action-sheet-arguments` | ✅ match |
 | `activityindicator-renders` | ✅ match |
 | `animated-image-renders` | ✅ match |
 | `animated-interpolation-live-style` | ✅ match |
@@ -52,12 +55,19 @@ across both engines.
 | `animated-transform-live-style` | ✅ match |
 | `animated-value-initial-style` | ✅ match |
 | `animated-view-renders` | ✅ match |
+| `app-state-events` | ✅ match |
+| `app-state-unknown-event` | ✅ match |
 | `asset-resolve-source` | ✅ match |
+| `back-handler-on-ios` | ✅ match |
 | `button-renders-title` | ✅ match |
 | `button-userpress` | ✅ match |
+| `color-scheme-hook-follows-the-device` | ✅ match |
+| `color-scheme-unspecified` | ✅ match |
 | `composite-text-match` | ✅ match |
 | `controlled-textinput-rerender` | ✅ match |
 | `device-event-emitter` | ✅ match |
+| `device-event-listener-edges` | ✅ match |
+| `dimensions-event-in-physical-pixels` | ✅ match |
 | `dimensions-window` | ✅ match |
 | `disabled-Button-android` | ✅ match |
 | `disabled-Button-ios` | ✅ match |
@@ -100,8 +110,12 @@ across both engines.
 | `hunt-textinput-maxlength` | ✅ match |
 | `i18nmanager-isrtl` | ✅ match |
 | `image-render` | ✅ match |
+| `keyboard-events` | ✅ match |
 | `keyboardavoidingview-children` | ✅ match |
 | `layout-animation-presets` | ✅ match |
+| `linking-arguments` | ✅ match |
+| `linking-url-event` | ✅ match |
+| `listener-that-is-not-a-function` | ✅ match |
 | `matcher-checked-switch` | ✅ match |
 | `matcher-contains-element` | ✅ match |
 | `matcher-disabled-enabled` | ✅ match |
@@ -111,8 +125,10 @@ across both engines.
 | `matcher-style` | ✅ match |
 | `matcher-text-content` | ✅ match |
 | `modal-visible-children` | ✅ match |
+| `native-event-emitter-shares-device-events` | ✅ match |
 | `nested-text` | ✅ match |
 | `not-on-screen-after-unmount` | ✅ match |
+| `permissions-off-android` | ✅ match |
 | `pixelratio` | ✅ match |
 | `pixelratio-rounding` | ✅ match |
 | `placeholder-query` | ✅ match |
@@ -131,6 +147,7 @@ across both engines.
 | `query-by-testid-miss` | ✅ match |
 | `query-by-text-regex` | ✅ match |
 | `reanimated-interpolate-color` | ✅ match |
+| `remove-all-listeners-reaches-every-emitter` | ✅ match |
 | `responder-props-Button` | ✅ match |
 | `responder-props-Pressable` | ✅ match |
 | `responder-props-TouchableHighlight` | ✅ match |
@@ -139,6 +156,7 @@ across both engines.
 | `responder-props-TouchableWithoutFeedback` | ✅ match |
 | `scrollview-fireevent-scroll` | ✅ match |
 | `sectionlist-render` | ✅ match |
+| `share-arguments` | ✅ match |
 | `stylesheet-create-identity` | ✅ match |
 | `stylesheet-flatten` | ✅ match |
 | `stylesheet-flatten-falsy` | ✅ match |
@@ -151,10 +169,13 @@ across both engines.
 | `textinput-focus-blur` | ✅ match |
 | `textinput-onchangetext` | ✅ match |
 | `textinput-usertype` | ✅ match |
+| `toast-off-android` | ✅ match |
 | `touchable-highlight-onpress` | ✅ match |
 | `touchable-opacity-onpress` | ✅ match |
 | `touchable-without-feedback-onpress` | ✅ match |
+| `vibration-arguments` | ✅ match |
 | `view-onlayout` | ✅ match |
+| `window-dimensions-hook` | ✅ match |
 | `within-scoping` | ✅ match |
 
 ## Not gated by the cross-check
@@ -173,3 +194,6 @@ They are documented here rather than hidden.
 | Animated.getValue() | The mock engine adds a getValue() convenience reader to animated nodes. Real React Native exposes only the internal __getValue(), so the same call throws under engine:native. Separately, this mock applies timing/spring/decay synchronously rather than routing them through AnimatedValue.animate(), which real React Native does — so a suite spying on animate() observes nothing under the mock engine and a call under the native one. | Kept for suites already using it, and it now warns once per process pointing at __getValue(), which works under both engines. Removing it is a breaking change and belongs in a major. Every other difference in the Animated surface has been closed: the mock now implements Animated.Node, Animated.Event, Animated.Interpolation, attachNativeEvent, Value.track/stopTracking/animate, hasListeners and toJSON, and stopAnimation/resetAnimation moved off the shared base class to Value and Color, where React Native has them. |
 | Host component names and snapshots | The mock engine renders host elements under their JavaScript component name — View, Text, TextInput — while real React Native uses the native view name: RCTView, RCTText. Real React Native also attaches props the mock leaves unset (a Text host carries allowFontScaling, ellipsizeMode and a style array beginning with { overflow: "hidden" }). It renames ARIA props on the way to the host (aria-label becomes accessibilityLabel, aria-modal becomes accessibilityViewIsModal from 0.89), where the mock mostly leaves them as written. | React Native Testing Library detects host component names at runtime, so queries, matchers and fireEvent behave identically either way and the corpus above verifies that. SNAPSHOTS DO NOT TRANSFER: a snapshot prints the host names and props the engine renders, in Jest's format (see [Snapshots](/guide/matchers#snapshots)), so a snapshot recorded under one engine, or under Jest's preset, fails under the other. Record snapshots under the engine the suite runs on, and re-record when switching. |
 | InteractionManager.runAfterInteractions timing | The mock runs the task synchronously, during the runAfterInteractions() call. Real React Native defers it, so it has not run when the call returns and has run a tick later. Both run it exactly once. | A test asserting on the result immediately after the call passes under the mock engine and fails under the native one. Awaiting a tick, or asserting through findBy* queries, works under both. Making the mock defer would match React Native and Jest but breaks suites written against the synchronous behaviour, so it is disclosed rather than changed. |
+| Answers that come from a device | Where React Native asks the device and there is none, the mock answers as a working device would. Share.share() resolves to sharedAction, Linking.canOpenURL() to true, and on Android PermissionsAndroid grants every request; Clipboard returns the string last set. Under engine:native these are dismissedAction, false, undefined and an empty string, because no native module is there to answer. ToastAndroid's duration and gravity constants have Android's values on both platforms, where React Native has zeros on iOS. | Neither answer is a device's, so there is nothing to compare. Set the answer a test depends on, for example with vi.mocked(Linking.canOpenURL).mockResolvedValue(false). What both engines are checked on is the arguments these calls refuse. |
+| Appearance.setColorScheme() and listeners | The mock updates useColorScheme and calls Appearance's change listeners as soon as setColorScheme() is called. Real React Native changes the value getColorScheme() returns, and tells hooks and listeners when the device then reports appearanceChanged, which never comes under Node. | On a device the report follows the call, so the mock shows the end result. To change the scheme under either engine, use setColorScheme from vitest-native/helpers, or send appearanceChanged through DeviceEventEmitter. |
+| new NativeEventEmitter() without a native module | On iOS, React Native throws when NativeEventEmitter is given no module. The mock accepts it. | A library passes its own native module, which a suite may not have mocked. Throwing would stop the suite at import, before the test that cares could say so. |

@@ -18,8 +18,13 @@
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import * as React from "react";
 import {
+  AccessibilityInfo,
+  ActionSheetIOS,
   ActivityIndicator,
   Animated,
+  Appearance,
+  AppState,
+  BackHandler,
   Button,
   DeviceEventEmitter,
   Dimensions,
@@ -28,24 +33,33 @@ import {
   I18nManager,
   Image,
   InteractionManager,
+  Keyboard,
   KeyboardAvoidingView,
   LayoutAnimation,
+  Linking,
   Modal,
+  NativeEventEmitter,
   PanResponder,
+  PermissionsAndroid,
   PixelRatio,
   Platform,
   Pressable,
   processColor,
   ScrollView,
   SectionList,
+  Share,
   StyleSheet,
   Switch,
   Text,
   TextInput,
+  ToastAndroid,
   TouchableHighlight,
   TouchableNativeFeedback,
   TouchableOpacity,
   TouchableWithoutFeedback,
+  useColorScheme,
+  useWindowDimensions,
+  Vibration,
   View,
 } from "react-native";
 import {
@@ -1269,8 +1283,323 @@ probe("reanimated-interpolate-color", () => {
   return out;
 });
 
-// AppState.currentState and Appearance.getColorScheme() are deliberately NOT probed
-// here. Both were found unobserved by mutation (flipping the mock's values left the
+// --- Events from the device ---
+//
+// A native module reports through the one device emitter, and React Native's own APIs
+// listen on it. Sending the event there is how a test stands in for the device, and it
+// must reach the same listeners under both engines.
+
+/** Runs `body` with `Platform.OS` set, and puts it back. */
+async function onPlatform<T>(os: string, body: () => T | Promise<T>): Promise<T> {
+  const platform = Platform as { OS: string };
+  const original = platform.OS;
+  platform.OS = os;
+  try {
+    return await body();
+  } finally {
+    platform.OS = original;
+  }
+}
+
+/** What a call does when it goes wrong: throws at once, rejects later, or neither. */
+async function outcome(run: () => unknown): Promise<unknown> {
+  let result: unknown;
+  const describeError = (error: unknown) => `${(error as Error).name}: ${(error as Error).message}`;
+  try {
+    result = run();
+  } catch (error) {
+    return { throws: describeError(error) };
+  }
+  try {
+    return { value: (await result) ?? null };
+  } catch (error) {
+    return { rejects: describeError(error) };
+  }
+}
+
+const nativeModule = { addListener: () => {}, removeListeners: () => {} };
+
+probe("native-event-emitter-shares-device-events", () => {
+  const calls: string[] = [];
+  const counted = {
+    addListener: (event: string) => calls.push(`added ${event}`),
+    removeListeners: (count: number) => calls.push(`removed ${count}`),
+  };
+  const first = new NativeEventEmitter(counted);
+  const second = new NativeEventEmitter(nativeModule);
+  const one = first.addListener("vn-module", (value) => calls.push(`first ${value}`));
+  const two = second.addListener("vn-module", (value) => calls.push(`second ${value}`));
+  DeviceEventEmitter.emit("vn-module", "from the device");
+  first.emit("vn-module", "from an emitter");
+  const count = second.listenerCount("vn-module");
+  one.remove();
+  one.remove();
+  DeviceEventEmitter.emit("vn-module", "after one is removed");
+  two.remove();
+  DeviceEventEmitter.emit("vn-module", "after both are removed");
+  return { calls, count };
+});
+
+probe("device-event-listener-edges", () => {
+  const seen: string[] = [];
+  const same = () => seen.push("same");
+  const subscriptions = [
+    DeviceEventEmitter.addListener("vn-edges", same),
+    DeviceEventEmitter.addListener("vn-edges", same),
+    DeviceEventEmitter.addListener("vn-edges", () => {
+      seen.push("remover");
+      last.remove();
+    }),
+  ];
+  const last = DeviceEventEmitter.addListener("vn-edges", () => seen.push("last"));
+  DeviceEventEmitter.emit("vn-edges");
+  DeviceEventEmitter.emit("vn-edges");
+  subscriptions.forEach((subscription) => subscription.remove());
+  DeviceEventEmitter.emit("vn-edges");
+  return seen;
+});
+
+probe("remove-all-listeners-reaches-every-emitter", async () => {
+  const heard: string[] = [];
+  const emitter = new NativeEventEmitter(nativeModule);
+  const apis = { Keyboard, Linking: Linking as unknown as typeof Keyboard, emitter };
+  const refused: Record<string, unknown> = {};
+  for (const [name, api] of Object.entries(apis)) {
+    DeviceEventEmitter.addListener("vn-remove-all", () => heard.push(name));
+    (api.removeAllListeners as (event: string) => void)("vn-remove-all");
+    DeviceEventEmitter.emit("vn-remove-all", {});
+    refused[name] = await outcome(() => (api.removeAllListeners as () => void)());
+  }
+  return { heard, refused };
+});
+
+probe("listener-that-is-not-a-function", async () => {
+  const nothing = undefined as unknown as () => void;
+  return {
+    device: await outcome(() => DeviceEventEmitter.addListener("vn-nothing", nothing)),
+    keyboard: await outcome(() => Keyboard.addListener("keyboardDidShow", nothing)),
+    linking: await outcome(() => Linking.addEventListener("url", nothing)),
+    memory: await outcome(() => AppState.addEventListener("memoryWarning", nothing)),
+    accessibility: await outcome(() =>
+      AccessibilityInfo.addEventListener("boldTextChanged", nothing),
+    ),
+  };
+});
+
+probe("dimensions-event-in-physical-pixels", () => {
+  const before = { window: Dimensions.get("window"), screen: Dimensions.get("screen") };
+  const pixels = { width: 1080, height: 1920, scale: 2, fontScale: 1, densityDpi: 320 };
+  DeviceEventEmitter.emit("didUpdateDimensions", {
+    windowPhysicalPixels: pixels,
+    screenPhysicalPixels: pixels,
+  });
+  const after = Dimensions.get("window");
+  Dimensions.set(before);
+  return [after.width, after.height, after.scale];
+});
+
+probe("app-state-events", () => {
+  const seen: unknown[] = [];
+  const subscriptions = [
+    AppState.addEventListener("change", (state) => seen.push(state, AppState.currentState)),
+    AppState.addEventListener("memoryWarning", () => seen.push("memory")),
+    AppState.addEventListener("focus", () => seen.push("focus")),
+    AppState.addEventListener("blur", () => seen.push("blur")),
+  ];
+  const send = () => {
+    DeviceEventEmitter.emit("appStateDidChange", { app_state: "background" });
+    DeviceEventEmitter.emit("appStateDidChange", { app_state: "active" });
+    DeviceEventEmitter.emit("memoryWarning");
+    DeviceEventEmitter.emit("appStateFocusChange", false);
+    DeviceEventEmitter.emit("appStateFocusChange", true);
+  };
+  send();
+  subscriptions.forEach((subscription) => subscription.remove());
+  send();
+  return seen;
+});
+
+probe("app-state-unknown-event", () =>
+  outcome(() => AppState.addEventListener("nope" as "change", () => {})),
+);
+
+probe("keyboard-events", () => {
+  const frame = { screenX: 0, screenY: 500, width: 390, height: 300 };
+  const seen: unknown[] = [];
+  const shown = Keyboard.addListener("keyboardDidShow", (event) => seen.push(event.endCoordinates));
+  Keyboard.addListener("keyboardWillShow", () => seen.push("not reached"));
+  Keyboard.removeAllListeners("keyboardWillShow");
+  DeviceEventEmitter.emit("keyboardWillShow", { endCoordinates: frame });
+  DeviceEventEmitter.emit("keyboardDidShow", { endCoordinates: frame });
+  const open = [Keyboard.isVisible(), Keyboard.metrics()];
+  DeviceEventEmitter.emit("keyboardDidHide", { endCoordinates: frame });
+  const closed = [Keyboard.isVisible(), Keyboard.metrics() ?? null];
+  shown.remove();
+  DeviceEventEmitter.emit("keyboardDidShow", { endCoordinates: frame });
+  DeviceEventEmitter.emit("keyboardDidHide", { endCoordinates: frame });
+  return { seen, open, closed };
+});
+
+probe("linking-url-event", () => {
+  const seen: string[] = [];
+  const subscription = Linking.addEventListener("url", ({ url }) => seen.push(url));
+  DeviceEventEmitter.emit("url", { url: "app://one" });
+  subscription.remove();
+  DeviceEventEmitter.emit("url", { url: "app://two" });
+  return seen;
+});
+
+probe("accessibility-info-events", () => {
+  const seen: unknown[] = [];
+  const names = ["screenReaderChanged", "reduceMotionChanged", "boldTextChanged"] as const;
+  const subscriptions = names.map((name) =>
+    AccessibilityInfo.addEventListener(name, (value) => seen.push([name, value])),
+  );
+  names.forEach((name) => DeviceEventEmitter.emit(name, true));
+  subscriptions.forEach((subscription) => subscription.remove());
+  names.forEach((name) => DeviceEventEmitter.emit(name, false));
+  return seen;
+});
+
+probe("accessibility-info-queries", async () => ({
+  ios: await outcome(() => AccessibilityInfo.isAccessibilityServiceEnabled()),
+  screenReader: await outcome(() => AccessibilityInfo.isScreenReaderEnabled()),
+  reduceMotion: await outcome(() => AccessibilityInfo.isReduceMotionEnabled()),
+  timeout: await outcome(() => AccessibilityInfo.getRecommendedTimeoutMillis(500)),
+}));
+
+// A hook mounted in a component, following what the device reports.
+probe("color-scheme-hook-follows-the-device", async () => {
+  const Scheme = () => <Text testID="scheme">{String(useColorScheme())}</Text>;
+  const shown = () => screen.getByTestId("scheme").props.children;
+  const report = (colorScheme: string) =>
+    act(() => DeviceEventEmitter.emit("appearanceChanged", { colorScheme }));
+  await render(<Scheme />);
+  await report("dark");
+  const dark = [shown(), Appearance.getColorScheme()];
+  await report("light");
+  return { dark, light: [shown(), Appearance.getColorScheme()] };
+});
+
+probe("color-scheme-unspecified", () => {
+  Appearance.setColorScheme("dark");
+  const dark = Appearance.getColorScheme();
+  Appearance.setColorScheme("unspecified");
+  return { dark, unspecified: Appearance.getColorScheme() };
+});
+
+probe("window-dimensions-hook", async () => {
+  const Width = () => <Text testID="width">{useWindowDimensions().width}</Text>;
+  const shown = () => screen.getByTestId("width").props.children;
+  const window = Dimensions.get("window");
+  const restingScreen = Dimensions.get("screen");
+  const widths: unknown[] = [];
+  await render(<Width />);
+  await act(() => Dimensions.set({ window: { ...window, width: 1000 }, screen: window }));
+  widths.push(shown());
+  await act(() => Dimensions.set({ window, screen: restingScreen }));
+  widths.push(shown() === window.width);
+  return widths;
+});
+
+// --- Calls React Native refuses ---
+//
+// Each of these fails on a device, so a mock that accepts one hides the bug.
+
+probe("linking-arguments", async () => ({
+  open: await outcome(() => Linking.openURL("https://example.com")),
+  openEmpty: await outcome(() => Linking.openURL("")),
+  openNumber: await outcome(() => Linking.openURL(5 as unknown as string)),
+  canOpenEmpty: await outcome(() => Linking.canOpenURL("")),
+  initial: await outcome(() => Linking.getInitialURL()),
+  intentOnIOS: await outcome(() => Linking.sendIntent("action")),
+}));
+
+probe("share-arguments", async () => {
+  const share = Share.share as (...args: unknown[]) => unknown;
+  const refused = async () => ({
+    nothing: await outcome(() => share()),
+    empty: await outcome(() => share({})),
+  });
+  return {
+    ios: await onPlatform("ios", refused),
+    android: await onPlatform("android", refused),
+    actions: [Share.sharedAction, Share.dismissedAction],
+  };
+});
+
+probe("action-sheet-arguments", async () => {
+  const show = ActionSheetIOS.showActionSheetWithOptions as (...args: unknown[]) => unknown;
+  const share = ActionSheetIOS.showShareActionSheetWithOptions as (...args: unknown[]) => unknown;
+  return {
+    noOptions: await outcome(() => show(undefined, () => {})),
+    noCallback: await outcome(() => show({ options: ["a"] })),
+    shareNoOptions: await outcome(() =>
+      share(
+        null,
+        () => {},
+        () => {},
+      ),
+    ),
+    dismiss: typeof ActionSheetIOS.dismissActionSheet,
+  };
+});
+
+probe("vibration-arguments", async () => {
+  const both = async () => ({
+    duration: await outcome(() => Vibration.vibrate(10)),
+    pattern: await outcome(() => Vibration.vibrate([0, 1])),
+    // iOS ignores every call while a pattern runs, so this comes before the invalid one.
+    cancel: await outcome(() => Vibration.cancel()),
+    invalid: await outcome(() => Vibration.vibrate("long" as unknown as number)),
+  });
+  return { ios: await onPlatform("ios", both), android: await onPlatform("android", both) };
+});
+
+probe("permissions-off-android", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { CAMERA } = PermissionsAndroid.PERMISSIONS;
+    return {
+      check: await outcome(() => PermissionsAndroid.check(CAMERA)),
+      request: await outcome(() => PermissionsAndroid.request(CAMERA)),
+      multiple: await outcome(() => PermissionsAndroid.requestMultiple([CAMERA])),
+      deprecatedCheck: await outcome(() => PermissionsAndroid.checkPermission(CAMERA)),
+      deprecatedRequest: await outcome(() => PermissionsAndroid.requestPermission(CAMERA)),
+      warnings: warn.mock.calls,
+      results: PermissionsAndroid.RESULTS,
+    };
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+// Back presses are Android's, and React Native loads a different BackHandler there, so
+// under Node only the iOS one can be compared: it registers nothing and never fails.
+probe("back-handler-on-ios", () => {
+  let presses = 0;
+  const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+    presses += 1;
+    return true;
+  });
+  DeviceEventEmitter.emit("hardwareBackPress");
+  subscription.remove();
+  return { presses, exit: BackHandler.exitApp() ?? null };
+});
+
+probe("toast-off-android", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    ToastAndroid.show("message", ToastAndroid.SHORT);
+    ToastAndroid.showWithGravity("message", ToastAndroid.SHORT, ToastAndroid.TOP);
+    return warn.mock.calls;
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+// The RESTING values of AppState.currentState and Appearance.getColorScheme() are
+// deliberately NOT probed; how each moves when the device reports a change is. Both were found unobserved by mutation (flipping the mock's values left the
 // corpus green), but neither is a cross-engine invariant: they only have a value
 // because a device exists, which is the Dimensions/PixelRatio case in
 // known-differences.json. See that file, and mocks/apis for the mock-side pins.

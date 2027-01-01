@@ -25,6 +25,7 @@ import {
 } from "react-native";
 import { createAppearanceMock } from "../src/mocks/apis/Appearance.js";
 import { createAppStateMock } from "../src/mocks/apis/AppState.js";
+import { createDeviceEventEmitterMock } from "../src/mocks/apis/DeviceEventEmitter.js";
 import { createKeyboardMock } from "../src/mocks/apis/Keyboard.js";
 import { createI18nManagerMock } from "../src/mocks/apis/I18nManager.js";
 
@@ -108,7 +109,7 @@ describe("mock resting values (pinned at construction, not after _reset)", () =>
   });
 
   it("a fresh AppState mock starts active, and _reset returns it there", () => {
-    const fresh = createAppStateMock();
+    const fresh = createAppStateMock(createDeviceEventEmitterMock());
     expect(fresh.currentState).toBe("active");
     fresh.currentState = "background";
     fresh._reset();
@@ -116,7 +117,7 @@ describe("mock resting values (pinned at construction, not after _reset)", () =>
   });
 
   it("a fresh Keyboard mock starts hidden with no height", () => {
-    const fresh = createKeyboardMock();
+    const fresh = createKeyboardMock(createDeviceEventEmitterMock());
     expect(fresh.isVisible()).toBe(false);
     expect(fresh.metrics()).toBe(undefined);
     fresh._show(300);
