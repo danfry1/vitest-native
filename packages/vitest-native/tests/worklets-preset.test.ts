@@ -104,7 +104,9 @@ describe("worklets preset under the mock engine", () => {
       guestDecorator: (guest: any) =>
         Object.defineProperty(guest, "value", {
           get: () => guest.getSync(),
-          set: (value) => void guest.setAsync(value),
+          set: (value) => {
+            guest.setAsync(value);
+          },
         }),
     });
     shared.value = 2;
