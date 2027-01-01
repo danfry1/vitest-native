@@ -40,7 +40,7 @@ Every supported line has a **hard floor**, and may have a **recommended floor**.
 **Applied to Vitest 5.1.0 (#611):**
 - **What it fixes:** vitest-dev/vitest#11682, where a startup error in Vitest 5.0.5 with Vite 8.3.5 is replaced by "No test files found" and a formatter crash. The error is hidden, but test results aren't wrong.
 - **The floor:** 5.1.0 becomes the recommended floor for Vitest 5, and the hard floor stays 5.0.0.
-- **The pin:** the repository's own Vitest pin is 5.1.0, moved once its 7-day release age had passed (see §4).
+- **The pin:** the repository's own Vitest pin moved to 5.1.0 once its 7-day release age had passed (see §4).
 
 ## 3. Upstream bugs: the ladder
 
