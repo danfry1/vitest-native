@@ -103,3 +103,11 @@ it("scans a long comment inside a call in linear time", () => {
   expect(factoryMocksIn(`vi.doMock(${banner} "x", async () => ({}));`).get("x")).toBe(true);
   expect(performance.now() - started).toBeLessThan(5000);
 });
+
+it.each([
+  ["after an arrow", "const t = (s) => /`/.test(s);"],
+  ["on a line of its own", "const list = [\n    /`/,\n];"],
+])("reads a mock after a regular expression %s", (_, before) => {
+  const code = `${before}\nvi.doMock("x", async () => ({ a: \`b\` }));`;
+  expect(factoryMocksIn(code).get("x")).toBe(true);
+});

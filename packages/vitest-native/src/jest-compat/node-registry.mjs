@@ -1352,14 +1352,25 @@ function vitestMockModule(entry, parent) {
   }
   const built = beingBuilt(entry) ? NONE : builtMockOf(entry);
   if (built !== NONE) return built;
-  throw (
-    failedMock(entry, parent) ??
-    mockNotSeenByNode(
-      entry,
-      parent,
-      `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
-    )
+  const failed = failedMock(entry, parent);
+  if (failed !== null) throw failed;
+  const node = worker()?.evaluatedModules?.getModuleById?.(`mock:${entry.id}`);
+  throw mockNotSeenByNode(
+    entry,
+    parent,
+    node?.mockedExports != null && automockFailed(node)
+      ? "building it failed, with the error the test's import of it gave"
+      : `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
   );
+}
+
+/**
+ * Whether the original failed to load: Vitest then keeps the empty object it was to fill,
+ * and gives that to later imports. A module with no exports has an empty original too.
+ */
+function automockFailed(node) {
+  if (node.evaluated !== true || Object.keys(node.mockedExports).length > 0) return false;
+  return node.exports == null || Object.keys(node.exports).length > 0;
 }
 
 /** The module Vitest built for an automock, an autospy or a `__mocks__` redirect, or NONE. */
@@ -1367,7 +1378,7 @@ function builtMockOf(entry) {
   const modules = worker()?.evaluatedModules;
   if (entry.type === "automock" || entry.type === "autospy") {
     const node = modules?.getModuleById?.(`mock:${entry.id}`);
-    if (node?.mockedExports != null) return node.mockedExports;
+    if (node?.mockedExports != null && !automockFailed(node)) return node.mockedExports;
   } else if (entry.type === "redirect" && typeof entry.redirect === "string") {
     const node =
       modules?.getModuleByUrl?.(entry.redirect) ?? modules?.getModuleById?.(entry.redirect);

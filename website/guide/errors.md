@@ -196,7 +196,7 @@ With Vitest 5.1, when a test imports an installed package, the mocks that its de
 - a `vi.doMock` or `vi.doUnmock`, which Vitest applies only on the test's next import;
 - a package that Vite and Node resolve to different files.
 
-Import the mocked module in the test before the code that requires it, or give the mock a synchronous factory. The message is also printed once as a warning, because a package that probes for an optional dependency with `try { require(x) } catch {}` would otherwise swallow it.
+Import the mocked module in the test before the code that requires it, or give the mock a synchronous factory. If the test times out instead, look for a factory that awaits a promise made outside it, such as a helper's cached `import()` of the package that is waiting for the mock. The message is also printed once as a warning, because a package that probes for an optional dependency with `try { require(x) } catch {}` would otherwise swallow it.
 
 ## Hot runtime
 

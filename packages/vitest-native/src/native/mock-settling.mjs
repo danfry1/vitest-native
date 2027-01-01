@@ -17,10 +17,11 @@
 // A build can need the load that waits for it: a factory that imports the package, or a
 // project file that does. What a build starts itself cannot wait for the package unless it
 // asks for something started before it, so the first time it does, the wait for that mock is
-// given up. That is more often than there is a cycle, and never later than one: no search of
-// what waits for what can miss a link. The package then loads as it did without this, and
-// fails by name if it reads the mock. Vitest 5.0 does not say which mock's build an import is
-// made in, so there nothing is built early.
+// given up. That is more often than there is a cycle. The package then loads as it did
+// without this, and fails by name if it reads the mock. Vitest 5.0 does not say which mock's
+// build an import is made in, so there nothing is built early. Only what is asked of Vitest's
+// runner is seen: a factory that awaits a promise made elsewhere, of an import of the
+// package, still waits for ever.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,7 +123,7 @@ const COMMENT = String.raw`//[^\n]*(?:\n|$)|/\*(?:[^*]|\*(?!/))*\*/`;
 const GAP = String.raw`(?:\s|${COMMENT})*`;
 const STRING = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|` + "`(?:\\\\[^]|[^`\\\\])*`";
 // Where a value starts: elsewhere a slash divides.
-const REGEXP = String.raw`(?<=[(,=:[!&|?{};]\s?|\breturn )/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+/`;
+const REGEXP = String.raw`(?<=(?:[(,=:[!&|?{};]|=>|\breturn)\s*)/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+/`;
 const MOCKS = new RegExp(
   String.raw`\.(?:mock|doMock)\(${GAP}(${STRING})${GAP},${GAP}(async\b|\{|[^\s])|${COMMENT}|${STRING}|${REGEXP}`,
   "g",
@@ -181,8 +182,14 @@ const waits = new Set();
  * build (Vitest's record of it) that did.
  */
 const entangled = new Map();
-/** The mocks each module started loading in the build of. */
+/** The builds each module started loading in, as Vitest keeps them (`buildsNow`). */
 const startedIn = new WeakMap();
+
+/**
+ * The mock builds the current async context is part of, outermost first. One object for each
+ * build: a mock registered again while it is built has two under one id.
+ */
+const buildsNow = (mocker) => mocker.factoryContexts.getStore() ?? [];
 
 /** The builds of `mockIds` now wait for what they did not start: nothing may wait for them. */
 function entangle(mocker, mockIds) {
@@ -203,13 +210,14 @@ function recordRequests(mocker) {
   mocker.waitListeners.add(() => entangle(mocker, mocker.currentFactories()));
   mocker.awaitEvaluation = function (module, request) {
     if (typeof module.meta?.code === "string") served(mocker).add(module.meta);
-    const builds = mocker.currentFactories();
+    const builds = buildsNow(mocker);
     if (!module.promise) startedIn.set(module, builds);
     else if (!module.evaluated && builds.length > 0) {
       const own = startedIn.get(module) ?? [];
+      const others = builds.filter((build) => !own.includes(build));
       entangle(
         mocker,
-        builds.filter((mockId) => !own.includes(mockId)),
+        others.map((build) => build.mockId),
       );
     }
     return awaitEvaluation.call(this, module, request);
@@ -224,17 +232,19 @@ async function settle(entry, mocker, mocks) {
   if (mocker.isResolvingMock(mockId)) return;
   const building = mocker.pendingFactories.get(mockId);
   if (building !== undefined && entangled.get(mockId) === building) return;
+  // A `__mocks__` file is a module like any other to Vitest, so it can be loading without a
+  // record of who asked for what. It may need this package.
+  const redirect = entry.type === "redirect" ? await runner.fetchModule(entry.redirect) : null;
+  if (redirect?.promise && !redirect.evaluated && !mocker.pendingFactories.has(mockId)) return;
   const build = async () => {
     try {
       // No callstack: Vitest would take the waiting package for part of a cycle it can end
       // with the exports so far, and a package Node is to load has none, so the factory
       // would read `undefined`.
-      if (entry.type === "redirect") {
-        // A `__mocks__` file is a module like any other to Vitest. Recorded as a build, so
-        // that what it asks for is known to be asked for by this mock.
-        const module = await runner.fetchModule(entry.redirect);
+      if (redirect !== null) {
+        // Recorded as a build, so that what it asks for is known to be asked for by this mock.
         await mocker.resolveMockOnce(mockId, [], () =>
-          runner.cachedRequest(entry.redirect, module, [], undefined, true),
+          runner.cachedRequest(entry.redirect, redirect, [], undefined, true),
         );
       } else {
         await runner.cachedRequest(entry.url, await runner.fetchModule(entry.url), []);
@@ -288,6 +298,7 @@ export function settleMocksBeforeExternals(mocks) {
   );
   if (!found || !(mocker.pendingFactories instanceof Map)) return;
   if (!(mocker.waitListeners instanceof Set)) return;
+  if (typeof mocker.factoryContexts?.getStore !== "function") return;
   recordRequests(mocker);
   const wrapped = async function (id) {
     if (typeof id === "string" && !(this?.stubs != null && id in this.stubs)) {
