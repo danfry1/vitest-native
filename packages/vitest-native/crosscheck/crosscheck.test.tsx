@@ -31,6 +31,7 @@ import {
   KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
+  PanResponder,
   PixelRatio,
   Platform,
   Pressable,
@@ -518,6 +519,16 @@ for (const [name, Component] of Object.entries(canBeDisabled)) {
           seen[`disabled ${disabled}, ${prop} ${answer}`] = [fired, onPress.mock.calls.length];
           await cleanup();
         }
+    for (const disabled of [true, false]) {
+      const onPress = vi.fn();
+      const pan = PanResponder.create({ onStartShouldSetPanResponder: () => true });
+      await render(
+        <Component testID="c" onPress={onPress} disabled={disabled} {...pan.panHandlers} />,
+      );
+      await fireEvent.press(screen.getByTestId("c"));
+      seen[`disabled ${disabled}, panHandlers`] = onPress.mock.calls.length;
+      await cleanup();
+    }
     return seen;
   });
 }
