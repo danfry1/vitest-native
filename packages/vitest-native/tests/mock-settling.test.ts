@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { asyncMockSpecifiers, packagesReachedFrom } from "../src/native/mock-settling.mjs";
+import { factoryMocksIn, packagesReachedFrom } from "../src/native/mock-settling.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-settling-")));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -62,18 +62,35 @@ it("counts an npm alias under both names, and does not walk React Native or buil
   ]);
 });
 
-it("finds the mocks written with an async function, and no others", () => {
+it("tells the mocks written with an async function from the others", () => {
   const code = `
+    // vi.mock("commented-out", async () => ({}));
+    /* vi.mock("commented-out-too", async () => ({})); */
+    const text = 'vi.mock("in-a-string", async () => ({}))';
     vi.mock("arrow", async (importOriginal) => ({ ...(await importOriginal()) }));
     __vi_import_0__.vi.mock('no-parameters', async () => ({}));
     vi.doMock("one-name", async original => original());
-    vi.mock("named",
-      async function named() {});
+    vi.mock("named", /* why */
+      // and how
+      async function named(load = () => {}) {});
+    vi.mock(\`template\`, async () => ({}));
     vi.mock("sync", () => ({ load: async () => {} }));
     vi.mock("returns-a-promise", () => import("./mock"));
+    vi.mock("by-name", asyncFactory);
     vi.mock("automock");
     vi.mock("spied", { spy: true });
-    vi.mock("calls-async", async("x"));
+    vi.mock("both", async () => ({}));
+    vi.doMock("both", () => ({}));
   `;
-  expect(asyncMockSpecifiers(code)).toEqual(["arrow", "no-parameters", "one-name", "named"]);
+  expect(Object.fromEntries(factoryMocksIn(code))).toEqual({
+    arrow: true,
+    "no-parameters": true,
+    "one-name": true,
+    named: true,
+    template: true,
+    sync: false,
+    "returns-a-promise": false,
+    "by-name": false,
+    both: false,
+  });
 });

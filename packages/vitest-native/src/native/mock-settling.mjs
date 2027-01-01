@@ -112,33 +112,60 @@ function fileOfId(id) {
   }
 }
 
-// A mock of a literal specifier whose factory is written as an async function, in the code
-// Vite served: `vi.mock("x", async (importOriginal) => …)`, `vi.doMock('x', async function …`.
-const ASYNC_MOCK =
-  /\.(?:mock|doMock)\(\s*(["'`])((?:(?!\1).)+)\1\s*,\s*async(?:\s*\([^()]*\)\s*=>|\s+[\w$]+\s*=>|\s+function\b)/g;
-export const asyncMockSpecifiers = (code) =>
-  Array.from(code.matchAll(ASYNC_MOCK), (match) => match[2]);
-/** The specifiers each served module mocks that way, by what the module runner holds for it. */
-const asyncMocks = new WeakMap();
+// The mocks of a literal specifier in the code Vite served: `vi.mock("x", …)`, and whether
+// what follows is an async function, something else, or options. Comments and strings are
+// matched first, so that a mock written in one is passed over.
+const GAP = String.raw`(?:\s|//.*|/\*[^]*?\*/)*`;
+const STRING = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|` + "`(?:\\\\.|[^`\\\\])*`";
+const MOCKS = new RegExp(
+  String.raw`\.(?:mock|doMock)\(${GAP}(${STRING})${GAP},${GAP}(async\b|\{|[^\s])|//.*|/\*[^]*?\*/|${STRING}`,
+  "g",
+);
 
 /**
- * Whether a module of this file's graph mocks `entry`'s specifier with an async function.
- * Vitest wraps every factory in a synchronous arrow, so the factory itself cannot say, short
- * of running it. One this misses, such as a function that returns a promise, is not built
- * early, and fails by name as before.
+ * The specifiers `code` mocks with a factory, each with whether every factory it gives that
+ * specifier is written as an async function.
  */
-function hasAsyncFactory(entry, modules) {
-  for (const { meta, evaluated, promise } of modules.idToModuleMap.values()) {
-    // A hot worker holds earlier files' modules too, reset: neither evaluated nor running.
-    if (typeof meta?.code !== "string" || (!evaluated && !promise)) continue;
-    let specifiers = asyncMocks.get(meta);
-    if (specifiers === undefined) {
-      specifiers = new Set(asyncMockSpecifiers(meta.code));
-      asyncMocks.set(meta, specifiers);
-    }
-    if (specifiers.has(entry.raw)) return true;
+export function factoryMocksIn(code) {
+  const found = new Map();
+  for (const [, specifier, factory] of code.matchAll(MOCKS)) {
+    if (specifier === undefined || factory === "{" || factory === ")") continue;
+    const raw = specifier.slice(1, -1);
+    found.set(raw, factory === "async" && found.get(raw) !== false);
   }
-  return false;
+  return found;
+}
+
+/** What factoryMocksIn found in each served module, by what the module runner holds for it. */
+const mocksByModule = new WeakMap();
+/**
+ * What the runner served for the current file's modules, in the order they were first asked
+ * for, by the file's mock registry: a hot worker makes one for each file, and
+ * `vi.resetModules()` keeps it.
+ */
+const servedTo = new WeakMap();
+function served(mocker) {
+  const registry = mocker.getMockerRegistry();
+  let modules = servedTo.get(registry);
+  if (modules === undefined) servedTo.set(registry, (modules = new Set()));
+  return modules;
+}
+
+/**
+ * Whether the last module of this file to mock `entry`'s specifier with a factory does so
+ * with an async function: a test file's mock replaces its setup file's. Vitest wraps every
+ * factory in a synchronous arrow, so the factory itself cannot say, short of running it. One
+ * this misses, such as a function that returns a promise, is not built early, and fails by
+ * name as before.
+ */
+function hasAsyncFactory(entry, mocker) {
+  let answer = false;
+  for (const meta of served(mocker)) {
+    let mocks = mocksByModule.get(meta);
+    if (mocks === undefined) mocksByModule.set(meta, (mocks = factoryMocksIn(meta.code)));
+    answer = mocks.get(entry.raw) ?? answer;
+  }
+  return answer;
 }
 
 /** Installed packages waiting for a mock: `{ id, mockId, release }`. */
@@ -146,12 +173,19 @@ const waits = new Set();
 /** The modules each mock being built has asked for and not got yet, by the mock's id. */
 const asked = new Map();
 
-/** Whether the module `id` is `target` or imports it, directly or not. */
-function imports(modules, id, target) {
+/**
+ * Whether the module `id` cannot finish loading before `target` has: it is `target`, or
+ * imports it, directly or through others that are loading too. One that has finished may
+ * hold an import of `target` that it makes later, and waits for nothing.
+ */
+function waitsOn(modules, id, target) {
   const seen = new Set([target]);
   for (const found of seen) {
     if (found === id) return true;
-    for (const importer of modules.getModuleById(found)?.importers ?? []) seen.add(importer);
+    for (const importer of modules.getModuleById(found)?.importers ?? []) {
+      const module = modules.getModuleById(importer);
+      if (module?.promise && !module.evaluated) seen.add(importer);
+    }
   }
   return false;
 }
@@ -162,8 +196,8 @@ function needs(mocker, mockId, id) {
   const seen = new Set([mockId]);
   for (const building of seen) {
     for (const module of asked.get(building) ?? []) {
-      if (imports(modules, module, id)) return true;
-      for (const wait of waits) if (imports(modules, module, wait.id)) seen.add(wait.mockId);
+      if (waitsOn(modules, module, id)) return true;
+      for (const wait of waits) if (waitsOn(modules, module, wait.id)) seen.add(wait.mockId);
     }
     // A factory that imports another mock waits for that one's factory.
     for (const [other, pending] of mocker.pendingFactories) {
@@ -178,10 +212,14 @@ function releaseCycles(mocker) {
   for (const wait of waits) if (needs(mocker, wait.mockId, wait.id)) wait.release();
 }
 
-/** Record what each mock's build asks the runner for, and look for cycles as it changes. */
+/**
+ * Record the modules this file is served, and what each mock's build asks the runner for,
+ * and look for cycles as that changes.
+ */
 function recordRequests(mocker) {
   const awaitEvaluation = mocker.awaitEvaluation;
   mocker.awaitEvaluation = function (module, request) {
+    if (typeof module.meta?.code === "string") served(mocker).add(module.meta);
     const held = mocker.currentFactories().map((mockId) => {
       let modules = asked.get(mockId);
       if (modules === undefined) asked.set(mockId, (modules = []));
@@ -213,8 +251,10 @@ async function settle(id, entry, mocker, mocks) {
   const build = async () => {
     try {
       const module = await runner.fetchModule(entry.url);
-      const callstack = runner._callstacks?.get(runner.evaluatedModules.getModuleById(id)) ?? [];
-      await runner.cachedRequest(entry.url, module, [...callstack, id]);
+      // No callstack: Vitest would take the waiting package for part of a cycle it can end
+      // with the exports so far, and a package Node is to load has none, so the factory
+      // would read `undefined`. releaseCycles ends it.
+      await runner.cachedRequest(entry.url, module, []);
     } catch (error) {
       // Not this package's failure unless it loads the mock, which then reports this.
       mocks.failed(entry, error);
@@ -240,7 +280,7 @@ async function settleMocksFor(id, mocker, mocks) {
     if (!names.has(mock.packageName)) continue;
     // A require runs a synchronous factory when it needs it.
     const { entry } = mock;
-    if (entry.type === "manual" && !hasAsyncFactory(entry, mocker.evaluatedModules)) continue;
+    if (entry.type === "manual" && !hasAsyncFactory(entry, mocker)) continue;
     await settle(id, entry, mocker, mocks);
   }
 }

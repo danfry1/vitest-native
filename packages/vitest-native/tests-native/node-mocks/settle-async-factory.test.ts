@@ -34,3 +34,9 @@ it("runs the factory once, and gives the test's import the same mock", async () 
 it("does not run the factory of a mock no imported package depends on", () => {
   expect(runs.undeclared).toBe(0);
 });
+
+it("serves it again to a package loaded after vi.resetModules()", async () => {
+  vi.resetModules();
+  vi.doMock("dispatch-redirect-lib", async () => ({ source: "after the reset" }));
+  expect((await import("vn-settle-consumer/through.js")).seen).toBe("after the reset");
+});

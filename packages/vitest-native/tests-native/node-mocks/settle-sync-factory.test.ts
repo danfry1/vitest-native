@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { other } from "vn-settle-pair-a";
 
 const held = vi.hoisted(() => ({ name: "initial", runs: 0 }));
+// vi.mock("vn-settle-pair-b", async () => ({ name: "commented out" }));
 vi.mock("vn-settle-pair-b", () => {
   held.runs++;
   return { name: held.name };
