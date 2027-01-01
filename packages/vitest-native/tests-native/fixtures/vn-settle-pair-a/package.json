@@ -1,0 +1,9 @@
+{
+  "name": "vn-settle-pair-a",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./index.js",
+  "peerDependencies": {
+    "vn-settle-pair-b": "1.0.0"
+  }
+}

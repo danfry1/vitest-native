@@ -424,8 +424,10 @@ export interface VitestNativeOptions {
      * the mocked module gets the test's mocked module, the same instance (#322). That
      * holds for a factory, an automock, `{ spy: true }` and a `__mocks__` file. What
      * Node cannot be served fails by name, `MOCK_NOT_SEEN_BY_NODE`, instead of loading
-     * the real module: an async factory that has not settled, an automock or `__mocks__`
-     * file the test has not imported yet, a `vi.doMock` or `vi.doUnmock` not applied
+     * the real module. Mocks of a package's declared dependencies are built before a test's
+     * import of it loads it (Vitest 5.1 or later); what is left is an async factory that has
+     * not settled, or an automock or `__mocks__` file not built yet, where the package does
+     * not declare the dependency, a `vi.doMock` or `vi.doUnmock` not applied
      * yet, and a package Vite and Node resolve to different files. A module Node
      * already loaded keeps what it required, as under Jest without
      * `jest.resetModules()`, and an ES module reads each export of the mock once, when

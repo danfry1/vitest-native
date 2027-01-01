@@ -1,0 +1,63 @@
+/**
+ * Which packages an installed one can load by its manifests, which decides the mocks that
+ * are built before it loads (src/native/mock-settling.mjs).
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, expect, it } from "vitest";
+import { packagesReachedFrom } from "../src/native/mock-settling.mjs";
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-settling-")));
+afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+function install(at: string, manifest: Record<string, unknown>): string {
+  const dir = path.join(root, at);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(manifest));
+  return dir;
+}
+
+it("follows dependencies, peers and optional ones, nested copies first, past cycles", () => {
+  const app = install("node_modules/app-lib", {
+    name: "app-lib",
+    dependencies: { middle: "1" },
+    peerDependencies: { peer: "1" },
+    optionalDependencies: { "not-installed": "1" },
+    devDependencies: { "dev-only": "1" },
+  });
+  install("node_modules/app-lib/node_modules/middle", {
+    name: "middle",
+    dependencies: { nested: "1", "app-lib": "1" },
+  });
+  install("node_modules/middle", { name: "middle", dependencies: { hoisted: "1" } });
+  install("node_modules/nested", { name: "nested" });
+  install("node_modules/peer", { name: "peer" });
+  install("node_modules/dev-only", { name: "dev-only" });
+
+  expect([...packagesReachedFrom(app)].sort()).toEqual([
+    "app-lib",
+    "middle",
+    "nested",
+    "not-installed",
+    "peer",
+  ]);
+});
+
+it("counts an npm alias under both names, and does not walk React Native or build tools", () => {
+  const lib = install("node_modules/@scope/lib", {
+    name: "@scope/lib",
+    dependencies: { alias: "npm:original@1", "react-native": "1", "@expo/cli": "1" },
+  });
+  install("node_modules/alias", { name: "original" });
+  install("node_modules/react-native", { name: "react-native", dependencies: { metro: "1" } });
+  install("node_modules/@expo/cli", { name: "@expo/cli", dependencies: { glob: "1" } });
+
+  expect([...packagesReachedFrom(lib)].sort()).toEqual([
+    "@expo/cli",
+    "@scope/lib",
+    "alias",
+    "original",
+    "react-native",
+  ]);
+});

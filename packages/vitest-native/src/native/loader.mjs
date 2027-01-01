@@ -841,7 +841,12 @@ function loadAsPublished(url, context, nextLoad) {
  */
 function mockModule(url, value) {
   nodeDispatch().channel("mocks").hand(url, value);
-  const names = Object.keys(value).filter((name) => name !== "default" && name !== "__esModule");
+  // `module.exports` is the name Node 23 gives a CommonJS module's own value in its
+  // namespace, so `{ ...(await importOriginal()), … }` carries the real module under it, and
+  // Node's `require` of an ES module returns that export in place of the mock.
+  const names = Object.keys(value).filter(
+    (name) => name !== "default" && name !== "__esModule" && name !== "module.exports",
+  );
   return {
     format: "module",
     source: [
