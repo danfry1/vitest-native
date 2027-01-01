@@ -6,7 +6,7 @@ import { reactNative } from "vitest-native";
 // render/fireEvent async and added findEventHandlerFromFiber, which re-finds
 // onPress on the wrapping forwardRef mock, so host-prop stripping alone no
 // longer blocks the press. The mock marks disabled hosts with
-// pointerEvents:"none" so RNTL's isEventEnabled() rejects the handler.
+// pointerEvents:"box-none" so RNTL's isEventEnabled() rejects the handler.
 export default defineConfig({
   plugins: [reactNative({ engine: "mock" })],
   test: {
