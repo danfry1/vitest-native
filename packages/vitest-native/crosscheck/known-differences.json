@@ -51,7 +51,7 @@
   },
   {
     "area": "What lists render, and when",
-    "difference": "The mock renders every item of a FlatList, SectionList or VirtualizedList at once. React Native renders the first ten, or initialNumToRender, and adds more as layout events tell it what is on screen; with initialScrollIndex it starts from that item. So under the mock onEndReached does not wait for the last item to render, scrollToIndex needs neither getItemLayout nor onScrollToIndexFailed, and onViewableItemsChanged is not called by scrolling.",
+    "difference": "The mock renders every item of a FlatList, SectionList or VirtualizedList at once. React Native renders the first ten, or initialNumToRender, and adds more as layout events tell it what is on screen; with initialScrollIndex it starts from that item. So under the mock onEndReached does not wait for the last item to render, scrollToIndex needs neither getItemLayout nor onScrollToIndexFailed, and onViewableItemsChanged is never called. The mock also leaves out the console warnings about a list inside a plain ScrollView and about flexWrap.",
     "why": "Nothing is laid out in a test, so React Native's choice of items there is not a device's either. To assert on an item past the tenth under engine:native, pass a larger initialNumToRender."
   }
 ]

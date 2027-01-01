@@ -2,6 +2,7 @@ import type React from "react";
 import { vi } from "vitest";
 import { hosts } from "../host-classes.js";
 import { invariant } from "../invariant.js";
+import { listContext, type OuterList, type ScrollEventName } from "../list-context.js";
 import { createRefreshControlMock } from "./RefreshControl.js";
 import { createScrollViewMock } from "./ScrollView.js";
 
@@ -32,6 +33,14 @@ const withInversion = (inversion: object | null, style: unknown) =>
 
 const noop = () => {};
 
+const scrollEvents: ScrollEventName[] = [
+  "onScroll",
+  "onScrollBeginDrag",
+  "onScrollEndDrag",
+  "onMomentumScrollBegin",
+  "onMomentumScrollEnd",
+];
+
 /**
  * React Native's `VirtualizedList`, which `FlatList` and `SectionList` are built on here as
  * they are there, so the three cannot come to differ.
@@ -48,7 +57,7 @@ export function createVirtualizedListMock(
   }: Partial<ListParts> = {},
 ): React.ComponentClass<any> {
   const View = hosts(React).hostComponent("View");
-  const ListContext = React.createContext<{ horizontal: boolean } | null>(null);
+  const ListContext = listContext(React);
 
   class CellRenderer extends React.PureComponent<any, any> {
     state = { separatorProps: { highlighted: false, leadingItem: this.props.item } };
@@ -117,7 +126,7 @@ export function createVirtualizedListMock(
   return class VirtualizedList extends React.PureComponent<any> {
     static displayName = "VirtualizedList";
     static contextType = ListContext;
-    declare context: { horizontal: boolean } | null;
+    declare context: OuterList | null;
 
     #scrollRef: any = null;
     #cells = new Map<string, CellRenderer | null>();
@@ -126,10 +135,24 @@ export function createVirtualizedListMock(
     #offset = 0;
     #sentEndFor = 0;
     #sentStartFor = 0;
+    /** From mount to the first scroll event, when the list starts at `initialScrollIndex`. */
+    #startsScrolled = this.props.initialScrollIndex > 0;
+    #hasScrolledToStart = false;
+    #asOuter: OuterList = { horizontal: !!this.props.horizontal, inner: new Set() };
+
+    componentDidMount() {
+      if (this.#isNested()) this.context!.inner.add(this.#onScrollEvent);
+    }
+
+    componentWillUnmount() {
+      this.context?.inner.delete(this.#onScrollEvent);
+    }
 
     scrollToEnd = vi.fn((params?: { animated?: boolean }) => {
       if (this.#count() === 0) return;
-      const end = Math.max(0, (this.#contentLength ?? 0) - this.#visibleLength);
+      const last = this.#layoutOf(this.#count() - 1);
+      const length = last ? last.offset + last.length : (this.#contentLength ?? 0);
+      const end = Math.max(0, length - this.#visibleLength);
       this.scrollToOffset({ animated: params ? params.animated : true, offset: end });
     });
 
@@ -140,7 +163,6 @@ export function createVirtualizedListMock(
      */
     scrollToIndex = vi.fn((params: any) => {
       const { animated, index, viewOffset = 0, viewPosition = 0 } = params;
-      const { data, getItemLayout } = this.props;
       const count = this.#count();
       invariant(
         index >= 0,
@@ -151,11 +173,10 @@ export function createVirtualizedListMock(
         index < count,
         `scrollToIndex out of range: requested index ${index} is out of 0 to ${count - 1}`,
       );
-      const { length, offset } = getItemLayout?.(data, Math.floor(index)) ?? {
-        length: 0,
-        offset: 0,
-      };
-      const aligned = Math.max(0, offset - viewPosition * (this.#visibleLength - length));
+      const { length, offset } = this.#layoutOf(Math.floor(index)) ?? { length: 0, offset: 0 };
+      // An index may have a fraction: 1.5 is halfway down the second item.
+      const start = offset + (index % 1) * length;
+      const aligned = Math.max(0, start - viewPosition * (this.#visibleLength - length));
       this.scrollToOffset({ animated, offset: aligned - viewOffset });
     });
 
@@ -185,6 +206,10 @@ export function createVirtualizedListMock(
       return this.props.getItemCount(this.props.data);
     }
 
+    #layoutOf(index: number): { length: number; offset: number } | undefined {
+      return this.props.getItemLayout?.(this.props.data, index);
+    }
+
     #isNested(): boolean {
       return !!this.context && this.context.horizontal === !!this.props.horizontal;
     }
@@ -197,6 +222,7 @@ export function createVirtualizedListMock(
 
     #onContentSizeChange = (width: number, height: number) => {
       this.#contentLength = this.#along({ width, height });
+      if (width > 0 && height > 0) this.#scrollToStart();
       this.props.onContentSizeChange?.(width, height);
       this.#reachEdges();
     };
@@ -207,22 +233,45 @@ export function createVirtualizedListMock(
       this.#reachEdges();
     };
 
-    #onScroll = (event: any) => {
-      this.props.onScroll?.(event);
+    /** Scrolls to `initialScrollIndex`, once, when the content has a size. */
+    #scrollToStart() {
+      const { initialScrollIndex, contentOffset } = this.props;
+      if (!(initialScrollIndex > 0) || this.#hasScrolledToStart) return;
+      this.#hasScrolledToStart = true;
+      if (contentOffset != null) return;
+      if (initialScrollIndex < this.#count())
+        this.scrollToIndex({ animated: false, index: initialScrollIndex });
+      else this.scrollToEnd({ animated: false });
+    }
+
+    /** A scroll event reaches the lists inside that scroll with this one, then this one. */
+    #onScrollEvent = (name: ScrollEventName, event: any) => {
+      this.#asOuter.inner.forEach((onScrollEvent) => onScrollEvent(name, event));
+      this.props[name]?.(event);
+      // Where a nested list is inside the outer one is not known without layout.
+      if (name === "onScroll" && !this.#isNested()) this.#onScrolled(event);
+    };
+
+    #scrollHandlers = Object.fromEntries(
+      scrollEvents.map((name) => [name, (event: unknown) => this.#onScrollEvent(name, event)]),
+    );
+
+    #onScrolled(event: any) {
+      this.#startsScrolled = false;
       const { contentOffset, layoutMeasurement } = event?.nativeEvent ?? {};
       // A test may send less than a device does; what is missing stays as it was.
       if (layoutMeasurement) this.#visibleLength = this.#along(layoutMeasurement);
       if (contentOffset)
         this.#offset = (this.props.horizontal ? contentOffset.x : contentOffset.y) ?? 0;
       this.#reachEdges();
-    };
+    }
 
     /** Calls `onEndReached` and `onStartReached`, once for each length the content has. */
     #reachEdges() {
       const contentLength = this.#contentLength;
       const visibleLength = this.#visibleLength;
       const offset = this.#offset;
-      if (!contentLength || visibleLength === 0) return;
+      if (!contentLength || visibleLength === 0 || this.#startsScrolled) return;
       const { onEndReached, onEndReachedThreshold } = this.props;
       const { onStartReached, onStartReachedThreshold } = this.props;
       // Closer than this counts as at the edge, and is the threshold when none is given.
@@ -245,7 +294,8 @@ export function createVirtualizedListMock(
     }
 
     #renderCells(inversion: object | null): React.ReactNode[] {
-      const { data, getItem, keyExtractor = defaultKeyExtractor, horizontal } = this.props;
+      const { data, getItem, horizontal } = this.props;
+      const keyExtractor = this.props.keyExtractor ?? defaultKeyExtractor;
       const { ListHeaderComponent, ListFooterComponent, ListEmptyComponent } = this.props;
       const edge = (key: string, part: any, style: unknown) =>
         React.createElement(
@@ -319,20 +369,34 @@ export function createVirtualizedListMock(
     };
 
     render() {
-      const { horizontal, inverted, style } = this.props;
+      const { horizontal, inverted, style, windowSize } = this.props;
+      invariant(
+        windowSize == null || windowSize > 0,
+        "VirtualizedList: The windowSize prop must be present and set to a value greater than 0.",
+      );
+      const { maintainVisibleContentPosition: kept, ListHeaderComponent } = this.props;
+      if (this.#asOuter.horizontal !== !!horizontal)
+        this.#asOuter = { ...this.#asOuter, horizontal: !!horizontal };
       const flip = getOS() === "android" ? "scale" : horizontal ? "scaleX" : "scaleY";
       const inversion = inverted ? { transform: [{ [flip]: -1 }] } : null;
       const scrollProps = {
         ...this.props,
         onContentSizeChange: this.#onContentSizeChange,
         onLayout: this.#onLayout,
-        onScroll: this.#onScroll,
+        ...this.#scrollHandlers,
+        scrollEventThrottle: this.props.scrollEventThrottle ?? 0.0001,
+        invertStickyHeaders: this.props.invertStickyHeaders ?? inverted,
+        isInvertedVirtualizedList: inverted,
+        maintainVisibleContentPosition: kept && {
+          ...kept,
+          minIndexForVisible: kept.minIndexForVisible + (ListHeaderComponent ? 1 : 0),
+        },
         ...(inversion ? { style: withInversion(inversion, style) } : null),
       };
       const render = this.props.renderScrollComponent ?? this.#renderScrollComponent;
       return React.createElement(
         ListContext.Provider,
-        { value: { horizontal: !!horizontal } },
+        { value: this.#asOuter },
         React.cloneElement(
           render(scrollProps),
           { ref: (ref: any) => void (this.#scrollRef = ref) },

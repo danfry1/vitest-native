@@ -3,10 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  parseOurExports,
   parseRNExports,
   resolveInstalledPackage,
   validateRNExportShape,
 } from "../scripts/check-compat.js";
+import { buildReactNativeMock } from "../src/mocks/registry.js";
 
 function writePackage(root: string, relativePath: string, name: string, version: string): void {
   const packageRoot = path.join(root, relativePath);
@@ -45,6 +47,12 @@ describe("compatibility package resolution", () => {
     );
 
     expect(parseRNExports(indexPath)).toEqual(["View", "unstable_batch"]);
+  });
+
+  it("reads every export of the mock from the registry source", () => {
+    const actual = Object.keys(buildReactNativeMock()).filter((name) => name !== "default");
+
+    expect(parseOurExports()).toEqual(actual.sort());
   });
 
   it("rejects a partial parse instead of reporting false 100% coverage", () => {

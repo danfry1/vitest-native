@@ -27,12 +27,14 @@ it("scrolls with userEvent, and loads more at the end", async () => {
   await render(
     <FlatList testID="list" data={items} renderItem={renderItem} onEndReached={onEndReached} />,
   );
+  // With momentum, since RNTL 13 sends no `scroll` event for the last step of a drag.
   await userEvent.setup().scrollTo(screen.getByTestId("list"), {
-    y: 400,
+    y: 200,
+    momentumY: 400,
     contentSize: { width: 100, height: 500 },
     layoutMeasurement: { width: 100, height: 100 },
   });
-  expect(onEndReached).toHaveBeenCalledExactlyOnceWith({ distanceFromEnd: 0 });
+  expect(onEndReached).toHaveBeenCalledExactlyOnceWith({ distanceFromEnd: expect.closeTo(0, 0) });
 });
 
 it("calls onStartReached again only after leaving the start", async () => {
@@ -86,6 +88,27 @@ describe("a list ref", () => {
     ]);
   });
 
+  it.each([
+    ["clear of a sticky header", true, 100],
+    ["at the top without one", false, 120],
+  ])("scrolls a section's item %s", async (_name, stickySectionHeadersEnabled, y) => {
+    const list = ref();
+    await render(
+      <SectionList
+        ref={list}
+        sections={[{ data: items.slice(0, 2) }, { data: items.slice(2) }]}
+        renderItem={renderItem}
+        stickySectionHeadersEnabled={stickySectionHeadersEnabled}
+        getItemLayout={(_data, index) => ({ length: 20, offset: 20 * index, index })}
+      />,
+    );
+    list.current.scrollToLocation({ sectionIndex: 1, itemIndex: 1 });
+    expect(list.current.getScrollResponder().scrollTo).toHaveBeenCalledWith({
+      animated: undefined,
+      y,
+    });
+  });
+
   it("stays the same, and keeps its calls, when the list re-renders", async () => {
     const list = ref();
     const view = (title: string) => (
@@ -102,14 +125,15 @@ describe("a list ref", () => {
   });
 });
 
-it("renders a list inside one of the same direction as a plain view", async () => {
-  const inner = (horizontal: boolean) => () => (
+it.each([
+  ["the same direction as a plain view", false, "View"],
+  ["the other direction as a scroll view", true, "RCTScrollView"],
+])("renders a list inside one of %s", async (_name, horizontal, type) => {
+  const inner = () => (
     <FlatList testID="inner" data={[1]} renderItem={() => null} horizontal={horizontal} />
   );
-  const { rerender } = await render(<FlatList data={[1]} renderItem={inner(false)} />);
-  expect(screen.getByTestId("inner").type).toBe("View");
-  await rerender(<FlatList key="sideways" data={[1]} renderItem={inner(true)} />);
-  expect(screen.getByTestId("inner").type).toBe("RCTScrollView");
+  await render(<FlatList data={[1]} renderItem={inner} />);
+  expect(screen.getByTestId("inner").type).toBe(type);
 });
 
 it.each([

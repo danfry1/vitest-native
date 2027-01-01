@@ -63,6 +63,7 @@ import {
   Vibration,
   View,
   VirtualizedList,
+  VirtualizedSectionList,
 } from "react-native";
 import {
   act,
@@ -1654,9 +1655,7 @@ for (const [name, list] of Object.entries(lists)) {
     const renderItem = ({ item }: any) => <Counted id={item.id} />;
     const view = await render(list({ renderItem }));
     const reversed = [...people].reverse();
-    await view.rerender(
-      list({ renderItem, data: reversed, sections: [{ data: reversed }] }),
-    );
+    await view.rerender(list({ renderItem, data: reversed, sections: [{ data: reversed }] }));
     return shownText();
   });
 
@@ -1798,6 +1797,167 @@ probe("sectionlist-sections", async () => {
     ),
   };
 });
+
+// What SectionList wraps, for sections whose data is not an array.
+probe("virtualizedsectionlist-sections", async () => {
+  const list = React.createRef<any>();
+  await render(
+    <VirtualizedSectionList
+      ref={list}
+      testID="list"
+      sections={[{ data: new Set(["a", "b"]) as never }, { data: new Set(["c"]) as never }]}
+      getItemCount={(data: any) => data.size}
+      getItem={(data: any, index: number) => [...data][index]}
+      renderItem={({ item, index }: any) => <Text>{item + index}</Text>}
+      renderSectionHeader={() => <Text>[</Text>}
+      renderSectionFooter={() => <Text>]</Text>}
+      ItemSeparatorComponent={() => <Text>-</Text>}
+      stickySectionHeadersEnabled
+    />,
+  );
+  const { props } = screen.getByTestId("list");
+  return {
+    shown: shownText(),
+    sticky: props.stickyHeaderIndices,
+    leaked: "stickySectionHeadersEnabled" in props,
+    listRef: typeof list.current.getListRef().scrollToIndex,
+    outOfRange: await outcome(() =>
+      list.current.scrollToLocation({ sectionIndex: 1, itemIndex: 99 }),
+    ),
+  };
+});
+
+/** A list's `renderScrollComponent` that keeps the list's `scrollTo` calls in `calls`. */
+function recordScrolls(calls: unknown[]) {
+  const Recorder = ({ ref, ...props }: any) => {
+    React.useImperativeHandle(ref, () => ({ scrollTo: (to: unknown) => calls.push(to) }));
+    return <ScrollView {...props} />;
+  };
+  return (props: object) => <Recorder {...props} />;
+}
+
+const twentyEach = (_data: unknown, index: number) => ({ length: 20, offset: 20 * index, index });
+
+/** Tells a list its size (40) and its content's (`length`), as a device would. */
+async function measureList(list: any, length: number) {
+  await fireEvent(list, "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 100, height: 40 } },
+  });
+  await fireEvent(list, "contentSizeChange", 100, length);
+}
+
+probe("list-scroll-targets", async () => {
+  const calls: unknown[] = [];
+  const list = React.createRef<any>();
+  const sections = React.createRef<any>();
+  const shared = { renderScrollComponent: recordScrolls(calls), getItemLayout: twentyEach };
+  await render(
+    <View>
+      {lists.FlatList({ ...shared, ref: list })}
+      {lists.SectionList({ ...shared, ref: sections, sections: [{ data: people }] })}
+    </View>,
+  );
+  list.current.scrollToEnd();
+  list.current.scrollToIndex({ index: 1.5 });
+  list.current.scrollToIndex({ index: 2, viewPosition: 0.5, viewOffset: 3, animated: false });
+  list.current.scrollToItem({ item: people[1] });
+  sections.current.scrollToLocation({ sectionIndex: 0, itemIndex: 2 });
+  sections.current.scrollToLocation({ sectionIndex: 0, itemIndex: 0, viewOffset: 5 });
+  return calls;
+});
+
+probe("list-initial-scroll-index", async () => {
+  const scrolls: unknown[] = [];
+  const reached: string[] = [];
+  await render(
+    lists.FlatList({
+      renderScrollComponent: recordScrolls(scrolls),
+      getItemLayout: twentyEach,
+      initialScrollIndex: 2,
+      onStartReached: () => reached.push("start"),
+      onEndReached: () => reached.push("end"),
+    }),
+  );
+  const list = screen.getByTestId("list");
+  await measureList(list, 60);
+  await measureList(list, 60);
+  const beforeScroll = [...reached];
+  await fireEvent.scroll(list, {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 0 },
+      contentSize: { width: 100, height: 60 },
+      layoutMeasurement: { width: 100, height: 40 },
+    },
+  });
+  return { scrolls, beforeScroll, afterScroll: reached };
+});
+
+// A modal is a screen of its own, so a list in one scrolls even when a list opened it.
+probe("list-in-modal-in-list", async () => {
+  const seen: Record<string, unknown> = {};
+  for (const name of ["FlatList", "SectionList"]) {
+    const onRefresh = vi.fn();
+    const inner = lists[name]({ testID: "inner", onRefresh, refreshing: false });
+    await render(
+      lists.FlatList({ data: [{ id: "x" }], renderItem: () => <Modal visible>{inner}</Modal> }),
+    );
+    const list = screen.getByTestId("inner");
+    seen[name] = { host: list.type, refreshes: !!list.props.refreshControl };
+    await cleanup();
+  }
+  return seen;
+});
+
+probe("list-in-list-scroll-events", async () => {
+  const events: string[] = [];
+  const named = (list: string) =>
+    Object.fromEntries(
+      ["onScroll", "onScrollBeginDrag", "onMomentumScrollEnd"].map((name) => [
+        name,
+        () => events.push(`${list} ${name}`),
+      ]),
+    );
+  const data = [{ id: "x" }];
+  await render(
+    lists.FlatList({
+      ...named("outer"),
+      data,
+      renderItem: () => (
+        <View>
+          {lists.FlatList({ ...named("same"), testID: "same" })}
+          {lists.FlatList({ ...named("across"), testID: "across", horizontal: true })}
+        </View>
+      ),
+    }),
+  );
+  const nativeEvent = {
+    contentOffset: { x: 0, y: 10 },
+    contentSize: { width: 100, height: 60 },
+    layoutMeasurement: { width: 100, height: 40 },
+  };
+  for (const name of ["scrollBeginDrag", "scroll", "momentumScrollEnd"])
+    await fireEvent(screen.getByTestId("list"), name, { nativeEvent });
+  return events;
+});
+
+probe("list-scroll-view-props", async () => {
+  const maintainVisibleContentPosition = { minIndexForVisible: 1 };
+  const header = { ListHeaderComponent: () => null, maintainVisibleContentPosition };
+  await render(lists.FlatList({ ...header, inverted: true }));
+  const { props } = screen.getByTestId("list");
+  return [
+    props.maintainVisibleContentPosition,
+    props.scrollEventThrottle,
+    props.invertStickyHeaders,
+    props.isInvertedVirtualizedList,
+  ];
+});
+
+probe("list-prop-edges", async () => ({
+  windowSize: await rendered(lists.FlatList({ windowSize: 0 })),
+  nullKeyExtractor: await rendered(lists.VirtualizedList({ keyExtractor: null })),
+  nullSections: String(await rendered(lists.SectionList({ sections: null }))).startsWith("TypeError"),
+}));
 
 probe("scrollview-content", async () => {
   const sizes: number[][] = [];

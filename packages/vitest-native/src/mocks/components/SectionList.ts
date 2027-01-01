@@ -18,8 +18,8 @@ interface Row {
 }
 
 /** Every section as its header, its items and its footer. */
-function toRows(sections: any[], keyExtractor: any): Row[] {
-  return sections.flatMap((section, i) => {
+function toRows({ sections, keyExtractor, getItem, getItemCount }: any): Row[] {
+  return [...sections].flatMap((section: any, i: number) => {
     const key = section.key || String(i);
     const extract = section.keyExtractor || keyExtractor || defaultKeyExtractor;
     const around = { section, leadingSection: sections[i - 1], trailingSection: sections[i + 1] };
@@ -30,28 +30,28 @@ function toRows(sections: any[], keyExtractor: any): Row[] {
       value: section,
       index: -1,
     });
-    const items = Array.from({ length: section.data.length }, (_, index): Row => ({
+    const at = (index: number) => getItem(section.data, index);
+    const items = Array.from({ length: getItemCount(section.data) }, (_, index): Row => ({
       ...around,
-      key: `${key}:${extract(section.data[index], index)}`,
+      key: `${key}:${extract(at(index), index)}`,
       kind: "item",
-      value: section.data[index],
+      value: at(index),
       index,
-      leadingItem: section.data[index - 1],
-      trailingItem: section.data[index + 1],
+      leadingItem: at(index - 1),
+      trailingItem: at(index + 1),
     }));
     return [edge("header"), ...items, edge("footer")];
   });
 }
 
 /**
- * `SectionList`: a `VirtualizedList` whose rows are each section's header, items and
+ * `VirtualizedSectionList`: a `VirtualizedList` whose rows are each section's header, items and
  * footer. Separators belong to an item here, not to the list, because a section may have
  * its own and `SectionSeparatorComponent` goes on both sides of a section's items.
  */
-export function createSectionListMock(
+export function createVirtualizedSectionListMock(
   React: typeof import("react"),
   VirtualizedList: React.ComponentType<any> = createVirtualizedListMock(React),
-  getOS: () => string = () => "ios",
 ): React.ComponentClass<any> {
   class ItemWithSeparators extends React.Component<any, any> {
     constructor(props: any) {
@@ -120,25 +120,28 @@ export function createSectionListMock(
     }
   }
 
-  return class SectionList extends React.PureComponent<any> {
-    static displayName = "SectionList";
+  return class VirtualizedSectionList extends React.PureComponent<any> {
+    static displayName = "VirtualizedSectionList";
 
     #list: any = null;
     #items = new Map<string, ItemWithSeparators>();
 
     scrollToLocation = vi.fn((params: any) => {
-      const before = this.props.sections.slice(0, params.sectionIndex);
-      const index = before.reduce(
-        (total: number, { data }: any) => total + data.length + 2,
-        params.itemIndex + 1,
-      );
-      this.#list?.scrollToIndex({ ...params, index });
+      const { sections, getItemCount, getItemLayout, stickySectionHeadersEnabled } = this.props;
+      const header = sections
+        .slice(0, params.sectionIndex)
+        .reduce((total: number, { data }: any) => total + getItemCount(data) + 2, 0);
+      // A sticky header would cover the item, so the list stops short by its length.
+      const covered = stickySectionHeadersEnabled
+        ? (getItemLayout?.(sections, header)?.length ?? 0)
+        : 0;
+      this.#list?.scrollToIndex({
+        ...params,
+        viewOffset: (params.viewOffset || 0) + covered,
+        index: header + params.itemIndex + 1,
+      });
     });
-    recordInteraction = vi.fn(() => this.#list?.recordInteraction());
-    flashScrollIndicators = vi.fn(() => this.#list?.flashScrollIndicators());
-    getScrollResponder = vi.fn(() => this.#list?.getScrollResponder());
-    getScrollableNode = vi.fn(() => this.#list?.getScrollableNode());
-    setNativeProps = vi.fn((props: object) => this.#list?.setNativeProps(props));
+    getListRef = vi.fn(() => this.#list);
 
     #renderRow(rows: Row[], index: number): React.ReactNode {
       const row = rows[index];
@@ -148,7 +151,7 @@ export function createSectionListMock(
       const renderItem = section.renderItem || this.props.renderItem;
       invariant(renderItem, "no renderItem!");
       const { SectionSeparatorComponent } = this.props;
-      const isLast = row.index === section.data.length - 1;
+      const isLast = rows[index + 1].kind === "footer";
       return React.createElement(ItemWithSeparators, {
         row,
         renderItem,
@@ -168,12 +171,11 @@ export function createSectionListMock(
         SectionSeparatorComponent: __,
         renderSectionHeader: ___,
         renderSectionFooter: ____,
-        keyExtractor,
+        stickySectionHeadersEnabled,
         sections,
         ...rest
       } = this.props;
-      const rows = toRows(sections ?? [], keyExtractor);
-      const sticky = this.props.stickySectionHeadersEnabled ?? getOS() === "ios";
+      const rows = toRows(this.props);
       const offset = this.props.ListHeaderComponent ? 1 : 0;
       return React.createElement(VirtualizedList, {
         ...rest,
@@ -182,10 +184,41 @@ export function createSectionListMock(
         getItemCount: () => rows.length,
         keyExtractor: (_item: any, index: number) => rows[index].key,
         renderItem: ({ index }: { index: number }) => this.#renderRow(rows, index),
-        stickyHeaderIndices: sticky
+        stickyHeaderIndices: stickySectionHeadersEnabled
           ? rows.flatMap((row, index) => (row.kind === "header" ? [index + offset] : []))
           : undefined,
         ref: (list: any) => void (this.#list = list),
+      });
+    }
+  };
+}
+
+/** `SectionList`: a `VirtualizedSectionList` of arrays, with sticky headers on iOS. */
+export function createSectionListMock(
+  React: typeof import("react"),
+  VirtualizedSectionList: React.ComponentType<any> = createVirtualizedSectionListMock(React),
+  getOS: () => string = () => "ios",
+): React.ComponentClass<any> {
+  return class SectionList extends React.PureComponent<any> {
+    static displayName = "SectionList";
+
+    #sections: any = null;
+    #list = () => this.#sections?.getListRef();
+
+    scrollToLocation = vi.fn((params: any) => this.#sections?.scrollToLocation(params));
+    recordInteraction = vi.fn(() => this.#list()?.recordInteraction());
+    flashScrollIndicators = vi.fn(() => this.#list()?.flashScrollIndicators());
+    getScrollResponder = vi.fn(() => this.#list()?.getScrollResponder());
+    getScrollableNode = vi.fn(() => this.#list()?.getScrollableNode());
+    setNativeProps = vi.fn((props: object) => this.#list()?.setNativeProps(props));
+
+    render() {
+      return React.createElement(VirtualizedSectionList, {
+        ...this.props,
+        stickySectionHeadersEnabled: this.props.stickySectionHeadersEnabled ?? getOS() === "ios",
+        getItemCount: (items: any[]) => items.length,
+        getItem: (items: any[], index: number) => items[index],
+        ref: (sections: any) => void (this.#sections = sections),
       });
     }
   };

@@ -178,15 +178,9 @@ describe("SectionList (conformance)", () => {
     expect(screen.getByTestId("empty")).toBeTruthy();
   });
 
-  it("ListEmptyComponent renders when sections is undefined", async () => {
-    await render(
-      <SectionList
-        sections={undefined as any}
-        renderItem={({ item }: any) => <Text>{item}</Text>}
-        ListEmptyComponent={() => <Text testID="empty">No data</Text>}
-      />,
-    );
-    expect(screen.getByTestId("empty")).toBeTruthy();
+  it("throws without sections, as React Native does", async () => {
+    const list = () => render(<SectionList sections={undefined as any} renderItem={() => null} />);
+    await expect(async () => list()).rejects.toThrow("is not iterable");
   });
 
   it("ListHeaderComponent and ListFooterComponent render", async () => {
