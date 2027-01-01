@@ -174,6 +174,29 @@ it.each([
   expect(screen.getByTestId("inner").type).toBe(type);
 });
 
+it("passes its scroll events on for as long as both lists scroll one way", async () => {
+  const onScroll = vi.fn();
+  const inner = { testID: "inner", data: [1], renderItem: () => null, onScroll };
+  const nested = (horizontal: boolean) => (
+    <FlatList
+      testID="list"
+      data={[1]}
+      renderItem={() => <FlatList {...inner} horizontal={horizontal} />}
+    />
+  );
+  const scrolled = async () => {
+    onScroll.mockClear();
+    await fireEvent.scroll(screen.getByTestId("list"), { nativeEvent: {} });
+    return onScroll.mock.calls.length;
+  };
+  const { rerender } = await render(nested(false));
+  expect(await scrolled()).toBe(1);
+  await rerender(nested(true));
+  expect(await scrolled()).toBe(0);
+  await rerender(nested(false));
+  expect(await scrolled()).toBe(1);
+});
+
 it.each([
   ["ios", { transform: [{ scaleY: -1 }] }],
   ["android", { transform: [{ scale: -1 }] }],

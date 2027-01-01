@@ -120,6 +120,7 @@ describe("every message this package throws is attributable", () => {
     path.join("mocks", "apis"),
     // The same, for the errors React Native throws through its `invariant`.
     path.join("mocks", "invariant.ts"),
+    path.join("mocks", "components", "DrawerLayoutAndroid.ts"),
     path.join("matchers", ""),
     // Defines the classes.
     path.join("src", "errors.mjs"),

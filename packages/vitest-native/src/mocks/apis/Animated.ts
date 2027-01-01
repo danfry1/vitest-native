@@ -850,55 +850,76 @@ function resolveAnimatedLeaf(v: any): any {
   return v;
 }
 
+/** A style with its animated nodes resolved: each value by itself, however nested the arrays. */
 function resolveAnimatedStyle(style: any): any {
   if (Array.isArray(style)) return style.map(resolveAnimatedStyle);
   // The style itself might be an animated node (e.g. style={anim}).
   const asLeaf = resolveAnimatedLeaf(style);
-  if (asLeaf !== style) return asLeaf;
-  if (style && typeof style === "object") {
-    const out: Record<string, any> = {};
-    for (const key of Object.keys(style)) {
-      const val = style[key];
-      if (key === "transform" && Array.isArray(val)) {
-        out[key] = val.map((t: any) =>
-          t && typeof t === "object" && !(t instanceof AnimatedNode)
-            ? Object.fromEntries(Object.keys(t).map((tk) => [tk, resolveAnimatedLeaf(t[tk])]))
-            : resolveAnimatedLeaf(t),
-        );
-      } else {
-        out[key] = resolveAnimatedLeaf(val);
-      }
-    }
-    return out;
-  }
-  return style;
+  if (asLeaf !== style || !style || typeof style !== "object") return asLeaf;
+  return Object.fromEntries(
+    Object.entries(style).map(([key, value]) => {
+      const leaf = resolveAnimatedLeaf(value);
+      return [key, leaf === value ? resolveAnimatedNodes(value) : leaf];
+    }),
+  );
 }
 
-// Collect every animated node reachable from a style (same traversal shape as
-// resolveAnimatedStyle) so the wrapper can subscribe to all of them.
-function collectAnimatedNodes(style: any, out: Set<AnimatedNode>) {
-  if (style instanceof AnimatedNode) {
-    out.add(style);
-    return;
-  }
-  if (Array.isArray(style)) {
-    for (const s of style) collectAnimatedNodes(s, out);
-    return;
-  }
-  if (style && typeof style === "object") {
-    for (const key of Object.keys(style)) collectAnimatedNodes(style[key], out);
-  }
+/** The animated nodes in a style, found where `resolveAnimatedStyle` resolves them. */
+function collectStyleNodes(style: any, out: Set<AnimatedNode>) {
+  if (Array.isArray(style)) for (const inner of style) collectStyleNodes(inner, out);
+  else if (style instanceof AnimatedNode) out.add(style);
+  else if (style && typeof style === "object")
+    for (const value of Object.values(style)) collectAnimatedNodes(value, out);
 }
 
-// Subscribe a component to every animated node in its style, re-rendering on
-// any change — the mock equivalent of real RN's createAnimatedComponent update
-// path (which forceUpdate's under the test renderer). Re-subscribes each render
-// because the style (and the nodes inside it) may be new objects every render.
-function useAnimatedStyleSubscription(style: any) {
+/** A plain object, as React Native's AnimatedObject has it: not a class's, not an element. */
+function isPlainObject(value: any): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || React.isValidElement(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
+
+/** The animated nodes in `value`, as deep as React Native looks for them (AnimatedObject.js). */
+function collectAnimatedNodes(value: unknown, out: Set<AnimatedNode>, depth = 0) {
+  if (depth >= 5) return;
+  if (value instanceof AnimatedNode) out.add(value);
+  else if (Array.isArray(value))
+    for (const element of value) collectAnimatedNodes(element, out, depth + 1);
+  else if (isPlainObject(value))
+    for (const key of Object.keys(value)) collectAnimatedNodes(value[key], out, depth + 1);
+}
+
+/** `value` with the current value of each animated node in it. */
+function resolveAnimatedNodes(value: unknown, depth = 0): unknown {
+  if (depth >= 5) return value;
+  if (value instanceof AnimatedNode) return value.__getValue();
+  if (Array.isArray(value)) return value.map((element) => resolveAnimatedNodes(element, depth + 1));
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [key, resolveAnimatedNodes(inner, depth + 1)]),
+  );
+}
+
+/**
+ * `props` with the current values of the animated nodes in them, re-rendering when one
+ * changes: the mock equivalent of real RN's createAnimatedComponent update path (which
+ * forceUpdate's under the test renderer). Re-subscribes each render because the props (and
+ * the nodes inside them) may be new objects every render. A prop without nodes is passed on
+ * as it is, so a memoized component below does not re-render for it.
+ */
+function useAnimatedProps(props: Record<string, unknown>): Record<string, unknown> {
   const [, force] = React.useReducer((n: number) => n + 1, 0);
+  const nodes = new Set<AnimatedNode>();
+  const resolved: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(props)) {
+    const own = new Set<AnimatedNode>();
+    if (name === "style") collectStyleNodes(value, own);
+    else collectAnimatedNodes(value, own);
+    own.forEach((node) => nodes.add(node));
+    if (name === "style") resolved[name] = resolveAnimatedStyle(value);
+    else resolved[name] = own.size > 0 ? resolveAnimatedNodes(value) : value;
+  }
   React.useEffect(() => {
-    const nodes = new Set<AnimatedNode>();
-    collectAnimatedNodes(style, nodes);
     if (nodes.size === 0) return undefined;
     // Graph children (like real RN's attached views), so the subscription
     // survives a user's removeAllListeners() — and lazily attaches any
@@ -908,6 +929,17 @@ function useAnimatedStyleSubscription(style: any) {
       for (const node of nodes) node.__removeChild(force);
     };
   });
+  return resolved;
+}
+
+/** `component`, rendered with the current values of the animated nodes in its props. */
+function animated(component: any, displayName: string, defaults?: object) {
+  const Component = React.forwardRef((given: any, ref: any) => {
+    const props = useAnimatedProps({ ...defaults, ...given });
+    return React.createElement(component, { ...props, ref });
+  });
+  Component.displayName = displayName;
+  return Component;
 }
 
 function createAnimatedWrapper(displayName: string) {
@@ -915,20 +947,7 @@ function createAnimatedWrapper(displayName: string) {
   // host-component detection (queryByText only descends into Text hosts) and real RN
   // agree. The Animated.* component still carries its own displayName for identity.
   const hostName = displayName.replace(/^Animated\./, "");
-  const Component = React.forwardRef((props: any, ref: any) => {
-    useAnimatedStyleSubscription(props?.style);
-    if (props && props.style !== undefined) {
-      const { style, ...rest } = props;
-      return React.createElement(hostComponent(hostName), {
-        ...rest,
-        style: resolveAnimatedStyle(style),
-        ref,
-      });
-    }
-    return React.createElement(hostComponent(hostName), { ...props, ref });
-  });
-  Component.displayName = displayName;
-  return Component;
+  return animated(hostComponent(hostName), displayName);
 }
 
 function stopTrackingLink(value: AnimatedValue) {
@@ -981,7 +1000,18 @@ class AnimatedDiffClamp extends AnimatedNode {
   }
 }
 
-export function createAnimatedMock() {
+/** The scrolling components that `Animated` has its own of. */
+interface ScrollingComponents {
+  ScrollView: React.ElementType;
+  FlatList: React.ElementType;
+  SectionList: React.ElementType;
+}
+
+export function createAnimatedMock({
+  ScrollView = hostComponent("ScrollView"),
+  FlatList = hostComponent("FlatList"),
+  SectionList = hostComponent("SectionList"),
+}: Partial<ScrollingComponents> = {}) {
   return {
     Value: AnimatedValue,
     ValueXY: AnimatedValueXY,
@@ -1252,27 +1282,17 @@ export function createAnimatedMock() {
     createAnimatedComponent: vi.fn((given: any) => {
       // A host name (createAnimatedComponent("View")) renders through its host class.
       const component = typeof given === "string" ? hostComponent(given) : given;
-      const Wrapper = React.forwardRef((props: any, ref: any) => {
-        useAnimatedStyleSubscription(props?.style);
-        if (props && props.style !== undefined) {
-          const { style, ...rest } = props;
-          return React.createElement(component, {
-            ...rest,
-            style: resolveAnimatedStyle(style),
-            ref,
-          });
-        }
-        return React.createElement(component, { ...props, ref });
-      });
-      Wrapper.displayName = `Animated(${component.displayName || component.name || "Component"})`;
-      return Wrapper;
+      return animated(
+        component,
+        `Animated(${component.displayName || component.name || "Component"})`,
+      );
     }),
     View: createAnimatedWrapper("Animated.View"),
     Text: createAnimatedWrapper("Animated.Text"),
     Image: createAnimatedWrapper("Animated.Image"),
-    ScrollView: createAnimatedWrapper("Animated.ScrollView"),
-    FlatList: createAnimatedWrapper("Animated.FlatList"),
-    SectionList: createAnimatedWrapper("Animated.SectionList"),
+    ScrollView: animated(ScrollView, "Animated.ScrollView", { scrollEventThrottle: 0.0001 }),
+    FlatList: animated(FlatList, "Animated.FlatList"),
+    SectionList: animated(SectionList, "Animated.SectionList"),
   };
 }
 

@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import { hosts } from "../mocks/host-classes.js";
 import { createViewMock } from "../mocks/components/View.js";
 import { createScrollViewMock } from "../mocks/components/ScrollView.js";
+import { activeReactNative } from "./active-react-native.js";
 import { builtInPreset } from "./built-in.js";
 import { libraryMockModule, type LibraryMock } from "./library-mock.js";
 import { resetSharedValue, sharedValue } from "./reanimated.js";
@@ -247,6 +248,7 @@ export function keyboardController(): Preset {
             }),
           };
 
+          const getOS = () => activeReactNative().Platform.OS;
           const KeyboardToolbar = Object.assign(createViewMock(React), {
             Background: hostComponent("KeyboardToolbar.Background"),
             Content: hostComponent("KeyboardToolbar.Content"),
@@ -267,8 +269,8 @@ export function keyboardController(): Preset {
             // layout components backed by real RN (so children render + behave)
             KeyboardStickyView: createViewMock(React),
             KeyboardAvoidingView: createViewMock(React),
-            KeyboardAwareScrollView: createScrollViewMock(React),
-            KeyboardChatScrollView: createScrollViewMock(React),
+            KeyboardAwareScrollView: createScrollViewMock(React, getOS),
+            KeyboardChatScrollView: createScrollViewMock(React, getOS),
             KeyboardToolbar,
             // imperative module
             KeyboardController: {

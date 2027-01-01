@@ -1,14 +1,12 @@
 // Components
+import { createScrollingMocks, isReactNative } from "./scrolling.js";
 import { createViewMock } from "./components/View.js";
 import { createTextMock } from "./components/Text.js";
 import { createImageMock } from "./components/Image.js";
 import { createTextInputMock } from "./components/TextInput.js";
 import { createScrollViewMock } from "./components/ScrollView.js";
 import { createFlatListMock } from "./components/FlatList.js";
-import {
-  createSectionListMock,
-  createVirtualizedSectionListMock,
-} from "./components/SectionList.js";
+import { createSectionListMock } from "./components/SectionList.js";
 import { createModalMock } from "./components/Modal.js";
 import { createPressableMock } from "./components/Pressable.js";
 import { createTouchableOpacityMock } from "./components/TouchableOpacity.js";
@@ -346,26 +344,15 @@ export {
   createRequireNativeComponentMock,
 };
 
-/** Whether the installed React Native is `minor` (of 0.x) or later; unknown counts as newest. */
-function isReactNative(minor: number, version?: string): boolean {
-  const [, major, installed] = /^(\d+)\.(\d+)\./.exec(version ?? "") ?? [];
-  return major !== "0" || Number(installed) >= minor;
-}
-
 export function buildReactNativeMock(
   platform: "ios" | "android" = "ios",
   reactNativeVersion?: string,
 ) {
   const events = createDeviceEventEmitterMock();
   const getOS = () => mock.Platform.OS;
-  const ScrollView = createScrollViewMock(React);
-  const RefreshControl = createRefreshControlMock(React);
-  const VirtualizedList = createVirtualizedListMock(React, { ScrollView, RefreshControl, getOS });
-  const VirtualizedSectionList = createVirtualizedSectionListMock(
-    React,
-    VirtualizedList,
-    !isReactNative(89, reactNativeVersion),
-  );
+  const scrolling = createScrollingMocks(React, getOS, reactNativeVersion);
+  const { ScrollView, RefreshControl, VirtualizedList, VirtualizedSectionList } = scrolling;
+  const { FlatList, SectionList } = scrolling;
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),
@@ -373,8 +360,8 @@ export function buildReactNativeMock(
     Image: createImageMock(() => mock),
     TextInput: createTextInputMock(React),
     ScrollView,
-    FlatList: createFlatListMock(React, VirtualizedList),
-    SectionList: createSectionListMock(React, VirtualizedSectionList, getOS),
+    FlatList,
+    SectionList,
     Modal: createModalMock(),
     Pressable: createPressableMock(React),
     TouchableOpacity: createTouchableOpacityMock(React),
@@ -385,19 +372,19 @@ export function buildReactNativeMock(
     Button: createButtonMock(),
     Switch: createSwitchMock(() => mock.Platform.OS, isReactNative(89, reactNativeVersion)),
     RefreshControl,
-    StatusBar: createStatusBarMock(),
+    StatusBar: createStatusBarMock(getOS, !isReactNative(87, reactNativeVersion)),
     SafeAreaView: createSafeAreaViewMock(),
     KeyboardAvoidingView: createKeyboardAvoidingViewMock(),
     ImageBackground: createImageBackgroundMock(),
     VirtualizedList,
-    InputAccessoryView: createInputAccessoryViewMock(),
-    DrawerLayoutAndroid: createDrawerLayoutAndroidMock(),
+    InputAccessoryView: createInputAccessoryViewMock(getOS, () => mock.useWindowDimensions().width),
+    DrawerLayoutAndroid: createDrawerLayoutAndroidMock(getOS),
 
     // APIs
     Platform: createPlatformMock(platform),
     Dimensions: createDimensionsMock(),
     StyleSheet: createStyleSheetMock(() => mock.Dimensions.get("window").scale),
-    Animated: createAnimatedMock(),
+    Animated: createAnimatedMock({ ScrollView, FlatList, SectionList }),
     Alert: createAlertMock(),
     Linking: createLinkingMock(events, getOS),
     AppState: createAppStateMock(events),

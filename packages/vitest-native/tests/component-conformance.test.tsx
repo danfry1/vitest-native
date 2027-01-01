@@ -419,10 +419,6 @@ describe("StatusBar (conformance)", () => {
     expect(typeof StatusBar.setBarStyle).toBe("function");
   });
 
-  it("has setBackgroundColor", () => {
-    expect(typeof StatusBar.setBackgroundColor).toBe("function");
-  });
-
   it("has setHidden", () => {
     expect(typeof StatusBar.setHidden).toBe("function");
   });
@@ -433,8 +429,8 @@ describe("StatusBar (conformance)", () => {
     expect(typeof StatusBar.replaceStackEntry).toBe("function");
   });
 
-  it("has currentHeight", () => {
-    expect(typeof StatusBar.currentHeight).toBe("number");
+  it("has a currentHeight on Android only", () => {
+    expect(StatusBar.currentHeight).toBeNull();
   });
 });
 

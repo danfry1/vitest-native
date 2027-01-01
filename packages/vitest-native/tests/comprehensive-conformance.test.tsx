@@ -93,10 +93,9 @@ describe("ImageBackground (conformance)", () => {
         <Text>Content</Text>
       </ImageBackground>,
     );
-    expect(screen.getByTestId("bg").props.style).toEqual({
-      width: 100,
-      height: 100,
-    });
+    // Every prop but `style` is the image's, `testID` included.
+    expect(screen.getByTestId("bg").type).toBe("Image");
+    expect(screen.toJSON()).toHaveProperty("props.style", { width: 100, height: 100 });
   });
 });
 
@@ -105,13 +104,9 @@ describe("ImageBackground (conformance)", () => {
 // ---------------------------------------------------------------------------
 
 describe("StatusBar (conformance)", () => {
-  it("renders as component", async () => {
+  it("renders nothing", async () => {
     await render(<StatusBar barStyle="light-content" testID="bar" />);
-    expect(screen.getByTestId("bar")).toBeTruthy();
-  });
-
-  it("currentHeight is 44", () => {
-    expect(StatusBar.currentHeight).toBe(44);
+    expect(screen.toJSON()).toBeNull();
   });
 
   it("setBarStyle is callable", () => {
@@ -122,21 +117,15 @@ describe("StatusBar (conformance)", () => {
     expect(() => StatusBar.setHidden(true)).not.toThrow();
   });
 
-  it("setBackgroundColor is callable", () => {
-    expect(() => StatusBar.setBackgroundColor("#000")).not.toThrow();
+  it("has no setters for what React Native 0.87 stopped setting", () => {
+    expect(StatusBar).not.toHaveProperty("setBackgroundColor");
+    expect(StatusBar).not.toHaveProperty("setTranslucent");
+    expect(StatusBar).not.toHaveProperty("setNetworkActivityIndicatorVisible");
   });
 
-  it("setTranslucent is callable", () => {
-    expect(() => StatusBar.setTranslucent(true)).not.toThrow();
-  });
-
-  it("setNetworkActivityIndicatorVisible is callable", () => {
-    expect(() => StatusBar.setNetworkActivityIndicatorVisible(true)).not.toThrow();
-  });
-
-  it("pushStackEntry returns object", () => {
+  it("pushStackEntry returns the entry", () => {
     const entry = StatusBar.pushStackEntry({ barStyle: "dark-content" });
-    expect(entry).toEqual({});
+    expect(entry).toMatchObject({ barStyle: { value: "dark-content", animated: false } });
   });
 
   it("popStackEntry is callable", () => {
@@ -144,12 +133,12 @@ describe("StatusBar (conformance)", () => {
     expect(() => StatusBar.popStackEntry(entry)).not.toThrow();
   });
 
-  it("replaceStackEntry returns object", () => {
+  it("replaceStackEntry returns the new entry", () => {
     const entry = StatusBar.pushStackEntry({});
     const newEntry = StatusBar.replaceStackEntry(entry, {
       barStyle: "light-content",
     });
-    expect(newEntry).toEqual({});
+    expect(newEntry).toMatchObject({ barStyle: { value: "light-content" } });
   });
 });
 
@@ -252,7 +241,8 @@ describe("RefreshControl (conformance)", () => {
   it("passes onRefresh callback", async () => {
     const handler = vi.fn();
     await render(<RefreshControl testID="refresh" refreshing={false} onRefresh={handler} />);
-    expect(screen.getByTestId("refresh").props.onRefresh).toBe(handler);
+    screen.getByTestId("refresh").props.onRefresh();
+    expect(handler).toHaveBeenCalledOnce();
   });
 });
 

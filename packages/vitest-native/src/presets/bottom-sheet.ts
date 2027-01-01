@@ -3,16 +3,13 @@ import { vi } from "vitest";
 import { createTextInputMock } from "../mocks/components/TextInput.js";
 import { createScrollViewMock } from "../mocks/components/ScrollView.js";
 import { createFlatListMock } from "../mocks/components/FlatList.js";
-import {
-  createSectionListMock,
-  createVirtualizedSectionListMock,
-} from "../mocks/components/SectionList.js";
-import { createVirtualizedListMock } from "../mocks/components/VirtualizedList.js";
+import { createScrollingMocks } from "../mocks/scrolling.js";
 import { createTouchableOpacityMock } from "../mocks/components/TouchableOpacity.js";
 import { createTouchableHighlightMock } from "../mocks/components/TouchableHighlight.js";
 import { createTouchableWithoutFeedbackMock } from "../mocks/components/TouchableWithoutFeedback.js";
 import { builtInPreset } from "./built-in.js";
 import { libraryMockModule, type LibraryMock } from "./library-mock.js";
+import { projectContext } from "../context.mjs";
 import { activeReactNative } from "./active-react-native.js";
 import { sharedValue as workingSharedValue } from "./reanimated.js";
 import type { PresetFactoryContext } from "../types.js";
@@ -350,13 +347,13 @@ export function bottomSheet(): Preset {
 
           const BottomSheet = container("BottomSheet", sheetMethods);
           // One component: a scrollable from useBottomSheetScrollableCreator renders it too.
-          const BottomSheetScrollView = createScrollViewMock(React);
           const getOS = () => activeReactNative().Platform.OS;
-          const VirtualizedList = createVirtualizedListMock(React, {
-            ScrollView: BottomSheetScrollView,
+          const scrolling = createScrollingMocks(
+            React,
             getOS,
-          });
-          const VirtualizedSectionList = createVirtualizedSectionListMock(React, VirtualizedList);
+            projectContext()?.reactNativeVersion,
+          );
+          const BottomSheetScrollView = scrolling.ScrollView;
 
           // Public constant enums, matching the values in the real package.
           const constants = {
@@ -401,10 +398,10 @@ export function bottomSheet(): Preset {
             // library's own mock does the same), so their content renders and they
             // behave under test.
             BottomSheetScrollView,
-            BottomSheetFlatList: createFlatListMock(React, VirtualizedList),
-            BottomSheetSectionList: createSectionListMock(React, VirtualizedSectionList, getOS),
-            BottomSheetVirtualizedList: VirtualizedList,
-            BottomSheetFlashList: createFlatListMock(React, VirtualizedList),
+            BottomSheetFlatList: scrolling.FlatList,
+            BottomSheetSectionList: scrolling.SectionList,
+            BottomSheetVirtualizedList: scrolling.VirtualizedList,
+            BottomSheetFlashList: createFlatListMock(React, scrolling.VirtualizedList),
             BottomSheetTextInput: createTextInputMock(React),
             TouchableOpacity: createTouchableOpacityMock(React),
             TouchableHighlight: createTouchableHighlightMock(React),
@@ -427,7 +424,7 @@ export function bottomSheet(): Preset {
               animatedContentHeight: { value: 0 },
               handleContentLayout: vi.fn(),
             }),
-            createBottomSheetScrollableComponent: vi.fn(() => createScrollViewMock(React)),
+            createBottomSheetScrollableComponent: vi.fn(() => createScrollViewMock(React, getOS)),
             enableLogging: vi.fn(),
             ...constants,
             ...bottomSheetAdditions(React, BottomSheetScrollView),

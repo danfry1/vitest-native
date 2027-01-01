@@ -51,9 +51,9 @@ const scrollEvents: ScrollEventName[] = [
 export function createVirtualizedListMock(
   React: ReactModule,
   {
-    ScrollView = createScrollViewMock(React),
-    RefreshControl = createRefreshControlMock(React),
     getOS = () => "ios",
+    ScrollView = createScrollViewMock(React, getOS),
+    RefreshControl = createRefreshControlMock(React, getOS),
   }: Partial<ListParts> = {},
 ): React.ComponentClass<any> {
   const View = hosts(React).hostComponent("View");
@@ -132,6 +132,7 @@ export function createVirtualizedListMock(
     #cells = new Map<string, CellRenderer | null>();
     #contentLength: number | undefined;
     #visibleLength = 0;
+    #footerLength = 0;
     #offset = 0;
     #sentEndFor = 0;
     #sentStartFor = 0;
@@ -141,7 +142,17 @@ export function createVirtualizedListMock(
     #asOuter: OuterList = { horizontal: !!this.props.horizontal, inner: new Set() };
 
     componentDidMount() {
+      this.#joinOuter();
+    }
+
+    componentDidUpdate() {
+      this.#joinOuter();
+    }
+
+    /** Either list may have turned since, and only lists of one direction scroll together. */
+    #joinOuter() {
       if (this.#isNested()) this.context!.inner.add(this.#onScrollEvent);
+      else this.context?.inner.delete(this.#onScrollEvent);
     }
 
     componentWillUnmount() {
@@ -151,7 +162,9 @@ export function createVirtualizedListMock(
     scrollToEnd = vi.fn((params?: { animated?: boolean }) => {
       if (this.#count() === 0) return;
       const last = this.#layoutOf(this.#count() - 1);
-      const length = last ? last.offset + last.length : (this.#contentLength ?? 0);
+      const length = last
+        ? last.offset + last.length + this.#footerLength
+        : (this.#contentLength ?? 0);
       const end = Math.max(0, length - this.#visibleLength);
       this.scrollToOffset({ animated: params ? params.animated : true, offset: end });
     });
@@ -297,15 +310,15 @@ export function createVirtualizedListMock(
       const { data, getItem, horizontal } = this.props;
       const keyExtractor = this.props.keyExtractor ?? defaultKeyExtractor;
       const { ListHeaderComponent, ListFooterComponent, ListEmptyComponent } = this.props;
-      const edge = (key: string, part: any, style: unknown) =>
+      const edge = (key: string, part: any, style: unknown, onLayout: (event: any) => void) =>
         React.createElement(
           View,
-          { key, onLayout: noop, style: withInversion(inversion, style) },
+          { key, onLayout, style: withInversion(inversion, style) },
           renderPart(React, part),
         );
       const cells: React.ReactNode[] = [];
       if (ListHeaderComponent)
-        cells.push(edge("$header", ListHeaderComponent, this.props.ListHeaderComponentStyle));
+        cells.push(edge("$header", ListHeaderComponent, this.props.ListHeaderComponentStyle, noop));
 
       const count = this.#count();
       if (count === 0 && ListEmptyComponent) {
@@ -345,7 +358,14 @@ export function createVirtualizedListMock(
         prevCellKey = key;
       }
       if (ListFooterComponent)
-        cells.push(edge("$footer", ListFooterComponent, this.props.ListFooterComponentStyle));
+        cells.push(
+          edge(
+            "$footer",
+            ListFooterComponent,
+            this.props.ListFooterComponentStyle,
+            ({ nativeEvent }) => void (this.#footerLength = this.#along(nativeEvent.layout)),
+          ),
+        );
       return cells;
     }
 
