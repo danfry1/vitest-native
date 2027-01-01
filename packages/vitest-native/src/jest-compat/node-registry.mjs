@@ -1299,6 +1299,10 @@ function vitestMockBuilding(entry) {
     return true;
   }
   if (entry.type !== "automock" && entry.type !== "autospy") return false;
+  // Vitest 5.1 says whether this load is part of the build; another package's is not, and
+  // must not be given the real module for coming in the middle of it.
+  const mocker = globalThis.__vitest_mocker__;
+  if (typeof mocker?.isResolvingMock === "function") return mocker.isResolvingMock(mockId);
   const node = worker()?.evaluatedModules?.getModuleById?.(mockId);
   return (
     node?.mockedExports != null &&
@@ -1325,7 +1329,7 @@ function vitestMockModule(entry, parent) {
     // called once: while its promise is pending, a require fails by name without calling
     // it again; once it settles, Vitest's own handler has cached the result, which the
     // test's import and every later require share.
-    if (entry.cache === undefined && settlingFactories.has(entry)) {
+    if (entry.cache === undefined && (settlingFactories.has(entry) || beingBuilt(entry))) {
       throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
     }
     const value = entry.resolve();
@@ -1335,11 +1339,18 @@ function vitestMockModule(entry, parent) {
       () => settlingFactories.delete(entry),
       () => settlingFactories.delete(entry),
     );
-    const failed = failedMock(entry, parent);
-    if (failed !== null) throw failed;
-    throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
+    // This run may still succeed, so an earlier one's error is no more than a hint.
+    const earlier = failedMocks.get(entry);
+    throw mockNotSeenByNode(
+      entry,
+      parent,
+      earlier === undefined
+        ? FACTORY_NOT_SETTLED
+        : `${FACTORY_NOT_SETTLED}, and an earlier run of it failed (${ownMessage(earlier)})`,
+      { cause: earlier },
+    );
   }
-  const built = builtMockOf(entry);
+  const built = beingBuilt(entry) ? NONE : builtMockOf(entry);
   if (built !== NONE) return built;
   throw (
     failedMock(entry, parent) ??
@@ -1366,15 +1377,21 @@ function builtMockOf(entry) {
   return NONE;
 }
 
+/** The message of what a mock's build threw: Vitest wraps the author's error, as its cause. */
+const ownMessage = (error) => {
+  const own = error?.cause ?? error;
+  return own?.message ?? own;
+};
+/** Whether Vitest has started to build this mock and not finished (Vitest 5.1). */
+const beingBuilt = (entry) =>
+  globalThis.__vitest_mocker__?.pendingFactories?.has?.(`mock:${entry.id}`) === true;
 /** What building each mock early failed with (native/mock-settling.mjs). */
 const failedMocks = new WeakMap();
 /** The named error for a mock whose own factory or original failed, or null. */
 function failedMock(entry, parent) {
   if (!failedMocks.has(entry)) return null;
   const error = failedMocks.get(entry);
-  // Vitest wraps a factory's error, and keeps the author's as its cause.
-  const own = error?.cause ?? error;
-  return mockNotSeenByNode(entry, parent, `building it failed (${own?.message ?? own})`, {
+  return mockNotSeenByNode(entry, parent, `building it failed (${ownMessage(error)})`, {
     advice: "Fix that error first.",
     cause: error,
   });
@@ -1831,7 +1848,9 @@ function installLoadHook(state) {
     for (const [file, entry] of index.byFile) {
       if (state.entryOf(file) !== undefined) continue;
       const ready =
-        entry.type === "manual" ? entry.cache !== undefined : builtMockOf(entry) !== NONE;
+        entry.type === "manual"
+          ? entry.cache !== undefined
+          : builtMockOf(entry) !== NONE && !beingBuilt(entry);
       if (ready) continue;
       const packageName = owningPackageOfFile(file) ?? packageNameAt(file);
       if (packageName !== null) unready.push({ entry, file, packageName });

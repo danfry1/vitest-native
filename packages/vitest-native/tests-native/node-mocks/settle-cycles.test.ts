@@ -1,8 +1,18 @@
 /**
- * Mocks that reach each other, and a factory that imports the package waiting for it: each
- * load ends, and nothing waits for itself.
+ * Mocks that reach each other, and factories that need the package waiting for them: no
+ * load waits for itself, however many modules import the package. One that cannot be given
+ * its mock fails by name.
  */
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
+
+const unseen = { code: "MOCK_NOT_SEEN_BY_NODE" };
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.doUnmock("dispatch-target-lib");
+  vi.doUnmock("dispatch-redirect-lib");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
 
 vi.mock("vn-settle-pair-a", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -22,28 +32,45 @@ it("builds two partial mocks whose packages depend on each other", async () => {
 });
 
 it("gives vi.importActual the original of a mocked package", async () => {
-  vi.resetModules();
   const actual = await vi.importActual<{ name: string }>("vn-settle-pair-a");
   expect(actual.name).toBe("real a");
 });
 
-it("names a factory that reads the package waiting for it, and does not hang", async () => {
-  vi.spyOn(console, "warn").mockImplementation(() => {});
+it("fails by name when the factory imports the package that waits for it", async () => {
   vi.doMock("dispatch-target-lib", async () => {
     const consumer = await import("vn-settle-consumer");
     return { source: `made from ${consumer.seen}` };
   });
-  await expect(import("vn-settle-consumer")).rejects.toMatchObject({
-    code: "MOCK_NOT_SEEN_BY_NODE",
-    message: expect.stringMatching(/vn-settle-consumer.*which loads 'dispatch-target-lib' itself/),
-  });
+  await expect(import("vn-settle-consumer")).rejects.toMatchObject(unseen);
 });
 
-it("lets a factory import that package and read it later", async () => {
-  vi.resetModules();
-  vi.doMock("dispatch-redirect-lib", async () => {
-    await import("vn-settle-consumer/through.js");
-    return { source: "late" };
+it.each(["./settle-a", "./settle-b"])(
+  "ends when the factory imports %s, one of two importers of that package",
+  async (importer) => {
+    vi.doMock("dispatch-target-lib", async () => {
+      await import(importer === "./settle-a" ? "./settle-a" : "./settle-b");
+      return { source: "needs its consumer" };
+    });
+    const loads = await Promise.allSettled([import("./settle-a"), import("./settle-b")]);
+    for (const load of loads) {
+      expect(load).toMatchObject({ status: "rejected", reason: unseen });
+    }
+  },
+);
+
+it("ends when two factories each import the package waiting for the other", async () => {
+  vi.doMock("dispatch-target-lib", async () => {
+    await import("vn-settle-middle");
+    return { source: "target" };
   });
-  expect((await import("vn-settle-consumer/through.js")).seen).toBe("late");
+  vi.doMock("dispatch-redirect-lib", async () => {
+    await import("vn-settle-consumer");
+    return { source: "redirect" };
+  });
+  const loads = await Promise.allSettled([import("vn-settle-consumer"), import("vn-settle-middle")]);
+  expect(loads.some((load) => load.status === "rejected")).toBe(true);
+  for (const load of loads) {
+    if (load.status === "rejected") expect(load.reason).toMatchObject(unseen);
+    else expect(["target", "redirect"]).toContain(load.value.seen);
+  }
 });

@@ -1,4 +1,4 @@
-/** A factory that fails is reported with its own error, not as one that has not settled. */
+/** A factory that failed when it was built early is reported with its own error. */
 import { expect, it, vi } from "vitest";
 
 vi.mock("dispatch-target-lib", async () => {
@@ -16,5 +16,4 @@ it("names the factory's error", async () => {
     code: "MOCK_NOT_SEEN_BY_NODE",
     message: expect.stringMatching(/the vi\.mock of 'dispatch-target-lib' .*no such setting/s),
   });
-  expect(error?.message).not.toContain("has not settled");
 });

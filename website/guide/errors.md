@@ -189,10 +189,10 @@ Or import the file without its extension.
 
 With [`experimental.nodeMocks`](/guide/plugin-options#experimental) on (or `ownershipModel: 'resolution'`, which turns it on), a `vi.mock` applies to modules Node loads too, as `jest.mock` does under Jest. This error means a module Node loads required the mocked module before the mock could be handed to it, so it fails by name instead of quietly loading the real module. The message names the mock as you wrote it (`jest.mock`, `vi.mock` or a `__mocks__` file), the file that required or imported it, and the reason.
 
-When a test imports an installed package, the mocks of its declared dependencies, and of theirs, are built first, async factories included. So the reason is one of:
+With Vitest 5.1, when a test imports an installed package, the mocks that its declared dependencies (and theirs) can reach are built first: an `async` function factory, an automock or a `__mocks__` file. A synchronous factory runs when the module is required. So the reason is one of:
 
-- an async factory that has not settled, an automock, or a `__mocks__` file, where the package that requires the module does not declare it as a dependency, or the run uses Vitest 5.0;
-- building the mock failed, or its factory read the package that was waiting for it;
+- a mock that could not be built first: the package does not declare the dependency, the factory returns a promise without being an `async` function, the factory imports the package that is waiting for it, or the run uses Vitest 5.0;
+- building the mock failed, with the error it failed with;
 - a `vi.doMock` or `vi.doUnmock`, which Vitest applies only on the test's next import;
 - a package that Vite and Node resolve to different files.
 

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { packagesReachedFrom } from "../src/native/mock-settling.mjs";
+import { asyncMockSpecifiers, packagesReachedFrom } from "../src/native/mock-settling.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "vn-settling-")));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -60,4 +60,20 @@ it("counts an npm alias under both names, and does not walk React Native or buil
     "original",
     "react-native",
   ]);
+});
+
+it("finds the mocks written with an async function, and no others", () => {
+  const code = `
+    vi.mock("arrow", async (importOriginal) => ({ ...(await importOriginal()) }));
+    __vi_import_0__.vi.mock('no-parameters', async () => ({}));
+    vi.doMock("one-name", async original => original());
+    vi.mock("named",
+      async function named() {});
+    vi.mock("sync", () => ({ load: async () => {} }));
+    vi.mock("returns-a-promise", () => import("./mock"));
+    vi.mock("automock");
+    vi.mock("spied", { spy: true });
+    vi.mock("calls-async", async("x"));
+  `;
+  expect(asyncMockSpecifiers(code)).toEqual(["arrow", "no-parameters", "one-name", "named"]);
 });
