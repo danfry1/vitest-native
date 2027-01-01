@@ -494,6 +494,34 @@ for (const os of ["ios", "android"] as const) {
   }
 }
 
+// A component's own responder handlers win over the caller's, such as a PanResponder's.
+for (const [name, Component] of Object.entries(canBeDisabled)) {
+  if (name === "Switch" || name === "Text" || name === "View") continue;
+  probe(`responder-props-${name}`, async () => {
+    const seen: Record<string, unknown> = {};
+    for (const disabled of [true, false])
+      for (const prop of ["onStartShouldSetResponder", "onMoveShouldSetResponder"])
+        for (const answer of [true, false]) {
+          const onPress = vi.fn();
+          await render(
+            <Component
+              testID="c"
+              onPress={onPress}
+              disabled={disabled}
+              {...{ [prop]: () => answer }}
+            />,
+          );
+          const el = screen.getByTestId("c");
+          await fireEvent.press(el);
+          const fired = onPress.mock.calls.length;
+          await userEvent.press(el);
+          seen[`disabled ${disabled}, ${prop} ${answer}`] = [fired, onPress.mock.calls.length];
+          await cleanup();
+        }
+    return seen;
+  });
+}
+
 // A disabled pressable blocks its own events only: a pressable inside it still works, and
 // what it refuses reaches an enabled one around it.
 for (const [name, Outer] of Object.entries({

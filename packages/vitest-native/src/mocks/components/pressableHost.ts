@@ -28,6 +28,8 @@ export function buildPressableHostProps(
     onPressIn,
     onPressOut,
     onLongPress,
+    // Of these components only Pressable passes this one on (Pressable.ts).
+    onMoveShouldSetResponder: _onMoveShouldSetResponder,
     ...rest
   } = props;
   const disabled = pressDisabled(props, by);
@@ -52,8 +54,10 @@ export function buildPressableHostProps(
 
   return {
     accessible: true,
-    ...pressProps,
     ...rest,
+    // Last, as in React Native: a caller's own responder props (a PanResponder's
+    // panHandlers) do not replace these.
+    ...pressProps,
     ...disabledAccessibility(props),
     ref,
   };

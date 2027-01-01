@@ -13,7 +13,7 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 
 ## Summary
 
-- **112 / 112 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
+- **118 / 118 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
 - CI runs the same corpus across **React Native 0.86–0.89** on every commit to main.
 - Per-version results straight from the CI matrix: [Fidelity Matrix](/guide/fidelity-matrix).
 - Reproduce it yourself: `bun run crosscheck`.
@@ -21,11 +21,11 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 ### What this number covers
 
 A matching probe count says how many comparisons pass, not how much of the mock they
-reach. The corpus reaches 13 of 30 mocked APIs and 18 of 25 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
+reach. The corpus reaches 14 of 30 mocked APIs and 18 of 25 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
 
 Not reached by any probe:
 
-- APIs: AccessibilityInfo, ActionSheetIOS, Alert, BackHandler, Clipboard, Keyboard, Linking, LogBox, PanResponder, PermissionsAndroid, Share, ToastAndroid, Vibration, useAppState, useColorScheme, useVerticalBarEdgeIOS, useWindowDimensions
+- APIs: AccessibilityInfo, ActionSheetIOS, Alert, BackHandler, Clipboard, Keyboard, Linking, LogBox, PermissionsAndroid, Share, ToastAndroid, Vibration, useAppState, useColorScheme, useVerticalBarEdgeIOS, useWindowDimensions
 - Components: DrawerLayoutAndroid, ImageBackground, InputAccessoryView, RefreshControl, SafeAreaView, StatusBar, VirtualizedList
 
 The `native` engine needs no cross-check — it *is* real React Native.
@@ -131,6 +131,12 @@ across both engines.
 | `query-by-testid-miss` | ✅ match |
 | `query-by-text-regex` | ✅ match |
 | `reanimated-interpolate-color` | ✅ match |
+| `responder-props-Button` | ✅ match |
+| `responder-props-Pressable` | ✅ match |
+| `responder-props-TouchableHighlight` | ✅ match |
+| `responder-props-TouchableNativeFeedback` | ✅ match |
+| `responder-props-TouchableOpacity` | ✅ match |
+| `responder-props-TouchableWithoutFeedback` | ✅ match |
 | `scrollview-fireevent-scroll` | ✅ match |
 | `sectionlist-render` | ✅ match |
 | `stylesheet-create-identity` | ✅ match |

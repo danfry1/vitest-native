@@ -57,6 +57,18 @@ describe("a touchable disabled through accessibilityState", () => {
     expect(inner).toHaveBeenCalledOnce();
   });
 
+  it.each([TouchableOpacity, Pressable])(
+    "stays disabled with the caller's own responder props (%#)",
+    async (Component) => {
+      const onPress = vi.fn();
+      await render(
+        <Component testID="c" onPress={onPress} disabled onStartShouldSetResponder={() => true} />,
+      );
+      await fireEvent.press(screen.getByTestId("c"));
+      expect(onPress).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([TouchableOpacity, Pressable, Text])(
     "is enabled by disabled={false} (%#)",
     async (Component) => {
