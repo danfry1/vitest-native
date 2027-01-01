@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { mockFn } from "../mock-fn.js";
-import { invariant } from "./invariant.js";
+import { invariant } from "../invariant.js";
 import { ownListeners, type DeviceEvents } from "./DeviceEventEmitter.js";
 
 /**

@@ -21,11 +21,11 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 ### What this number covers
 
 A matching probe count says how many comparisons pass, not how much of the mock they
-reach. The corpus reaches 24 of 31 mocked APIs and 17 of 24 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
+reach. The corpus reaches 24 of 30 mocked APIs and 17 of 24 mocked components. The rest are not compared against real React Native at all — they are not known to differ, they are simply unmeasured.
 
 Not reached by any probe:
 
-- APIs: Alert, AssetRegistry, Clipboard, LogBox, invariant, useAppState, useVerticalBarEdgeIOS
+- APIs: Alert, AssetRegistry, Clipboard, LogBox, useAppState, useVerticalBarEdgeIOS
 - Components: DrawerLayoutAndroid, ImageBackground, InputAccessoryView, RefreshControl, SafeAreaView, StatusBar, VirtualizedList
 
 The `native` engine needs no cross-check — it *is* real React Native.

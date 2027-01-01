@@ -1,4 +1,4 @@
-import { invariant } from "../apis/invariant.js";
+import { invariant } from "../invariant.js";
 import type { DeviceEvents } from "../apis/DeviceEventEmitter.js";
 
 type Listener = (...args: any[]) => void;

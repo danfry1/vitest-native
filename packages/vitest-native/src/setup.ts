@@ -17,6 +17,7 @@
  */
 
 import { vi, afterAll, afterEach, beforeEach, expect as vitestExpect } from "vitest";
+import { rememberPlatform } from "./mocks/apis/Platform.js";
 import { buildReactNativeMock } from "./mocks/registry.js";
 import { installCjsBridge, uninstallCjsBridge, installPresetCjsBridge } from "./cjs-bridge.js";
 import * as presetFactories from "./presets/index.js";
@@ -112,6 +113,7 @@ const rnMock = buildReactNativeMock(platform, context.reactNativeVersion);
 if (Object.keys(customMocks).length > 0) {
   Object.assign(rnMock, customMocks);
 }
+rememberPlatform(rnMock.Platform);
 
 // Expose mock to helpers (vitest-native/helpers reads this) and to
 // virtual modules (react-native/* subpath ESM imports read this).

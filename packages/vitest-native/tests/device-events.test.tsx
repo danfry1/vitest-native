@@ -14,12 +14,13 @@ import {
   NativeAppEventEmitter,
   NativeEventEmitter,
   PermissionsAndroid,
+  Platform,
   Share,
   Text,
   useWindowDimensions,
 } from "react-native";
 import { resetAllMocks, setPlatform } from "../src/helpers.js";
-import { buildReactNativeMock } from "../src/mocks/registry.js";
+import { rememberPlatform } from "../src/mocks/apis/Platform.js";
 
 beforeEach(() => resetAllMocks());
 afterEach(() => resetAllMocks());
@@ -136,10 +137,16 @@ describe("resetAllMocks", () => {
     expect(AppState.currentState).toBe("background");
   });
 
-  it("returns to the platform the project is configured for", () => {
-    const { Platform } = buildReactNativeMock("android");
-    Platform.OS = "ios";
-    Platform._reset();
-    expect([Platform.OS, Platform.Version]).toEqual(["android", 34]);
+  it("returns to the platform the project runs on, not always iOS", () => {
+    setPlatform("android");
+    resetAllMocks();
+    expect([Platform.OS, Platform.Version]).toEqual(["ios", "17.0"]);
+    expect(Object.keys(Platform)).not.toContain("_reset");
+
+    const supplied: Record<string, any> = { OS: "android", Version: 35 };
+    rememberPlatform(supplied);
+    Object.assign(supplied, { OS: "ios", Version: "17.0" });
+    supplied._reset();
+    expect(supplied).toEqual({ OS: "android", Version: 35 });
   });
 });

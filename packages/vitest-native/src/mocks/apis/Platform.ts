@@ -1,10 +1,9 @@
 import { vi } from "vitest";
 
 export function createPlatformMock(os: "ios" | "android" = "ios") {
-  const restingVersion = os === "ios" ? "17.0" : 34;
   const platform = {
     OS: os,
-    Version: restingVersion,
+    Version: os === "ios" ? "17.0" : 34,
     isPad: false,
     isTVOS: false,
     isTV: false,
@@ -24,11 +23,21 @@ export function createPlatformMock(os: "ios" | "android" = "ios") {
       systemName: os === "ios" ? "iOS" : "Android",
       isTesting: true,
     },
-    /** Back to the platform the project is configured for. */
-    _reset: () => {
-      platform.OS = os;
-      platform.Version = restingVersion;
-    },
   };
   return platform;
+}
+
+/**
+ * Gives `platform` a `_reset` back to the OS and version it has now, for `resetAllMocks`.
+ * Setup calls it once a project's `mocks` are merged, so it holds for a `Platform` the
+ * project supplied too. Not enumerable: `Platform` prints and compares without it.
+ */
+export function rememberPlatform(platform: { OS?: unknown; Version?: unknown } | undefined) {
+  if (!platform) return;
+  const { OS, Version } = platform;
+  Object.defineProperty(platform, "_reset", {
+    configurable: true,
+    writable: true,
+    value: () => void Object.assign(platform, { OS, Version }),
+  });
 }

@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { invariant } from "./invariant.js";
+import { invariant } from "../invariant.js";
 import type { DeviceEvents } from "./DeviceEventEmitter.js";
 
 function validateURL(url: unknown): void {

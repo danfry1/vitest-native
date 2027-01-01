@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { invariant } from "./invariant.js";
+import { invariant } from "../invariant.js";
 
 function validate(content: any, options: unknown, getOS: () => string) {
   invariant(

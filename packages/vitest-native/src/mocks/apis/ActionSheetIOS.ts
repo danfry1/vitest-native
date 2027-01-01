@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { invariant } from "./invariant.js";
+import { invariant } from "../invariant.js";
 import { mockFn } from "../mock-fn.js";
 
 const isObject = (value: unknown) => typeof value === "object" && value !== null;
