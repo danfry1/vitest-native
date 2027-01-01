@@ -189,12 +189,12 @@ describe("screens preset surface", () => {
       featureFlags: { experiment: Record<string, boolean>; stable: Record<string, boolean> };
       compatibilityFlags: Record<string, boolean>;
     };
-    // react-native-screens 4.25.2 (the installed version) src/flags.ts, and 4.27's flag.
+    // react-native-screens 4.31.0 (the installed version) src/flags.ts.
     expect(featureFlags).toEqual({
       experiment: {
-        synchronousScreenUpdatesEnabled: false,
-        synchronousHeaderConfigUpdatesEnabled: false,
-        synchronousHeaderSubviewUpdatesEnabled: false,
+        synchronousScreenUpdatesEnabled: true,
+        synchronousHeaderConfigUpdatesEnabled: true,
+        synchronousHeaderSubviewUpdatesEnabled: true,
         androidLegacyTopInsetBehavior: false,
         androidResetScreenShadowStateOnOrientationChangeEnabled: true,
         iosOrientationInheritanceFixEnabled: true,
@@ -210,8 +210,8 @@ describe("screens preset surface", () => {
       usesNewAndroidHeaderHeightImplementation: true,
       usesStableTabsApi: true,
     });
-    featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
-    expect(featureFlags.experiment.synchronousScreenUpdatesEnabled).toBe(true);
+    featureFlags.experiment.synchronousScreenUpdatesEnabled = false;
+    expect(featureFlags.experiment.synchronousScreenUpdatesEnabled).toBe(false);
   });
 
   it("turns the synchronous updates on from 4.26, as the package does", () => {
