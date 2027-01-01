@@ -31,15 +31,20 @@
 - **With jest-compat, a `jest.mock` written as a path to an installed package's file no longer
   replaces that package's `__mocks__` file for a request by name**, as in Jest. Write the package
   name in `jest.mock` to replace it.
-- **The mock engine now follows React Native more closely: lists, `ScrollView`, disabled components
-  and device APIs.** Record snapshots of these components again after checking the diff, then
-  change tests that relied on the old behaviour:
-  - A host element found by type has React Native's name: a `FlatList` is an `RCTScrollView`, and a
-    `StatusBar` renders nothing.
-  - A disabled component's press handlers no longer run.
-  - Android-only APIs such as `PermissionsAndroid` and `ToastAndroid` warn on iOS, and permission
-    requests are denied. Call `setPlatform("android")` first.
-  - Arguments and props React Native refuses throw.
+- **Under the mock engine, lists, `ScrollView`, the remaining components, disabled components and
+  device APIs now follow React Native more closely.** Check the diff, then record their snapshots
+  again with `vitest -u`. These tests need a change:
+  - Some host elements have a new type. A `FlatList` is an `RCTScrollView`, a `RefreshControl` has
+    the platform's name, and a `StatusBar` renders nothing. An `ImageBackground`'s `testID` is on
+    its image.
+  - `aria-disabled` and `accessibilityState={{ disabled: true }}` stop presses on `Button`, `Text`
+    and most touchables. A disabled pressable also ignores `longPress` and `pressIn`.
+  - On iOS, `PermissionsAndroid` and `ToastAndroid` warn, and permission requests are denied. Call
+    `setPlatform("android")` first.
+  - More arguments and props that React Native refuses now throw, such as `alignItems` in a
+    `ScrollView`'s `style`.
+  - keyboard-controller's `useKeyboardContext()` throws outside a render. Call it inside a
+    component or through `renderHook`.
 - Each entry below that starts with "Behaviour change:" has the details.
 
 ### Minor Changes
@@ -95,7 +100,7 @@
 
   - `Animated.FlatList` and `Animated.SectionList` render their items, and `Animated.ScrollView` scrolls with `userEvent.scrollTo`.
   - An `ImageBackground`'s `testID` is on its image. `StatusBar` and an empty `InputAccessoryView` render nothing.
-  - `DrawerLayoutAndroid` methods throw on iOS. `StatusBar.currentHeight` is `null` there, and setters React Native 0.87 removed are gone.
+  - `DrawerLayoutAndroid` methods throw on iOS. `StatusBar.currentHeight` is `null` there. From React Native 0.87, the `StatusBar` setters it removed are gone.
 
   Change a test that finds a `StatusBar` or `RefreshControl` host element: the first has none, the second has the platform's name. Record snapshots of these components again.
 
@@ -175,9 +180,9 @@
   - `useScrollOffset(ref, offset)` gives the offset passed to it.
   - On 4.8 and later, loading Reanimated for the first time inside a component no longer breaks its next render.
 
-- 618ff1c: **Presets have what newer keyboard-controller, Screens and Reanimated releases export.** `useKeyboardContext().selection` (keyboard-controller 1.25), `featureFlags.experiment.iosOrientationInheritanceFixEnabled` (Screens 4.27) and, under the mock engine, `SharedTransitionType` (Reanimated 4.8) were `undefined`. Under the mock engine keyboard-controller also gains `KeyboardContext`, `useAnimatedKeyboard`, `KeyboardState` and the corner constants, and its shared values keep a write and call their listeners. The Screens flags for synchronous updates are on from 4.26, as in the package.
+- 618ff1c: **Behaviour change: presets have what newer keyboard-controller, Screens and Reanimated releases export.** `useKeyboardContext().selection` (keyboard-controller 1.25), `featureFlags.experiment.iosOrientationInheritanceFixEnabled` (Screens 4.27) and, under the mock engine, `SharedTransitionType` (Reanimated 4.8) were `undefined`. Under the mock engine keyboard-controller also gains `KeyboardContext`, `useAnimatedKeyboard`, `KeyboardState` and the corner constants, and its shared values keep a write and call their listeners. The Screens flags for synchronous updates are on from 4.26, as in the package.
 
-  Use `resetAllMocks()` from `vitest-native/helpers` between tests that write a keyboard shared value. Under the mock engine, call `useKeyboardContext()` inside a component, as the library requires.
+  Use `resetAllMocks()` from `vitest-native/helpers` between tests that write a keyboard shared value. Under the mock engine, call `useKeyboardContext()` inside a component, as the library requires; it now throws outside a render.
 
 ### Thank you
 
