@@ -22,7 +22,66 @@ const RuntimeKind = { ReactNative: 1, UI: 2, Worker: 3 } as const;
 
 const NOOP = () => {};
 const ID = <T>(value: T): T => value;
-const invoke = (callback: () => any) => callback();
+
+// createSerializable's variants by type, from worklets 0.15.
+const SERIALIZABLES = [
+  "Array",
+  "ArrayBuffer",
+  "ArrayBufferView",
+  "BigInt",
+  "Boolean",
+  "Error",
+  "HostObject",
+  "Map",
+  "Null",
+  "Number",
+  "Object",
+  "RegExp",
+  "RemoteFunction",
+  "Set",
+  "String",
+  "Undefined",
+  "Worklet",
+].map((type) => `createSerializable${type}`);
+
+const flagged = (flag: string) => (value: any) =>
+  typeof value === "object" && value !== null && !!value[flag];
+
+/** A value with a setter that takes the next value, or a function of the current one. */
+function cell(initial: any) {
+  let value = initial;
+  return {
+    get: () => value,
+    set: (next: any) => {
+      value = typeof next === "function" ? next(value) : next;
+    },
+  };
+}
+
+function createShareable(_hostRuntimeId: number, initial: unknown) {
+  const { get, set } = cell(initial);
+  return {
+    isHost: false,
+    __shareableRef: true,
+    getAsync: async () => get(),
+    getSync: get,
+    setAsync: set,
+    setSync: set,
+  };
+}
+
+function createSynchronizable(initial: unknown, config?: { fixedType?: boolean }) {
+  const { get, set } = cell(initial);
+  return {
+    __synchronizableRef: true,
+    getDirty: get,
+    getBlocking: get,
+    setBlocking: set,
+    lock: NOOP,
+    unlock: NOOP,
+    ...(config?.fixedType ? { setDirty: set } : {}),
+  };
+}
 
 export function worklets(): Preset {
   return builtInPreset({
@@ -34,14 +93,23 @@ export function worklets(): Preset {
           "runOnUI",
           "runOnUIAsync",
           "runOnUISync",
+          "runOnRNSync",
           "scheduleOnRN",
           "scheduleOnUI",
           "runOnRuntime",
           "runOnRuntimeAsync",
+          "runOnRuntimeAsyncWithId",
           "runOnRuntimeSync",
+          "runOnRuntimeSyncWithId",
           "scheduleOnRuntime",
+          "scheduleOnRuntimeWithId",
           "executeOnUIRuntimeSync",
           "createWorkletRuntime",
+          "abortWorkletRuntime",
+          "getCurrentThreadId",
+          "getUIRuntimeHolder",
+          "getUISchedulerHolder",
+          "isBundleModeEnabled",
           "getRuntimeKind",
           "isRNRuntime",
           "isUIRuntime",
@@ -56,15 +124,21 @@ export function worklets(): Preset {
           "createShareable",
           "shareableMappingCache",
           "createSerializable",
+          ...SERIALIZABLES,
           "isSerializableRef",
           "registerCustomSerializable",
           "serializableMappingCache",
+          "getSerializableMapping",
+          "hasSerializableMapping",
+          "removeSerializableMapping",
+          "setSerializableMapping",
           "createSynchronizable",
           "isSynchronizable",
           "getStaticFeatureFlag",
           "getDynamicFeatureFlag",
           "setDynamicFeatureFlag",
           "callMicrotasks",
+          "toggleSlowAnimationsOnUIRuntime",
           "isWorkletFunction",
           "WorkletsModule",
           "UIRuntimeId",
@@ -76,8 +150,14 @@ export function worklets(): Preset {
           const runOnUI = (fn: Function) => fn;
           // Direct call form: `runOnUIAsync(worklet, ...args)` returns a Promise
           // (unlike `runOnUI(worklet)(...args)`, which is curried).
-          const runOnUIAsync = (worklet: Function, ...args: any[]) =>
-            Promise.resolve(worklet(...args));
+          const runOnUIAsync = async (worklet: Function, ...args: any[]) => worklet(...args);
+          const call = (worklet: Function, ...args: any[]) => worklet(...args);
+          // The same calls for a runtime, which comes first.
+          const callOn = (_runtime: unknown, worklet: Function, ...args: any[]) => worklet(...args);
+          const callOnAsync = async (_runtime: unknown, worklet: Function, ...args: any[]) =>
+            worklet(...args);
+          const uiRuntime = {};
+          const uiScheduler = {};
 
           const api: Record<string, any> = {
             __esModule: true,
@@ -86,50 +166,64 @@ export function worklets(): Preset {
             runOnJS,
             runOnUI,
             runOnUIAsync,
-            runOnUISync: invoke,
-            scheduleOnRN: (fn: Function, ...args: any[]) => fn(...args),
-            scheduleOnUI: (worklet: Function, ...args: any[]) => worklet(...args),
-            runOnRuntime: ID,
-            runOnRuntimeAsync: (_runtime: unknown, worklet: Function, ...args: any[]) =>
-              Promise.resolve(worklet(...args)),
-            runOnRuntimeSync: (_runtime: unknown, worklet: Function, ...args: any[]) =>
-              worklet(...args),
-            scheduleOnRuntime: invoke,
+            runOnUISync: call,
+            runOnRNSync: call,
+            scheduleOnRN: call,
+            scheduleOnUI: call,
+            runOnRuntime: (_runtime: unknown, worklet: Function) => worklet,
+            runOnRuntimeAsync: callOnAsync,
+            runOnRuntimeAsyncWithId: callOnAsync,
+            runOnRuntimeSync: callOn,
+            runOnRuntimeSyncWithId: callOn,
+            scheduleOnRuntime: callOn,
+            scheduleOnRuntimeWithId: callOn,
             executeOnUIRuntimeSync: ID,
             callMicrotasks: NOOP,
+            toggleSlowAnimationsOnUIRuntime: () => false,
 
             // Runtimes
             createWorkletRuntime: () => ({}),
+            abortWorkletRuntime: () => false,
+            getCurrentThreadId: () => "0",
+            getUIRuntimeHolder: () => uiRuntime,
+            getUISchedulerHolder: () => uiScheduler,
+            isBundleModeEnabled: () => false,
             getRuntimeKind: () => RuntimeKind.ReactNative,
             RuntimeKind,
             isRNRuntime: () => true,
             isUIRuntime: () => false,
             isWorkerRuntime: () => false,
             isWorkletRuntime: () => false,
-            UIRuntimeId: 1,
+            UIRuntimeId: RuntimeKind.UI,
 
-            // Shareables / serializables — identity in tests
+            // Serializables are their own values in tests. A shareable and a synchronizable
+            // hold one.
             makeShareable: ID,
             makeShareableCloneRecursive: ID,
             makeShareableCloneOnUIRecursive: ID,
-            createShareable: ID,
-            isShareable: () => false,
+            createShareable,
+            isShareable: flagged("__shareableRef"),
             isShareableRef: () => true,
             shareableMappingCache: new Map(),
             createSerializable: ID,
+            ...Object.fromEntries(SERIALIZABLES.map((name) => [name, ID])),
             isSerializableRef: ID,
             registerCustomSerializable: NOOP,
             serializableMappingCache: new Map(),
-            createSynchronizable: ID,
-            isSynchronizable: () => false,
+            getSerializableMapping: NOOP,
+            hasSerializableMapping: () => false,
+            removeSerializableMapping: NOOP,
+            setSerializableMapping: NOOP,
+            createSynchronizable,
+            isSynchronizable: flagged("__synchronizableRef"),
 
             // Feature flags
             getStaticFeatureFlag: () => false,
             getDynamicFeatureFlag: () => false,
             setDynamicFeatureFlag: NOOP,
 
-            // A worklet detection always reports false on the RN runtime.
-            isWorkletFunction: () => false,
+            // The mark the Worklets Babel plugin leaves.
+            isWorkletFunction: (value: any) => typeof value === "function" && !!value.__workletHash,
             WorkletsModule: {},
           };
           api.default = api;
