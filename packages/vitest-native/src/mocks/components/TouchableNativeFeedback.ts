@@ -20,7 +20,7 @@ export function createTouchableNativeFeedbackMock() {
     return React.createElement(hostComponent("TouchableNativeFeedback"), {
       accessible: true,
       // See pressableHost.ts: disabled must block press under RNTL >=14.
-      ...(disabled ? { pointerEvents: "none" } : {}),
+      ...(disabled ? { pointerEvents: "box-none" } : {}),
       ...rest,
       ...disabledAccessibility(props),
       ref,

@@ -457,7 +457,7 @@ const canBeDisabled: Record<string, any> = {
   TouchableWithoutFeedback: around(TouchableWithoutFeedback),
   View,
 };
-const disabledValues = [undefined, true, false];
+const disabledValues = [undefined, null, true, false];
 for (const os of ["ios", "android"] as const) {
   for (const [name, Component] of Object.entries(canBeDisabled)) {
     probe(`disabled-${name}-${os}`, async () => {
@@ -492,6 +492,39 @@ for (const os of ["ios", "android"] as const) {
       return seen;
     });
   }
+}
+
+// A disabled pressable blocks its own press only: one inside it still works.
+for (const [name, Outer] of Object.entries({
+  Pressable,
+  TouchableHighlight,
+  TouchableNativeFeedback,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+} as Record<string, any>)) {
+  probe(`disabled-${name}-nested-press`, async () => {
+    const seen: Record<string, unknown> = {};
+    for (const props of [
+      { disabled: true },
+      { "aria-disabled": true },
+      { accessibilityState: { disabled: true } },
+    ]) {
+      const outer = vi.fn();
+      const inner = vi.fn();
+      await render(
+        <Outer onPress={outer} {...props}>
+          <View>
+            <Pressable testID="inner" onPress={inner} />
+          </View>
+        </Outer>,
+      );
+      await fireEvent.press(screen.getByTestId("inner"));
+      await userEvent.press(screen.getByTestId("inner"));
+      seen[JSON.stringify(props)] = [outer.mock.calls.length, inner.mock.calls.length];
+      await cleanup();
+    }
+    return seen;
+  });
 }
 
 // --- accessibility queries (how tests find elements) ---

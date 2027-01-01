@@ -51,8 +51,9 @@ export function buildPressableHostProps(
     accessible: true,
     // Disabled controls must not be touch targets. Host-prop stripping alone is not
     // enough under RNTL >=14 (findEventHandlerFromFiber re-finds onPress on the
-    // composite mock); pointerEvents:"none" makes isEventEnabled() block the press.
-    ...(disabled ? { pointerEvents: "none" } : {}),
+    // composite mock); pointerEvents makes isEventEnabled() block the press. "box-none"
+    // blocks this host alone: a pressable inside it still works, as in React Native.
+    ...(disabled ? { pointerEvents: "box-none" } : {}),
     ...pressProps,
     ...rest,
     ...disabledAccessibility(props),
