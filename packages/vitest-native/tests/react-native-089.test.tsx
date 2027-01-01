@@ -1,11 +1,18 @@
 // What React Native adds in 0.89, under the mock engine.
 import React from "react";
 import { act, render, screen } from "@testing-library/react-native";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as RN from "react-native";
 
-const { AccessibilityInfo, AppState, StatusBar, Text, useAppState, useVerticalBarEdgeIOS } =
-  RN as any;
+const {
+  AccessibilityInfo,
+  AppState,
+  DeviceEventEmitter,
+  StatusBar,
+  Text,
+  useAppState,
+  useVerticalBarEdgeIOS,
+} = RN as any;
 
 beforeEach(() => AppState._reset());
 
@@ -28,6 +35,7 @@ describe("useAppState", () => {
 });
 
 describe("useVerticalBarEdgeIOS", () => {
+  afterEach(() => vi.mocked(StatusBar.getVerticalBarEdgeIOS).mockReturnValue(null));
   const Edge = () => <Text testID="edge">{String(useVerticalBarEdgeIOS())}</Text>;
 
   it("reads StatusBar.getVerticalBarEdgeIOS, null by default", async () => {
@@ -36,9 +44,18 @@ describe("useVerticalBarEdgeIOS", () => {
   });
 
   it("follows a mocked edge", async () => {
-    vi.mocked(StatusBar.getVerticalBarEdgeIOS).mockReturnValueOnce("leading");
+    vi.mocked(StatusBar.getVerticalBarEdgeIOS).mockReturnValue("leading");
     await render(<Edge />);
     expect(screen.getByTestId("edge").props.children).toBe("leading");
+  });
+
+  it("renders again when the edge changes, and only then", async () => {
+    await render(<Edge />);
+    vi.mocked(StatusBar.getVerticalBarEdgeIOS).mockReturnValue("trailing");
+    await screen.rerender(<Edge />);
+    expect(screen.getByTestId("edge").props.children).toBe("null");
+    await act(() => DeviceEventEmitter.emit("verticalBarEdgeDidChange", { edge: "trailing" }));
+    expect(screen.getByTestId("edge").props.children).toBe("trailing");
   });
 });
 

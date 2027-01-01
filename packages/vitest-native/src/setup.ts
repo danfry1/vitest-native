@@ -106,7 +106,7 @@ installRendererReportError(Module, g);
 
 // --- 2. Build mock and install CJS bridge ---
 
-const rnMock = buildReactNativeMock(platform);
+const rnMock = buildReactNativeMock(platform, context.reactNativeVersion);
 
 // Merge any user-provided mock overrides
 if (Object.keys(customMocks).length > 0) {

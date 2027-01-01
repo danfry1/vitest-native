@@ -1,13 +1,16 @@
 import React from "react";
 import { hostComponent } from "../host.js";
+import { disabledAccessibility, pressDisabled } from "./disabled.js";
 
 export function createTouchableNativeFeedbackMock() {
   const TouchableNativeFeedback = React.forwardRef((props: any, ref: any) => {
-    const { disabled, accessibilityState, ...rest } = props;
-    const mergedA11yState =
-      disabled || accessibilityState
-        ? { ...accessibilityState, ...(disabled ? { disabled: true } : {}) }
-        : undefined;
+    const {
+      disabled: _disabled,
+      accessibilityState: _accessibilityState,
+      "aria-disabled": _ariaDisabled,
+      ...rest
+    } = props;
+    const disabled = pressDisabled(props, ["aria-disabled", "accessibilityState"]);
     if (disabled) {
       delete rest.onPress;
       delete rest.onPressIn;
@@ -19,7 +22,7 @@ export function createTouchableNativeFeedbackMock() {
       // See pressableHost.ts: disabled must block press under RNTL >=14.
       ...(disabled ? { pointerEvents: "none" } : {}),
       ...rest,
-      ...(mergedA11yState ? { accessibilityState: mergedA11yState } : {}),
+      ...disabledAccessibility(props),
       ref,
     });
   });

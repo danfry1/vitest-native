@@ -57,6 +57,7 @@ import { createEasingMock } from "./apis/Easing.js";
 import { createI18nManagerMock } from "./apis/I18nManager.js";
 import { createDeviceEventEmitterMock } from "./apis/DeviceEventEmitter.js";
 import { createUseAppStateMock } from "./apis/useAppState.js";
+import { createUseVerticalBarEdgeIOSMock } from "./apis/useVerticalBarEdgeIOS.js";
 import { createUseColorSchemeMock } from "./apis/useColorScheme.js";
 import { createUseWindowDimensionsMock } from "./apis/useWindowDimensions.js";
 
@@ -377,7 +378,16 @@ export {
   createRequireNativeComponentMock,
 };
 
-export function buildReactNativeMock(platform: "ios" | "android" = "ios") {
+/** Whether the installed React Native is `minor` (of 0.x) or later; unknown counts as newest. */
+function isReactNative(minor: number, version?: string): boolean {
+  const [, major, installed] = /^(\d+)\.(\d+)\./.exec(version ?? "") ?? [];
+  return major !== "0" || Number(installed) >= minor;
+}
+
+export function buildReactNativeMock(
+  platform: "ios" | "android" = "ios",
+  reactNativeVersion?: string,
+) {
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),
@@ -395,7 +405,9 @@ export function buildReactNativeMock(platform: "ios" | "android" = "ios") {
     TouchableNativeFeedback: createTouchableNativeFeedbackMock(),
     ActivityIndicator: createActivityIndicatorMock(),
     Button: createButtonMock(),
-    Switch: createSwitchMock(),
+    Switch: createSwitchMock(
+      () => mock.Platform.OS === "android" || isReactNative(89, reactNativeVersion),
+    ),
     RefreshControl: createRefreshControlMock(),
     StatusBar: createStatusBarMock(),
     SafeAreaView: createSafeAreaViewMock(),
@@ -435,7 +447,7 @@ export function buildReactNativeMock(platform: "ios" | "android" = "ios") {
     DeviceEventEmitter: createDeviceEventEmitterMock(),
     // Hooks React Native exports from 0.89.
     useAppState: createUseAppStateMock(() => mock.AppState),
-    useVerticalBarEdgeIOS: () => mock.StatusBar.getVerticalBarEdgeIOS(),
+    useVerticalBarEdgeIOS: createUseVerticalBarEdgeIOSMock(() => mock),
     useColorScheme: createUseColorSchemeMock(),
     useWindowDimensions: createUseWindowDimensionsMock(),
 

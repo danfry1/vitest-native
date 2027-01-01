@@ -1,3 +1,5 @@
+import { disabledAccessibility, pressDisabled, type PressDisabledBy } from "./disabled.js";
+
 // Shared host-prop builder for the press-responder components — Pressable and the
 // Touchable* family. They all need the same wiring so RNTL's recommended
 // `userEvent.press(...)` actually fires onPress:
@@ -11,15 +13,24 @@
 //
 // Disabled components claim nothing and carry no press handlers — matching real RN,
 // so neither userEvent nor fireEvent fires. `disabled` is also folded into
-// accessibilityState (what RNTL's toBeDisabled / byRole rely on).
-export function buildPressableHostProps(props: any, ref: any): Record<string, any> {
-  const { disabled, accessibilityState, onPress, onPressIn, onPressOut, onLongPress, ...rest } =
-    props;
-
-  const mergedA11yState =
-    disabled || accessibilityState
-      ? { ...accessibilityState, ...(disabled ? { disabled: true } : {}) }
-      : undefined;
+// accessibilityState (what RNTL's toBeDisabled / byRole rely on). `by` names the other
+// props that stop this component's presses (disabled.ts).
+export function buildPressableHostProps(
+  props: any,
+  ref: any,
+  by?: PressDisabledBy,
+): Record<string, any> {
+  const {
+    disabled: _disabled,
+    accessibilityState: _accessibilityState,
+    "aria-disabled": _ariaDisabled,
+    onPress,
+    onPressIn,
+    onPressOut,
+    onLongPress,
+    ...rest
+  } = props;
+  const disabled = pressDisabled(props, by);
 
   const pressProps = disabled
     ? {}
@@ -44,7 +55,7 @@ export function buildPressableHostProps(props: any, ref: any): Record<string, an
     ...(disabled ? { pointerEvents: "none" } : {}),
     ...pressProps,
     ...rest,
-    ...(mergedA11yState ? { accessibilityState: mergedA11yState } : {}),
+    ...disabledAccessibility(props),
     ref,
   };
 }

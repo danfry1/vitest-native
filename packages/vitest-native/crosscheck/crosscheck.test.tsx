@@ -15,7 +15,7 @@
  * Run via `bun run crosscheck` (both engines + diff). This file is not part of the
  * normal `test` / `test:native` suites.
  */
-import { afterAll, afterEach, expect, test } from "vitest";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
 import * as React from "react";
 import {
   ActivityIndicator,
@@ -42,6 +42,7 @@ import {
   Text,
   TextInput,
   TouchableHighlight,
+  TouchableNativeFeedback,
   TouchableOpacity,
   TouchableWithoutFeedback,
   View,
@@ -436,6 +437,62 @@ probe("matcher-on-the-screen", async () => {
   const el = screen.getByTestId("v");
   return { onScreen: passes(() => expect(el).toBeOnTheScreen()) };
 });
+
+// Every way a component can be told it is disabled, on both platforms: whether it reads as
+// disabled, and whether a press still reaches onPress. Components differ in which props
+// stop a press, so each combination is compared rather than a sample.
+const around = (Touchable: any) => (props: any) => (
+  <Touchable {...props}>
+    <View />
+  </Touchable>
+);
+const canBeDisabled: Record<string, any> = {
+  Button: (props: any) => <Button title="Save" {...props} />,
+  Pressable,
+  Switch,
+  Text,
+  TouchableHighlight: around(TouchableHighlight),
+  TouchableNativeFeedback: around(TouchableNativeFeedback),
+  TouchableOpacity,
+  TouchableWithoutFeedback: around(TouchableWithoutFeedback),
+  View,
+};
+const disabledValues = [undefined, true, false];
+for (const os of ["ios", "android"] as const) {
+  for (const [name, Component] of Object.entries(canBeDisabled)) {
+    probe(`disabled-${name}-${os}`, async () => {
+      const original = Platform.OS;
+      (Platform as any).OS = os;
+      const seen: Record<string, unknown> = {};
+      try {
+        for (const disabled of disabledValues)
+          for (const aria of disabledValues)
+            for (const state of disabledValues) {
+              const onPress = vi.fn();
+              await render(
+                <Component
+                  testID="c"
+                  onPress={onPress}
+                  {...(disabled === undefined ? {} : { disabled })}
+                  {...(aria === undefined ? {} : { "aria-disabled": aria })}
+                  {...(state === undefined ? {} : { accessibilityState: { disabled: state } })}
+                />,
+              );
+              const el = screen.getByTestId("c");
+              await fireEvent.press(el);
+              seen[`disabled ${disabled}, aria ${aria}, state ${state}`] = {
+                disabled: passes(() => expect(el).toBeDisabled()),
+                presses: onPress.mock.calls.length,
+              };
+              await cleanup();
+            }
+      } finally {
+        (Platform as any).OS = original;
+      }
+      return seen;
+    });
+  }
+}
 
 // --- accessibility queries (how tests find elements) ---
 probe("query-by-role", async () => {

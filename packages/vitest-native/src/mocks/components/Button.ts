@@ -1,11 +1,12 @@
 import React from "react";
 import { hostComponent } from "../host.js";
+import { pressDisabled } from "./disabled.js";
 import { buildPressableHostProps } from "./pressableHost.js";
 
 export function createButtonMock() {
   function Button(props: any) {
-    const { title, onPress, disabled, color, accessibilityLabel, accessibilityState, ...rest } =
-      props;
+    const { title, onPress, color, accessibilityLabel, accessibilityState, ...rest } = props;
+    const disabled = pressDisabled(props, ["aria-disabled", "accessibilityState"]);
     // Real RN Button wraps a Touchable, so it must opt into the responder system —
     // otherwise RNTL's userEvent.press never fires onPress (it drives the responder
     // sequence, not a direct press). Route through the shared press-host builder

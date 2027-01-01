@@ -2,10 +2,10 @@
 // native modules the engine provides. Older releases do not export them.
 import React from "react";
 import { act, render, screen } from "@testing-library/react-native";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as RN from "react-native";
 
-const { DeviceEventEmitter, Text, useAppState, useVerticalBarEdgeIOS } = RN as any;
+const { DeviceEventEmitter, StatusBar, Text, useAppState, useVerticalBarEdgeIOS } = RN as any;
 
 describe.skipIf(useAppState === undefined)("React Native 0.89's hooks", () => {
   it("useAppState follows the app state React Native is sent", async () => {
@@ -21,5 +21,16 @@ describe.skipIf(useAppState === undefined)("React Native 0.89's hooks", () => {
     const Edge = () => <Text testID="edge">{String(useVerticalBarEdgeIOS())}</Text>;
     await render(<Edge />);
     expect(screen.getByTestId("edge").props.children).toBe("null");
+  });
+
+  it("useVerticalBarEdgeIOS renders again when the edge changes, and only then", async () => {
+    const Edge = () => <Text testID="edge">{String(useVerticalBarEdgeIOS())}</Text>;
+    await render(<Edge />);
+    const edge = vi.spyOn(StatusBar, "getVerticalBarEdgeIOS").mockReturnValue("trailing");
+    await screen.rerender(<Edge />);
+    expect(screen.getByTestId("edge").props.children).toBe("null");
+    await act(() => DeviceEventEmitter.emit("verticalBarEdgeDidChange", { edge: "trailing" }));
+    expect(screen.getByTestId("edge").props.children).toBe("trailing");
+    edge.mockRestore();
   });
 });
