@@ -1352,40 +1352,35 @@ function vitestMockModule(entry, parent) {
   }
   const built = beingBuilt(entry) ? NONE : builtMockOf(entry);
   if (built !== NONE) return built;
-  const failed = failedMock(entry, parent);
-  if (failed !== null) throw failed;
-  const node = worker()?.evaluatedModules?.getModuleById?.(`mock:${entry.id}`);
-  throw mockNotSeenByNode(
-    entry,
-    parent,
-    node?.mockedExports != null && automockFailed(node)
-      ? "building it failed, with the error the test's import of it gave"
-      : `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
+  throw (
+    failedMock(entry, parent) ??
+    mockNotSeenByNode(
+      entry,
+      parent,
+      `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
+    )
   );
 }
 
-/**
- * Whether the original failed to load: Vitest then keeps the empty object it was to fill,
- * and gives that to later imports. A module with no exports has an empty original too.
- */
-function automockFailed(node) {
-  if (node.evaluated !== true || Object.keys(node.mockedExports).length > 0) return false;
-  return node.exports == null || Object.keys(node.exports).length > 0;
+/** The module Vitest's runner builds an automock, an autospy or a `__mocks__` file in. */
+function moduleOfMock(entry) {
+  const modules = worker()?.evaluatedModules;
+  if (entry.type === "automock" || entry.type === "autospy") {
+    return modules?.getModuleById?.(`mock:${entry.id}`);
+  }
+  if (entry.type !== "redirect" || typeof entry.redirect !== "string") return undefined;
+  return modules?.getModuleByUrl?.(entry.redirect) ?? modules?.getModuleById?.(entry.redirect);
 }
 
 /** The module Vitest built for an automock, an autospy or a `__mocks__` redirect, or NONE. */
 function builtMockOf(entry) {
-  const modules = worker()?.evaluatedModules;
-  if (entry.type === "automock" || entry.type === "autospy") {
-    const node = modules?.getModuleById?.(`mock:${entry.id}`);
-    if (node?.mockedExports != null && !automockFailed(node)) return node.mockedExports;
-  } else if (entry.type === "redirect" && typeof entry.redirect === "string") {
-    const node =
-      modules?.getModuleByUrl?.(entry.redirect) ?? modules?.getModuleById?.(entry.redirect);
-    // Evaluated in this file: the hot runtime resets an earlier file's node in place.
-    if (node?.evaluated === true) return node.exports;
-  }
-  return NONE;
+  const node = moduleOfMock(entry);
+  // What a failed load leaves is not the mock: an automock's empty object, or the exports a
+  // `__mocks__` file had before it threw.
+  if (node === undefined || failedModules.has(node)) return NONE;
+  if (entry.type !== "redirect") return node.mockedExports ?? NONE;
+  // Evaluated in this file: the hot runtime resets an earlier file's node in place.
+  return node.evaluated === true ? node.exports : NONE;
 }
 
 /** The message of what a mock's build threw: Vitest wraps the author's error, as its cause. */
@@ -1398,10 +1393,14 @@ const beingBuilt = (entry) =>
   globalThis.__vitest_mocker__?.pendingFactories?.has?.(`mock:${entry.id}`) === true;
 /** What building each mock early failed with (native/mock-settling.mjs). */
 const failedMocks = new WeakMap();
-/** The named error for a mock whose own factory or original failed, or null. */
+/** The modules whose last load failed, each with the error (native/mock-settling.mjs). */
+const failedModules = new WeakMap();
+/** The named error for a mock whose own factory, file or original failed, or null. */
 function failedMock(entry, parent) {
-  if (!failedMocks.has(entry)) return null;
-  const error = failedMocks.get(entry);
+  const node = moduleOfMock(entry);
+  const own = node !== undefined && failedModules.has(node);
+  if (!own && !failedMocks.has(entry)) return null;
+  const error = own ? failedModules.get(node) : failedMocks.get(entry);
   return mockNotSeenByNode(entry, parent, `building it failed (${ownMessage(error)})`, {
     advice: "Fix that error first.",
     cause: error,
@@ -1869,6 +1868,7 @@ function installLoadHook(state) {
     return unready;
   };
   mocks.failed = (entry, error) => failedMocks.set(entry, error);
+  mocks.failedModules = failedModules;
   /**
    * The mock for an import of `id` (Vite's id for it: its file, or a virtual id) made by
    * the module at `importerFile`, as the test's own import of it gets it; NONE when none

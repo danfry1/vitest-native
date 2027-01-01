@@ -201,18 +201,27 @@ function entangle(mocker, mockIds) {
 }
 
 /**
- * Record the modules this file is served, and give up waiting for a mock once its build
+ * Record the modules this file is served and the ones that fail to load, and give up waiting for a mock once its build
  * asks for a module or a mock already under way that it did not start. Vitest calls its wait
  * listeners, in the asking build's context, when a mock being built is asked for.
  */
-function recordRequests(mocker) {
+function recordRequests(mocker, failedModules) {
   const awaitEvaluation = mocker.awaitEvaluation;
   mocker.waitListeners.add(() => entangle(mocker, mocker.currentFactories()));
   mocker.awaitEvaluation = function (module, request) {
     if (typeof module.meta?.code === "string") served(mocker).add(module.meta);
     const builds = buildsNow(mocker);
-    if (!module.promise) startedIn.set(module, builds);
-    else if (!module.evaluated && builds.length > 0) {
+    if (!module.promise) {
+      startedIn.set(module, builds);
+      const result = awaitEvaluation.call(this, module, request);
+      // Vite marks a module that threw as evaluated, with the exports it had by then.
+      module.promise?.then(
+        () => failedModules.delete(module),
+        (error) => failedModules.set(module, error),
+      );
+      return result;
+    }
+    if (!module.evaluated && builds.length > 0) {
       const own = startedIn.get(module) ?? [];
       const others = builds.filter((build) => !own.includes(build));
       entangle(
@@ -228,14 +237,16 @@ function recordRequests(mocker) {
 async function settle(entry, mocker, mocks) {
   const runner = mocker.moduleRunner;
   const mockId = `mock:${entry.id}`;
+  const redirect = entry.type === "redirect" ? await runner.fetchModule(entry.redirect) : null;
+  // From here to where the wait is recorded nothing is awaited, or a build could become
+  // entangled in between, unseen.
   // Asked from inside the mock's own build, whose original's graph gets the original.
   if (mocker.isResolvingMock(mockId)) return;
   const building = mocker.pendingFactories.get(mockId);
   if (building !== undefined && entangled.get(mockId) === building) return;
   // A `__mocks__` file is a module like any other to Vitest, so it can be loading without a
   // record of who asked for what. It may need this package.
-  const redirect = entry.type === "redirect" ? await runner.fetchModule(entry.redirect) : null;
-  if (redirect?.promise && !redirect.evaluated && !mocker.pendingFactories.has(mockId)) return;
+  if (redirect?.promise && !redirect.evaluated && building === undefined) return;
   const build = async () => {
     try {
       // No callstack: Vitest would take the waiting package for part of a cycle it can end
@@ -299,7 +310,7 @@ export function settleMocksBeforeExternals(mocks) {
   if (!found || !(mocker.pendingFactories instanceof Map)) return;
   if (!(mocker.waitListeners instanceof Set)) return;
   if (typeof mocker.factoryContexts?.getStore !== "function") return;
-  recordRequests(mocker);
+  recordRequests(mocker, mocks.failedModules);
   const wrapped = async function (id) {
     if (typeof id === "string" && !(this?.stubs != null && id in this.stubs)) {
       await settleMocksFor(id, mocker, mocks);
