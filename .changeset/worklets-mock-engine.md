@@ -1,11 +1,11 @@
 ---
-"vitest-native": patch
+"vitest-native": minor
 ---
 
-**Under the mock engine, `react-native-worklets` has every function the package exports, and those that failed when called now work.**
+**Behaviour change: under the mock engine, `react-native-worklets` has every function the package exports, and its shared values and runtimes work.**
 
-- `createSynchronizable()` and `createShareable()` return an object that holds the value. They returned their first argument, so `getBlocking()` and `getSync()` were not functions.
+- `createSynchronizable()` and `createShareable()` return an object that holds the value, as in the package. They returned their first argument, so `getBlocking()` and `getSync()` failed.
 - `runOnRuntime()` and `scheduleOnRuntime()` run the worklet, and `runOnUISync()` passes its arguments to it.
-- `isWorkletFunction()`, `isShareable()` and `isSynchronizable()` recognise such values, and `UIRuntimeId` is `2`.
+- `isWorkletFunction()` is true for a function the Worklets Babel plugin compiled, `isShareable()` and `isSynchronizable()` for theirs, and `UIRuntimeId` is `2`.
 
-No action needed.
+Change a test that expects the old results, such as `UIRuntimeId` being `1`.

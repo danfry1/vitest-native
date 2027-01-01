@@ -78,6 +78,47 @@ describe("worklets preset under the mock engine", () => {
     expect(api.isShareable({ n: 1 })).toBe(false);
   });
 
+  it("lets a UI worklet read and write a shareable through its value", () => {
+    const shared = api.createShareable(api.UIRuntimeId, 1);
+    api.scheduleOnUI(() => {
+      shared.value += 1;
+    });
+    expect(shared.getSync()).toBe(2);
+    shared.setSync(5);
+    expect(shared.value).toBe(5);
+  });
+
+  it("applies a shareable's decorators", () => {
+    const shared = api.createShareable(api.UIRuntimeId, 1, {
+      hostDecorator: (host: any) => Object.assign(host, { double: () => host.value * 2 }),
+      guestDecorator: (guest: any) => Object.assign(guest, { reset: () => guest.setSync(0) }),
+    });
+    expect(shared.double()).toBe(2);
+    shared.reset();
+    expect(shared.getSync()).toBe(0);
+  });
+
+  it("creates runtimes with a name, an id of their own and their initializer run", () => {
+    const initializer = vi.fn();
+    const first = api.createWorkletRuntime("background", initializer);
+    const second = api.createWorkletRuntime({ name: "other", initializer });
+    expect(first.name).toBe("background");
+    expect(second.name).toBe("other");
+    expect(api.createWorkletRuntime().name).toBe("anonymous");
+    expect(new Set([1, api.UIRuntimeId, first.runtimeId, second.runtimeId]).size).toBe(4);
+    expect(initializer).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a serializable mapping until it is removed", () => {
+    const value = {};
+    expect(api.hasSerializableMapping(value)).toBe(false);
+    api.setSerializableMapping(value, "packed");
+    expect(api.getSerializableMapping(value)).toBe("packed");
+    expect(api.hasSerializableMapping(value)).toBe(true);
+    api.removeSerializableMapping(value);
+    expect(api.hasSerializableMapping(value)).toBe(false);
+  });
+
   it("recognises a function the Worklets Babel plugin compiled", () => {
     expect(api.isWorkletFunction(Object.assign(() => {}, { __workletHash: 1 }))).toBe(true);
     expect(api.isWorkletFunction(() => {})).toBe(false);

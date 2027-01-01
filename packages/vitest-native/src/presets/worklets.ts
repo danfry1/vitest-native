@@ -47,31 +47,39 @@ const SERIALIZABLES = [
 const flagged = (flag: string) => (value: any) =>
   typeof value === "object" && value !== null && !!value[flag];
 
-/** A value with a setter that takes the next value, or a function of the current one. */
-function cell(initial: any) {
-  let value = initial;
-  return {
-    get: () => value,
-    set: (next: any) => {
-      value = typeof next === "function" ? next(value) : next;
-    },
-  };
-}
+const next = (update: any, value: any) => (typeof update === "function" ? update(value) : update);
 
-function createShareable(_hostRuntimeId: number, initial: unknown) {
-  const { get, set } = cell(initial);
-  return {
+/**
+ * A shareable lives on one runtime, where its value is `.value`; another runtime goes through
+ * the get and set methods. A test has one runtime, so the one object has both.
+ */
+function createShareable(
+  _hostRuntimeId: number,
+  initial: unknown,
+  config: { hostDecorator?: Function; guestDecorator?: Function } = {},
+) {
+  let shareable: any = {
     isHost: false,
     __shareableRef: true,
-    getAsync: async () => get(),
-    getSync: get,
-    setAsync: set,
-    setSync: set,
+    value: initial,
+    getAsync: async () => shareable.value,
+    getSync: () => shareable.value,
+    setAsync: (update: unknown) => shareable.setSync(update),
+    setSync: (update: unknown) => {
+      shareable.value = next(update, shareable.value);
+    },
   };
+  if (config.hostDecorator) shareable = config.hostDecorator(shareable);
+  if (config.guestDecorator) shareable = config.guestDecorator(shareable);
+  return shareable;
 }
 
 function createSynchronizable(initial: unknown, config?: { fixedType?: boolean }) {
-  const { get, set } = cell(initial);
+  let value = initial;
+  const get = () => value;
+  const set = (update: unknown) => {
+    value = next(update, value);
+  };
   return {
     __synchronizableRef: true,
     getDirty: get,
@@ -156,6 +164,18 @@ export function worklets(): Preset {
           const callOn = (_runtime: unknown, worklet: Function, ...args: any[]) => worklet(...args);
           const callOnAsync = async (_runtime: unknown, worklet: Function, ...args: any[]) =>
             worklet(...args);
+          // The React Native runtime is 1 and the UI runtime 2.
+          let lastRuntimeId: number = RuntimeKind.UI;
+          const createWorkletRuntime = (
+            nameOrConfig?: string | { name?: string; initializer?: () => void },
+            initializer?: () => void,
+          ) => {
+            const config =
+              typeof nameOrConfig === "string" ? { name: nameOrConfig, initializer } : nameOrConfig;
+            config?.initializer?.();
+            return { name: config?.name ?? "anonymous", runtimeId: ++lastRuntimeId };
+          };
+          const serializableMappings = new Map<unknown, unknown>();
           const uiRuntime = {};
           const uiScheduler = {};
 
@@ -182,7 +202,7 @@ export function worklets(): Preset {
             toggleSlowAnimationsOnUIRuntime: () => false,
 
             // Runtimes
-            createWorkletRuntime: () => ({}),
+            createWorkletRuntime,
             abortWorkletRuntime: () => false,
             getCurrentThreadId: () => "0",
             getUIRuntimeHolder: () => uiRuntime,
@@ -209,11 +229,12 @@ export function worklets(): Preset {
             ...Object.fromEntries(SERIALIZABLES.map((name) => [name, ID])),
             isSerializableRef: ID,
             registerCustomSerializable: NOOP,
-            serializableMappingCache: new Map(),
-            getSerializableMapping: NOOP,
-            hasSerializableMapping: () => false,
-            removeSerializableMapping: NOOP,
-            setSerializableMapping: NOOP,
+            serializableMappingCache: serializableMappings,
+            getSerializableMapping: (value: object) => serializableMappings.get(value),
+            hasSerializableMapping: (value: object) => serializableMappings.has(value),
+            removeSerializableMapping: (value: object) => void serializableMappings.delete(value),
+            setSerializableMapping: (value: object, mapping: unknown) =>
+              void serializableMappings.set(value, mapping),
             createSynchronizable,
             isSynchronizable: flagged("__synchronizableRef"),
 
