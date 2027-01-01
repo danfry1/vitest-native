@@ -66,7 +66,6 @@ const KNOWN_DIVERGENCES: Record<string, Record<string, string>> = {
     addWhitelistedUIProps: "removed in Reanimated 4; present through 3.x",
     addWhitelistedNativeProps: "removed in Reanimated 4; present through 3.x",
     configureProps: "removed in Reanimated 4; present through 3.x",
-    SharedTransitionType: "added in Reanimated 4.8; the locked version is older",
   },
   "react-native-screens": {
     NativeScreen: "removed in react-native-screens 4; exported through 3.x",

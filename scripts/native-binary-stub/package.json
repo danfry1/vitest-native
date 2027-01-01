@@ -2,5 +2,5 @@
   "name": "native-binary-stub",
   "version": "0.0.0",
   "private": true,
-  "description": "Stands in for prebuilt native binary packages (Skia's per-platform libraries, and the WebGPU Dawn library Skia 3 builds against) that only an iOS/Android build reads. Their JS never loads them; see the overrides in the root package.json."
+  "description": "Stands in for prebuilt native binary packages (the per-platform libraries of @shopify/react-native-skia 2) that only an iOS/Android build reads. Its JS never loads them; see the overrides in the root package.json."
 }

@@ -1450,7 +1450,7 @@
       "source": "migration testing (2026-10) (found while verifying it)",
       "fixedBy": "#348 (merged)",
       "storeLinks": {
-        "react-native-screens": "4.25.2"
+        "react-native-screens": "4.31.0"
       },
       "bugSignature": "^stack\\.test\\.tsx: (SyntaxError: )?The requested module '@react-navigation/native' does not provide an export named 'useTheme'",
       "control": {
@@ -1497,7 +1497,7 @@
       "source": "migration testing (2026-10)",
       "fixedBy": "#341 (merged)",
       "storeLinks": {
-        "react-native-screens": "4.25.2"
+        "react-native-screens": "4.31.0"
       },
       "bugSignature": "^header\\.test\\.tsx: AssertionError: expected \\[\\] to include 'Go back'",
       "status": {
@@ -1920,7 +1920,7 @@
       "source": "#341 (CI caught it on RNTL 12/13)",
       "fixedBy": "#341 (merged)",
       "storeLinks": {
-        "react-native-screens": "4.25.2"
+        "react-native-screens": "4.31.0"
       },
       "bugSignature": "^header\\.test\\.tsx: AssertionError: expected \\[\\] to include 'Go back'",
       "requires": {
