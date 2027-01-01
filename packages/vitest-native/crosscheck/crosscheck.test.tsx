@@ -494,7 +494,8 @@ for (const os of ["ios", "android"] as const) {
   }
 }
 
-// A disabled pressable blocks its own press only: one inside it still works.
+// A disabled pressable blocks its own events only: a pressable inside it still works, and
+// what it refuses reaches an enabled one around it.
 for (const [name, Outer] of Object.entries({
   Pressable,
   TouchableHighlight,
@@ -509,18 +510,30 @@ for (const [name, Outer] of Object.entries({
       { "aria-disabled": true },
       { accessibilityState: { disabled: true } },
     ]) {
-      const outer = vi.fn();
-      const inner = vi.fn();
+      const calls: string[] = [];
+      const log = (who: string) => ({
+        onPress: () => calls.push(`${who} press`),
+        onPressIn: () => calls.push(`${who} pressIn`),
+        onLongPress: () => calls.push(`${who} longPress`),
+      });
       await render(
-        <Outer onPress={outer} {...props}>
-          <View>
-            <Pressable testID="inner" onPress={inner} />
-          </View>
-        </Outer>,
+        <Pressable {...log("around")}>
+          <Outer testID="outer" {...log("outer")} {...props}>
+            <View>
+              <Text testID="label">Save</Text>
+              <TextInput testID="input" />
+              <Pressable testID="inner" {...log("inner")} />
+            </View>
+          </Outer>
+        </Pressable>,
       );
-      await fireEvent.press(screen.getByTestId("inner"));
-      await userEvent.press(screen.getByTestId("inner"));
-      seen[JSON.stringify(props)] = [outer.mock.calls.length, inner.mock.calls.length];
+      for (const target of ["outer", "label", "input", "inner"])
+        for (const event of ["press", "longPress", "pressIn", "user"]) {
+          calls.length = 0;
+          const el = screen.getByTestId(target);
+          await (event === "user" ? userEvent.press(el) : fireEvent(el, event as "press"));
+          seen[`${JSON.stringify(props)} ${target} ${event}`] = [...calls];
+        }
       await cleanup();
     }
     return seen;

@@ -25,11 +25,6 @@
     "why": "Kept for suites already using it, and it now warns once per process pointing at __getValue(), which works under both engines. Removing it is a breaking change and belongs in a major. Every other difference in the Animated surface has been closed: the mock now implements Animated.Node, Animated.Event, Animated.Interpolation, attachNativeEvent, Value.track/stopTracking/animate, hasListeners and toJSON, and stopAnimation/resetAnimation moved off the shared base class to Value and Color, where React Native has them."
   },
   {
-    "area": "Events other than press on a disabled component",
-    "difference": "Under the mock engine, fireEvent(element, \"longPress\") or \"pressIn\" on a disabled pressable runs its handler, and fireEvent.press on a TextInput inside one runs the disabled parent's onPress. Under real React Native neither handler runs.",
-    "why": "React Native Testing Library looks handlers up on the mock component itself, whose props still carry them. fireEvent.press and userEvent.press on the component are blocked as on React Native, for every way of disabling it, and the cross-check compares them."
-  },
-  {
     "area": "Host component names and snapshots",
     "difference": "The mock engine renders host elements under their JavaScript component name — View, Text, TextInput — while real React Native uses the native view name: RCTView, RCTText. Real React Native also attaches props the mock leaves unset (a Text host carries allowFontScaling, ellipsizeMode and a style array beginning with { overflow: \"hidden\" }). It renames ARIA props on the way to the host (aria-label becomes accessibilityLabel, aria-modal becomes accessibilityViewIsModal from 0.89), where the mock mostly leaves them as written.",
     "why": "React Native Testing Library detects host component names at runtime, so queries, matchers and fireEvent behave identically either way and the corpus above verifies that. SNAPSHOTS DO NOT TRANSFER: a snapshot prints the host names and props the engine renders, in Jest's format (see [Snapshots](/guide/matchers#snapshots)), so a snapshot recorded under one engine, or under Jest's preset, fails under the other. Record snapshots under the engine the suite runs on, and re-record when switching."

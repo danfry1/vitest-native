@@ -41,11 +41,17 @@ describe("a touchable disabled through accessibilityState", () => {
     const outer = vi.fn();
     const inner = vi.fn();
     await render(
-      <TouchableOpacity testID="outer" onPress={outer} accessibilityState={{ disabled: true }}>
+      <TouchableOpacity
+        testID="outer"
+        onPress={outer}
+        onLongPress={outer}
+        accessibilityState={{ disabled: true }}
+      >
         <Pressable testID="inner" onPress={inner} />
       </TouchableOpacity>,
     );
     await fireEvent.press(screen.getByTestId("outer"));
+    await fireEvent(screen.getByTestId("outer"), "longPress");
     await fireEvent.press(screen.getByTestId("inner"));
     expect(outer).not.toHaveBeenCalled();
     expect(inner).toHaveBeenCalledOnce();
