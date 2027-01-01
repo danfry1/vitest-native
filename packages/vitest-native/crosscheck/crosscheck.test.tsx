@@ -15,7 +15,7 @@
  * Run via `bun run crosscheck` (both engines + diff). This file is not part of the
  * normal `test` / `test:native` suites.
  */
-import { afterAll, afterEach, expect, test } from "vitest";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
 import * as React from "react";
 import {
   ActivityIndicator,
@@ -31,6 +31,7 @@ import {
   KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
+  PanResponder,
   PixelRatio,
   Platform,
   Pressable,
@@ -42,6 +43,7 @@ import {
   Text,
   TextInput,
   TouchableHighlight,
+  TouchableNativeFeedback,
   TouchableOpacity,
   TouchableWithoutFeedback,
   View,
@@ -436,6 +438,146 @@ probe("matcher-on-the-screen", async () => {
   const el = screen.getByTestId("v");
   return { onScreen: passes(() => expect(el).toBeOnTheScreen()) };
 });
+
+// Every way a component can be told it is disabled, on both platforms: whether it reads as
+// disabled, and whether a press still reaches onPress. Components differ in which props
+// stop a press, so each combination is compared rather than a sample.
+const around = (Touchable: any) => (props: any) => (
+  <Touchable {...props}>
+    <View />
+  </Touchable>
+);
+const canBeDisabled: Record<string, any> = {
+  Button: (props: any) => <Button title="Save" {...props} />,
+  Pressable,
+  Switch,
+  Text,
+  TouchableHighlight: around(TouchableHighlight),
+  TouchableNativeFeedback: around(TouchableNativeFeedback),
+  TouchableOpacity,
+  TouchableWithoutFeedback: around(TouchableWithoutFeedback),
+  View,
+};
+const disabledValues = [undefined, null, true, false];
+for (const os of ["ios", "android"] as const) {
+  for (const [name, Component] of Object.entries(canBeDisabled)) {
+    probe(`disabled-${name}-${os}`, async () => {
+      const original = Platform.OS;
+      (Platform as any).OS = os;
+      const seen: Record<string, unknown> = {};
+      try {
+        for (const disabled of disabledValues)
+          for (const aria of disabledValues)
+            for (const state of disabledValues) {
+              const onPress = vi.fn();
+              await render(
+                <Component
+                  testID="c"
+                  onPress={onPress}
+                  {...(disabled === undefined ? {} : { disabled })}
+                  {...(aria === undefined ? {} : { "aria-disabled": aria })}
+                  {...(state === undefined ? {} : { accessibilityState: { disabled: state } })}
+                />,
+              );
+              const el = screen.getByTestId("c");
+              await fireEvent.press(el);
+              seen[`disabled ${disabled}, aria ${aria}, state ${state}`] = {
+                disabled: passes(() => expect(el).toBeDisabled()),
+                presses: onPress.mock.calls.length,
+              };
+              await cleanup();
+            }
+      } finally {
+        (Platform as any).OS = original;
+      }
+      return seen;
+    });
+  }
+}
+
+// A component's own responder handlers win over the caller's, such as a PanResponder's.
+for (const [name, Component] of Object.entries(canBeDisabled)) {
+  if (name === "Switch" || name === "Text" || name === "View") continue;
+  probe(`responder-props-${name}`, async () => {
+    const seen: Record<string, unknown> = {};
+    for (const disabled of [true, false])
+      for (const prop of ["onStartShouldSetResponder", "onMoveShouldSetResponder"])
+        for (const answer of [true, false]) {
+          const onPress = vi.fn();
+          await render(
+            <Component
+              testID="c"
+              onPress={onPress}
+              disabled={disabled}
+              {...{ [prop]: () => answer }}
+            />,
+          );
+          const el = screen.getByTestId("c");
+          await fireEvent.press(el);
+          const fired = onPress.mock.calls.length;
+          await userEvent.press(el);
+          seen[`disabled ${disabled}, ${prop} ${answer}`] = [fired, onPress.mock.calls.length];
+          await cleanup();
+        }
+    for (const disabled of [true, false]) {
+      const onPress = vi.fn();
+      const pan = PanResponder.create({ onStartShouldSetPanResponder: () => true });
+      await render(
+        <Component testID="c" onPress={onPress} disabled={disabled} {...pan.panHandlers} />,
+      );
+      await fireEvent.press(screen.getByTestId("c"));
+      seen[`disabled ${disabled}, panHandlers`] = onPress.mock.calls.length;
+      await cleanup();
+    }
+    return seen;
+  });
+}
+
+// A disabled pressable blocks its own events only: a pressable inside it still works, and
+// what it refuses reaches an enabled one around it.
+for (const [name, Outer] of Object.entries({
+  Pressable,
+  TouchableHighlight,
+  TouchableNativeFeedback,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+} as Record<string, any>)) {
+  probe(`disabled-${name}-nested-press`, async () => {
+    const seen: Record<string, unknown> = {};
+    for (const props of [
+      { disabled: true },
+      { "aria-disabled": true },
+      { accessibilityState: { disabled: true } },
+    ]) {
+      const calls: string[] = [];
+      const log = (who: string) => ({
+        onPress: () => calls.push(`${who} press`),
+        onPressIn: () => calls.push(`${who} pressIn`),
+        onLongPress: () => calls.push(`${who} longPress`),
+      });
+      await render(
+        <Pressable {...log("around")}>
+          <Outer testID="outer" {...log("outer")} {...props}>
+            <View>
+              <Text testID="label">Save</Text>
+              <TextInput testID="input" />
+              <Pressable testID="inner" {...log("inner")} />
+            </View>
+          </Outer>
+        </Pressable>,
+      );
+      for (const target of ["outer", "label", "input", "inner"])
+        for (const event of ["press", "longPress", "pressIn", "user"]) {
+          calls.length = 0;
+          const el = screen.getByTestId(target);
+          await (event === "user" ? userEvent.press(el) : fireEvent(el, event as "press"));
+          seen[`${JSON.stringify(props)} ${target} ${event}`] = [...calls];
+        }
+      await cleanup();
+    }
+    return seen;
+  });
+}
 
 // --- accessibility queries (how tests find elements) ---
 probe("query-by-role", async () => {

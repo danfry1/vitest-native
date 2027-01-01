@@ -30,6 +30,8 @@ export function createPressableMock(React: typeof import("react")) {
       },
       ref,
     );
+    if (rest.onMoveShouldSetResponder)
+      hostProps.onMoveShouldSetResponder = rest.onMoveShouldSetResponder;
     return React.createElement(hostComponent("Pressable"), hostProps, resolvedChildren);
   });
   Pressable.displayName = "Pressable";

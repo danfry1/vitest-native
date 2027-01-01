@@ -6,7 +6,12 @@ export function createTouchableWithoutFeedbackMock(React: typeof import("react")
   const TouchableWithoutFeedback = React.forwardRef((props: any, ref: any) =>
     React.createElement(
       hostComponent("TouchableWithoutFeedback"),
-      buildPressableHostProps(props, ref),
+      // React Native falls back to the other props for an explicit null only.
+      buildPressableHostProps(
+        props,
+        ref,
+        props.disabled === null ? ["aria-disabled", "accessibilityState"] : [],
+      ),
     ),
   );
   TouchableWithoutFeedback.displayName = "TouchableWithoutFeedback";

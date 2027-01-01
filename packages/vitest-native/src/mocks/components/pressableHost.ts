@@ -1,3 +1,5 @@
+import { disabledAccessibility, pressDisabled, type PressDisabledBy } from "./disabled.js";
+
 // Shared host-prop builder for the press-responder components — Pressable and the
 // Touchable* family. They all need the same wiring so RNTL's recommended
 // `userEvent.press(...)` actually fires onPress:
@@ -9,20 +11,34 @@
 // onPressIn / onPress + onPressOut. We ALSO keep onPress directly on the host so the
 // simpler `fireEvent.press(...)` (which invokes the onPress prop) keeps working.
 //
-// Disabled components claim nothing and carry no press handlers — matching real RN,
+// Disabled components refuse the responder and carry no press handlers — matching real RN,
 // so neither userEvent nor fireEvent fires. `disabled` is also folded into
-// accessibilityState (what RNTL's toBeDisabled / byRole rely on).
-export function buildPressableHostProps(props: any, ref: any): Record<string, any> {
-  const { disabled, accessibilityState, onPress, onPressIn, onPressOut, onLongPress, ...rest } =
-    props;
+// accessibilityState (what RNTL's toBeDisabled / byRole rely on). `by` names the other
+// props that stop this component's presses (disabled.ts).
+export function buildPressableHostProps(
+  props: any,
+  ref: any,
+  by?: PressDisabledBy,
+): Record<string, any> {
+  const {
+    disabled: _disabled,
+    accessibilityState: _accessibilityState,
+    "aria-disabled": _ariaDisabled,
+    onPress,
+    onPressIn,
+    onPressOut,
+    onLongPress,
+    // Of these components only Pressable passes this one on (Pressable.ts).
+    onMoveShouldSetResponder: _onMoveShouldSetResponder,
+    ...rest
+  } = props;
+  const disabled = pressDisabled(props, by);
 
-  const mergedA11yState =
-    disabled || accessibilityState
-      ? { ...accessibilityState, ...(disabled ? { disabled: true } : {}) }
-      : undefined;
-
+  // A disabled component refuses the touch, as React Native's Pressability does. Stripping
+  // the handlers is not enough: RNTL also finds onPress on the mock component itself, and
+  // the refusal is what stops it there.
   const pressProps = disabled
-    ? {}
+    ? { onStartShouldSetResponder: () => false }
     : {
         onStartShouldSetResponder: () => true,
         onResponderGrant: (e: any) => onPressIn?.(e),
@@ -38,13 +54,11 @@ export function buildPressableHostProps(props: any, ref: any): Record<string, an
 
   return {
     accessible: true,
-    // Disabled controls must not be touch targets. Host-prop stripping alone is not
-    // enough under RNTL >=14 (findEventHandlerFromFiber re-finds onPress on the
-    // composite mock); pointerEvents:"none" makes isEventEnabled() block the press.
-    ...(disabled ? { pointerEvents: "none" } : {}),
-    ...pressProps,
     ...rest,
-    ...(mergedA11yState ? { accessibilityState: mergedA11yState } : {}),
+    // Last, as in React Native: a caller's own responder props (a PanResponder's
+    // panHandlers) do not replace these.
+    ...pressProps,
+    ...disabledAccessibility(props),
     ref,
   };
 }

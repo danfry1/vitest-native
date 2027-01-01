@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripComments } from "./structural-scorecard.mjs";
 import { cliArguments } from "./support/arguments.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -129,7 +130,10 @@ const ciLine = ciRange
 // a reader seeing a long table of ticks would reasonably assume more. Computed here, so
 // the number moves when the corpus does instead of going stale in prose.
 function surfaceCoverage() {
-  const corpus = fs.readFileSync(path.join(root, "crosscheck", "crosscheck.test.tsx"), "utf8");
+  // Code only: a name in a comment is not a comparison.
+  const corpus = stripComments(
+    fs.readFileSync(path.join(root, "crosscheck", "crosscheck.test.tsx"), "utf8"),
+  );
   const listing = (dir, skip) =>
     fs
       .readdirSync(path.join(root, "src", "mocks", dir))
@@ -152,7 +156,7 @@ function surfaceCoverage() {
   };
   return {
     apis: measure(listing("apis", /^$/)),
-    components: measure(listing("components", /^pressableHost/)),
+    components: measure(listing("components", /^(pressableHost|disabled)\./)),
   };
 }
 const coverage = surfaceCoverage();

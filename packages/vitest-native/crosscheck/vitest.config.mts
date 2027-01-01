@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // Some probes render dozens of combinations, and userEvent presses take real time.
+    testTimeout: 30_000,
     // Forward slashes: `include` entries are globs (tinyglobby treats "\" as an
     // escape char, not a path separator), so a raw Windows path never matches.
     include: [path.join(here, "crosscheck.test.tsx").replaceAll("\\", "/")],

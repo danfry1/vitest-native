@@ -24,5 +24,6 @@ export { createEasingMock } from "./Easing.js";
 export { createI18nManagerMock } from "./I18nManager.js";
 export { createDeviceEventEmitterMock } from "./DeviceEventEmitter.js";
 export { createUseAppStateMock } from "./useAppState.js";
+export { createUseVerticalBarEdgeIOSMock } from "./useVerticalBarEdgeIOS.js";
 export { createUseColorSchemeMock } from "./useColorScheme.js";
 export { createUseWindowDimensionsMock } from "./useWindowDimensions.js";

@@ -16,8 +16,8 @@ import { afterEach, expect, test, vi } from "vitest";
 // RNTL >=14 made render/fireEvent async and resolves press handlers via
 // findEventHandlerFromFiber, which walks the composite fiber and re-finds
 // onPress on the wrapping forwardRef mock — so the host-prop stripping from #4
-// no longer blocks the press on its own. The mock marks disabled hosts with
-// pointerEvents:"none" so RNTL's isEventEnabled() rejects the press.
+// no longer blocks the press on its own. A disabled mock host refuses the
+// touch responder, as React Native does, so RNTL's isEventEnabled() rejects the press.
 //
 // This is the only packed install in CI that pairs the mock engine with RNTL 14
 // (the other consumer fixtures use the native engine). NOTE: render and fireEvent
@@ -31,7 +31,7 @@ test("disabled Pressable does not fire onPress (mock + RNTL 14)", async () => {
       <Text>press</Text>
     </Pressable>,
   );
-  expect(screen.getByTestId("p").props.pointerEvents).toBe("none");
+  expect(screen.getByTestId("p").props.onStartShouldSetResponder()).toBe(false);
   await fireEvent.press(screen.getByTestId("p"));
   expect(onPress).not.toHaveBeenCalled();
 });
