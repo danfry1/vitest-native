@@ -48,10 +48,14 @@ function toRows({ sections, keyExtractor, getItem, getItemCount }: any): Row[] {
  * `VirtualizedSectionList`: a `VirtualizedList` whose rows are each section's header, items and
  * footer. Separators belong to an item here, not to the list, because a section may have
  * its own and `SectionSeparatorComponent` goes on both sides of a section's items.
+ *
+ * `countsFromHeader`: before React Native 0.89, `scrollToLocation`'s `itemIndex` 0 was the
+ * section's header and 1 its first item.
  */
 export function createVirtualizedSectionListMock(
   React: typeof import("react"),
   VirtualizedList: React.ComponentType<any> = createVirtualizedListMock(React),
+  countsFromHeader = false,
 ): React.ComponentClass<any> {
   class ItemWithSeparators extends React.Component<any, any> {
     constructor(props: any) {
@@ -131,14 +135,14 @@ export function createVirtualizedSectionListMock(
       const header = sections
         .slice(0, params.sectionIndex)
         .reduce((total: number, { data }: any) => total + getItemCount(data) + 2, 0);
+      const index = header + params.itemIndex + (countsFromHeader ? 0 : 1);
       // A sticky header would cover the item, so the list stops short by its length.
-      const covered = stickySectionHeadersEnabled
-        ? (getItemLayout?.(sections, header)?.length ?? 0)
-        : 0;
+      const covers = stickySectionHeadersEnabled && (!countsFromHeader || params.itemIndex > 0);
+      const covered = covers ? (getItemLayout?.(sections, header)?.length ?? 0) : 0;
       this.#list?.scrollToIndex({
         ...params,
         viewOffset: (params.viewOffset || 0) + covered,
-        index: header + params.itemIndex + 1,
+        index,
       });
     });
     getListRef = vi.fn(() => this.#list);

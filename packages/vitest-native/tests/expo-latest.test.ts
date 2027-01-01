@@ -219,7 +219,8 @@ describe("the npm the Expo legs install with", () => {
       expect(call).toThrow(`this is npm ${installed}`);
       expect(ran).toEqual([]);
     }
-  });
+    // npm starts twice here, which takes a busy Windows runner longer than the default 5 s.
+  }, 60_000);
 
   it("counts a prerelease of the minimum as below it when reading a pin", () => {
     expect(atLeastMinimum(MINIMUM_NPM)).toBe(true);
