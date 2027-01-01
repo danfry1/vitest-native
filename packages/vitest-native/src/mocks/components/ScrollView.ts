@@ -69,7 +69,7 @@ export function createScrollViewMock(
 
     const content = React.createElement("View", contentContainer, children);
     // The ref is the handle above; the host takes none.
-    if (!props.refreshControl || getOS() !== "android")
+    if (props.refreshControl == null || getOS() !== "android")
       return React.createElement("RCTScrollView", rest, props.refreshControl, content);
 
     // Android's refresh control is around the scroll view, and takes the styles that place it.

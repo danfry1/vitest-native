@@ -13,7 +13,7 @@ generated from the corpus itself, so the numbers below are exactly what ships.
 
 ## Summary
 
-- **184 / 184 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
+- **185 / 185 probes** match between the mock engine and real React Native (this page was generated against React Native 0.89.1).
 - CI runs the same corpus across **React Native 0.86–0.89** on every commit to main.
 - Per-version results straight from the CI matrix: [Fidelity Matrix](/guide/fidelity-matrix).
 - Reproduce it yourself: `bun run crosscheck`.
@@ -49,6 +49,7 @@ across both engines.
 | `animated-image-renders` | ✅ match |
 | `animated-interpolation-live-style` | ✅ match |
 | `animated-lists` | ✅ match |
+| `animated-nested-styles` | ✅ match |
 | `animated-scrollview-renders` | ✅ match |
 | `animated-setvalue-updates-rendered-style` | ✅ match |
 | `animated-surface` | ✅ match |

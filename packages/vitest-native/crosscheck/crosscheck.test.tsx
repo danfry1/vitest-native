@@ -2147,6 +2147,27 @@ probe("animated-values-outside-style", async () => {
   return seen;
 });
 
+probe("animated-nested-styles", async () => {
+  const value = new Animated.Value(1);
+  const styles: any[] = [
+    [{}, [{}, { transform: [{ scale: value }] }]],
+    [[[[{ opacity: value }]]]],
+    { shadowOffset: { width: value, height: 2 } },
+  ];
+  await render(
+    <View>
+      {styles.map((style, index) => (
+        <Animated.View key={index} testID={`view ${index}`} style={style} />
+      ))}
+    </View>,
+  );
+  const look = () =>
+    styles.map((_, index) => StyleSheet.flatten(screen.getByTestId(`view ${index}`).props.style));
+  const before = look();
+  await act(() => value.setValue(9));
+  return { before, after: look() };
+});
+
 probe("inputaccessoryview-width", async () => {
   const window = Dimensions.get("window");
   const screenSize = Dimensions.get("screen");

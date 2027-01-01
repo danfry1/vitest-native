@@ -850,28 +850,26 @@ function resolveAnimatedLeaf(v: any): any {
   return v;
 }
 
+/** A style with its animated nodes resolved: each value by itself, however nested the arrays. */
 function resolveAnimatedStyle(style: any): any {
   if (Array.isArray(style)) return style.map(resolveAnimatedStyle);
   // The style itself might be an animated node (e.g. style={anim}).
   const asLeaf = resolveAnimatedLeaf(style);
-  if (asLeaf !== style) return asLeaf;
-  if (style && typeof style === "object") {
-    const out: Record<string, any> = {};
-    for (const key of Object.keys(style)) {
-      const val = style[key];
-      if (key === "transform" && Array.isArray(val)) {
-        out[key] = val.map((t: any) =>
-          t && typeof t === "object" && !(t instanceof AnimatedNode)
-            ? Object.fromEntries(Object.keys(t).map((tk) => [tk, resolveAnimatedLeaf(t[tk])]))
-            : resolveAnimatedLeaf(t),
-        );
-      } else {
-        out[key] = resolveAnimatedLeaf(val);
-      }
-    }
-    return out;
-  }
-  return style;
+  if (asLeaf !== style || !style || typeof style !== "object") return asLeaf;
+  return Object.fromEntries(
+    Object.entries(style).map(([key, value]) => {
+      const leaf = resolveAnimatedLeaf(value);
+      return [key, leaf === value ? resolveAnimatedNodes(value) : leaf];
+    }),
+  );
+}
+
+/** The animated nodes in a style, found where `resolveAnimatedStyle` resolves them. */
+function collectStyleNodes(style: any, out: Set<AnimatedNode>) {
+  if (Array.isArray(style)) for (const inner of style) collectStyleNodes(inner, out);
+  else if (style instanceof AnimatedNode) out.add(style);
+  else if (style && typeof style === "object")
+    for (const value of Object.values(style)) collectAnimatedNodes(value, out);
 }
 
 /** A plain object, as React Native's AnimatedObject has it: not a class's, not an element. */
@@ -915,7 +913,8 @@ function useAnimatedProps(props: Record<string, unknown>): Record<string, unknow
   const resolved: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(props)) {
     const own = new Set<AnimatedNode>();
-    collectAnimatedNodes(value, own);
+    if (name === "style") collectStyleNodes(value, own);
+    else collectAnimatedNodes(value, own);
     own.forEach((node) => nodes.add(node));
     if (name === "style") resolved[name] = resolveAnimatedStyle(value);
     else resolved[name] = own.size > 0 ? resolveAnimatedNodes(value) : value;

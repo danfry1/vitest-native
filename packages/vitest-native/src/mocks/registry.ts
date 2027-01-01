@@ -1,14 +1,12 @@
 // Components
+import { createScrollingMocks, isReactNative } from "./scrolling.js";
 import { createViewMock } from "./components/View.js";
 import { createTextMock } from "./components/Text.js";
 import { createImageMock } from "./components/Image.js";
 import { createTextInputMock } from "./components/TextInput.js";
 import { createScrollViewMock } from "./components/ScrollView.js";
 import { createFlatListMock } from "./components/FlatList.js";
-import {
-  createSectionListMock,
-  createVirtualizedSectionListMock,
-} from "./components/SectionList.js";
+import { createSectionListMock } from "./components/SectionList.js";
 import { createModalMock } from "./components/Modal.js";
 import { createPressableMock } from "./components/Pressable.js";
 import { createTouchableOpacityMock } from "./components/TouchableOpacity.js";
@@ -346,32 +344,15 @@ export {
   createRequireNativeComponentMock,
 };
 
-/** Whether the installed React Native is `minor` (of 0.x) or later; unknown counts as newest. */
-function isReactNative(minor: number, version?: string): boolean {
-  const [, major, installed] = /^(\d+)\.(\d+)\./.exec(version ?? "") ?? [];
-  return major !== "0" || Number(installed) >= minor;
-}
-
 export function buildReactNativeMock(
   platform: "ios" | "android" = "ios",
   reactNativeVersion?: string,
 ) {
   const events = createDeviceEventEmitterMock();
   const getOS = () => mock.Platform.OS;
-  const ScrollView = createScrollViewMock(React, getOS);
-  const RefreshControl = createRefreshControlMock(
-    React,
-    getOS,
-    isReactNative(88, reactNativeVersion) ? "PullToRefreshView" : "RCTRefreshControl",
-  );
-  const VirtualizedList = createVirtualizedListMock(React, { ScrollView, RefreshControl, getOS });
-  const VirtualizedSectionList = createVirtualizedSectionListMock(
-    React,
-    VirtualizedList,
-    !isReactNative(89, reactNativeVersion),
-  );
-  const FlatList = createFlatListMock(React, VirtualizedList);
-  const SectionList = createSectionListMock(React, VirtualizedSectionList, getOS);
+  const scrolling = createScrollingMocks(React, getOS, reactNativeVersion);
+  const { ScrollView, RefreshControl, VirtualizedList, VirtualizedSectionList } = scrolling;
+  const { FlatList, SectionList } = scrolling;
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),

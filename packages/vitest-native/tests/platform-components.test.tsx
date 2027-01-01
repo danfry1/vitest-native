@@ -134,6 +134,23 @@ it.each([
   expect(screen.getByText("body")).toBeTruthy();
 });
 
+it.each(["FlatList", "SectionList"])(
+  "Android's refresh control is around an Animated.%s, whose ref still scrolls",
+  async (name) => {
+    setPlatform("android");
+    const List = (Animated as any)[name];
+    const list = React.createRef<any>();
+    const onRefresh = vi.fn();
+    const content = { data: [1], sections: [{ data: [1] }], renderItem: () => <Text>row</Text> };
+    await render(<List ref={list} testID="list" {...{ ...content, onRefresh }} refreshing />);
+    const host = screen.getByTestId("list");
+    expect([host.type, host.parent!.type]).toEqual(["RCTScrollView", "AndroidSwipeRefreshLayout"]);
+    await fireEvent(host.parent!, "refresh");
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(list.current.getScrollResponder().scrollTo).toBeTypeOf("function");
+  },
+);
+
 it("an animated list keeps its value's style, its ref and its items", async () => {
   const opacity = new Animated.Value(0.5);
   const list = React.createRef<any>();
