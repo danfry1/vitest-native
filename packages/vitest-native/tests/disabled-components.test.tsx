@@ -25,6 +25,13 @@ describe("Switch disabled", () => {
     expect(await switchState(os, version, { disabled: true })).toEqual(state);
   });
 
+  it("gives Android's host enabled in place of disabled, as React Native does", async () => {
+    const { Switch } = buildReactNativeMock("android") as any;
+    await render(<Switch testID="s" disabled />);
+    expect(screen.getByTestId("s").props).toMatchObject({ enabled: false });
+    expect(screen.getByTestId("s").props).not.toHaveProperty("disabled");
+  });
+
   it("keeps the rest of accessibilityState, and lets disabled={false} win", async () => {
     const accessibilityState = { busy: true, disabled: true };
     expect(await switchState("ios", "0.89.1", { disabled: false, accessibilityState })).toEqual({

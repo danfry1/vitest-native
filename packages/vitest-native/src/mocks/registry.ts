@@ -405,9 +405,7 @@ export function buildReactNativeMock(
     TouchableNativeFeedback: createTouchableNativeFeedbackMock(),
     ActivityIndicator: createActivityIndicatorMock(),
     Button: createButtonMock(),
-    Switch: createSwitchMock(
-      () => mock.Platform.OS === "android" || isReactNative(89, reactNativeVersion),
-    ),
+    Switch: createSwitchMock(() => mock.Platform.OS, isReactNative(89, reactNativeVersion)),
     RefreshControl: createRefreshControlMock(),
     StatusBar: createStatusBarMock(),
     SafeAreaView: createSafeAreaViewMock(),
