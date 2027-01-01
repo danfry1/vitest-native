@@ -394,15 +394,18 @@ export function buildReactNativeMock(
 ) {
   const events = createDeviceEventEmitterMock();
   const getOS = () => mock.Platform.OS;
+  const ScrollView = createScrollViewMock(React);
+  const RefreshControl = createRefreshControlMock(React);
+  const VirtualizedList = createVirtualizedListMock(React, { ScrollView, RefreshControl, getOS });
   const mock: Record<string, any> = {
     // Components
     View: createViewMock(React),
     Text: createTextMock(),
     Image: createImageMock(() => mock),
     TextInput: createTextInputMock(React),
-    ScrollView: createScrollViewMock(React),
-    FlatList: createFlatListMock(React),
-    SectionList: createSectionListMock(React),
+    ScrollView,
+    FlatList: createFlatListMock(React, VirtualizedList),
+    SectionList: createSectionListMock(React, VirtualizedList, getOS),
     Modal: createModalMock(),
     Pressable: createPressableMock(React),
     TouchableOpacity: createTouchableOpacityMock(React),
@@ -412,12 +415,12 @@ export function buildReactNativeMock(
     ActivityIndicator: createActivityIndicatorMock(),
     Button: createButtonMock(),
     Switch: createSwitchMock(() => mock.Platform.OS, isReactNative(89, reactNativeVersion)),
-    RefreshControl: createRefreshControlMock(),
+    RefreshControl,
     StatusBar: createStatusBarMock(),
     SafeAreaView: createSafeAreaViewMock(),
     KeyboardAvoidingView: createKeyboardAvoidingViewMock(),
     ImageBackground: createImageBackgroundMock(),
-    VirtualizedList: createVirtualizedListMock(React),
+    VirtualizedList,
     InputAccessoryView: createInputAccessoryViewMock(),
     DrawerLayoutAndroid: createDrawerLayoutAndroidMock(),
 

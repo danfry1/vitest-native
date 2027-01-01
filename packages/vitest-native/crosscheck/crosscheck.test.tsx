@@ -45,6 +45,7 @@ import {
   Platform,
   Pressable,
   processColor,
+  RefreshControl,
   ScrollView,
   SectionList,
   Share,
@@ -61,6 +62,7 @@ import {
   useWindowDimensions,
   Vibration,
   View,
+  VirtualizedList,
 } from "react-native";
 import {
   act,
@@ -1500,6 +1502,324 @@ probe("window-dimensions-hook", async () => {
   await act(() => Dimensions.set({ window, screen: restingScreen }));
   widths.push(shown() === window.width);
   return widths;
+});
+
+// --- Lists ---
+//
+// FlatList and SectionList are VirtualizedList underneath, in React Native and in the
+// mock. Each probe runs on all three where the behaviour is the list's own.
+
+const people = [{ id: "a" }, { id: "b" }, { id: "c" }];
+const lists: Record<string, (props?: Record<string, unknown>) => React.ReactElement> = {
+  FlatList: (props) => <FlatList testID="list" data={people} renderItem={row} {...props} />,
+  SectionList: (props) => (
+    <SectionList testID="list" sections={[{ data: people }]} renderItem={row} {...props} />
+  ),
+  VirtualizedList: (props) => (
+    <VirtualizedList
+      testID="list"
+      data={people}
+      getItemCount={(data: unknown[]) => data.length}
+      getItem={(data: unknown[], index: number) => data[index]}
+      renderItem={row as never}
+      {...props}
+    />
+  ),
+};
+
+function row({ item }: { item: { id: string } }) {
+  return <Text>{item.id}</Text>;
+}
+
+/** Every text on screen, in order. */
+function shownText(): string {
+  const found: string[] = [];
+  const walk = (node: any): void => {
+    if (typeof node === "string") found.push(node);
+    else if (Array.isArray(node)) node.forEach(walk);
+    else node?.children?.forEach(walk);
+  };
+  walk(screen.toJSON());
+  return found.join(" ");
+}
+
+/** What rendering `element` shows, or the error it throws. */
+async function rendered(element: React.ReactElement): Promise<unknown> {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await render(element);
+    return shownText();
+  } catch (error) {
+    return `${(error as Error).name}: ${(error as Error).message}`;
+  } finally {
+    errors.mockRestore();
+    await cleanup();
+  }
+}
+
+/** A separator showing the props it was given, in a fixed order. */
+function Separator(props: Record<string, any>) {
+  const name = (value: any) => value?.id ?? value?.title ?? value;
+  const shown = Object.keys(props)
+    .sort()
+    .filter((key) => props[key] !== undefined)
+    .map((key) => `${key}=${name(props[key])}`);
+  return <Text>{`<${shown.join(",")}>`}</Text>;
+}
+
+for (const [name, list] of Object.entries(lists)) {
+  probe(`list-parts-${name}`, async () => {
+    const Part = React.memo(({ text = "part" }: { text?: string }) => <Text>{text}</Text>);
+    const edges = { ListHeaderComponent: Part, ListFooterComponent: () => <Text>foot</Text> };
+    return {
+      components: await rendered(list({ ...edges, ItemSeparatorComponent: Part })),
+      elements: await rendered(list({ ListHeaderComponent: <Text>head</Text> })),
+      empty: await rendered(list({ ...edges, data: [], sections: [], ListEmptyComponent: Part })),
+      separators: await rendered(list({ ItemSeparatorComponent: Separator })),
+    };
+  });
+
+  probe(`list-part-styles-${name}`, async () => {
+    await render(
+      list({
+        ListHeaderComponent: <Text testID="head" />,
+        ListHeaderComponentStyle: { padding: 7 },
+        ListFooterComponent: <Text testID="foot" />,
+        ListFooterComponentStyle: { padding: 8 },
+      }),
+    );
+    const wrapper = (id: string) => StyleSheet.flatten(screen.getByTestId(id).parent?.props.style);
+    return [wrapper("head"), wrapper("foot")];
+  });
+
+  probe(`list-separators-highlight-${name}`, async () => {
+    const shown: string[] = [];
+    await render(
+      list({
+        ItemSeparatorComponent: ({ highlighted, color }: any) => (
+          <Text>{`${highlighted ? "on" : "off"}${color ?? ""}`}</Text>
+        ),
+        renderItem: ({ item, separators }: any) => (
+          <Text
+            onPress={() => {
+              separators.highlight();
+              separators.updateProps("trailing", { color: "red" });
+            }}
+            onLongPress={() => separators.unhighlight()}
+          >
+            {item.id}
+          </Text>
+        ),
+      }),
+    );
+    shown.push(shownText());
+    await fireEvent.press(screen.getByText("b"));
+    shown.push(shownText());
+    await fireEvent(screen.getByText("b"), "longPress");
+    shown.push(shownText());
+    return shown;
+  });
+
+  probe(`list-item-component-${name}`, async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const Own = ({ item }: any) => <Text>{`own ${item.id ?? "edge"}`}</Text>;
+    try {
+      return {
+        alone: await rendered(list({ renderItem: undefined, ListItemComponent: Own })),
+        both: await rendered(list({ ListItemComponent: Own })),
+        neither: await rendered(list({ renderItem: undefined })),
+        cells: await rendered(
+          list({
+            CellRendererComponent: ({ children, index }: any) => (
+              <View>
+                <Text>{`cell${index}`}</Text>
+                {children}
+              </View>
+            ),
+          }),
+        ),
+      };
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // An item's state belongs to its `key`, then its `id`, and only then to its position.
+  probe(`list-item-keys-${name}`, async () => {
+    let mounted = 0;
+    const Counted = ({ id }: { id: string }) => {
+      const [order] = React.useState(() => mounted++);
+      return <Text>{`${id}${order}`}</Text>;
+    };
+    const renderItem = ({ item }: any) => <Counted id={item.id} />;
+    const view = await render(list({ renderItem }));
+    const reversed = [...people].reverse();
+    await view.rerender(
+      list({ renderItem, data: reversed, sections: [{ data: reversed }] }),
+    );
+    return shownText();
+  });
+
+  probe(`list-refresh-${name}`, async () => {
+    let pulls = 0;
+    const onRefresh = () => {
+      pulls += 1;
+    };
+    const pull = async (props: Record<string, unknown>) => {
+      const view = await render(list(props));
+      const control = screen.getByTestId("list").props.refreshControl;
+      await act(() => control?.props.onRefresh());
+      await view.unmount();
+      return [control?.props.refreshing, pulls];
+    };
+    return {
+      onRefresh: await pull({ refreshing: false, onRefresh }),
+      control: await pull({
+        refreshControl: <RefreshControl refreshing onRefresh={onRefresh} />,
+      }),
+      withoutRefreshing: await rendered(list({ onRefresh })),
+    };
+  });
+
+  probe(`list-end-reached-${name}`, async () => {
+    const reached: number[] = [];
+    const onEndReached = ({ distanceFromEnd }: { distanceFromEnd: number }) =>
+      reached.push(distanceFromEnd);
+    await render(list({ onEndReached, onEndReachedThreshold: 0.5 }));
+    const view = screen.getByTestId("list");
+    const scrollTo = (y: number) =>
+      fireEvent.scroll(view, {
+        nativeEvent: {
+          contentOffset: { x: 0, y },
+          contentSize: { width: 100, height: 500 },
+          layoutMeasurement: { width: 100, height: 100 },
+        },
+      });
+    await fireEvent(view, "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 100, height: 100 } },
+    });
+    await fireEvent(view, "contentSizeChange", 100, 500);
+    const atTop = reached.length;
+    await scrollTo(400);
+    await scrollTo(400);
+    return { atTop, reached };
+  });
+
+  probe(`list-host-${name}`, async () => {
+    await render(list({ horizontal: true, contentContainerStyle: { padding: 3 } }));
+    const { props, type } = screen.getByTestId("list");
+    const given = [props.horizontal, props.contentContainerStyle, typeof props.data];
+    return { scrolls: type === "RCTScrollView", given };
+  });
+}
+
+probe("flatlist-columns", async () => {
+  const list = lists.FlatList;
+  await render(list({ numColumns: 2, columnWrapperStyle: { gap: 3 } }));
+  const rows = ["a", "b", "c"].map((id) =>
+    StyleSheet.flatten(screen.getByText(id).parent?.props.style),
+  );
+  await cleanup();
+  return {
+    rows,
+    separators: await rendered(
+      list({ numColumns: 2, ItemSeparatorComponent: () => <Text>-</Text> }),
+    ),
+    horizontal: await rendered(list({ numColumns: 2, horizontal: true })),
+    wrapperAlone: await rendered(list({ columnWrapperStyle: {} })),
+    ownGetItem: await rendered(list({ getItem: () => 1 })),
+    arrayLike: await rendered(list({ data: { length: 2, 0: people[0], 1: people[1] } })),
+  };
+});
+
+// Items re-render for a new `renderItem` or `extraData`, not because the screen rendered.
+probe("flatlist-extra-data", async () => {
+  let selected = "x";
+  const renderItem = ({ item }: any) => <Text>{item.id + selected}</Text>;
+  const list = lists.FlatList;
+  const view = await render(list({ renderItem }));
+  selected = "y";
+  await view.rerender(list({ renderItem }));
+  const unchanged = shownText();
+  await view.rerender(list({ renderItem, extraData: selected }));
+  return { unchanged, withExtraData: shownText() };
+});
+
+probe("list-scroll-out-of-range", async () => {
+  const list = React.createRef<any>();
+  const sections = React.createRef<any>();
+  await render(
+    <View>
+      {lists.FlatList({ ref: list })}
+      {lists.SectionList({ ref: sections })}
+    </View>,
+  );
+  return {
+    above: await outcome(() => list.current.scrollToIndex({ index: 99 })),
+    below: await outcome(() => list.current.scrollToIndex({ index: -1 })),
+    section: await outcome(() =>
+      sections.current.scrollToLocation({ sectionIndex: 0, itemIndex: 99 }),
+    ),
+    missing: ["scrollToEnd", "scrollToIndex"].map((name) => typeof sections.current[name]),
+  };
+});
+
+probe("sectionlist-sections", async () => {
+  const list = lists.SectionList;
+  const titled = {
+    renderSectionHeader: ({ section }: any) => <Text>{`[${section.title}`}</Text>,
+    renderSectionFooter: ({ section }: any) => <Text>{`${section.title}]`}</Text>,
+    sections: [
+      { title: "1", data: people.slice(0, 2) },
+      { title: "2", data: people.slice(2) },
+    ],
+  };
+  const own = {
+    title: "own",
+    data: people,
+    renderItem: ({ item }: any) => <Text>{`own-${item.id}`}</Text>,
+    ItemSeparatorComponent: () => <Text>own-sep</Text>,
+  };
+  const ItemSeparatorComponent = () => <Text>-</Text>;
+  return {
+    plain: await rendered(list(titled)),
+    sectionSeparators: await rendered(
+      list({ ...titled, SectionSeparatorComponent: Separator, ItemSeparatorComponent }),
+    ),
+    ownRenderer: await rendered(
+      list({ ...titled, ItemSeparatorComponent, sections: [own, titled.sections[1]] }),
+    ),
+    emptySection: await rendered(
+      list({
+        ...titled,
+        sections: [{ title: "none", data: [] }],
+        ListEmptyComponent: () => <Text>empty</Text>,
+      }),
+    ),
+  };
+});
+
+probe("scrollview-content", async () => {
+  const sizes: number[][] = [];
+  await render(
+    <ScrollView
+      contentContainerStyle={{ padding: 4 }}
+      onContentSizeChange={(...size) => sizes.push(size)}
+    >
+      <Text testID="child" />
+    </ScrollView>,
+  );
+  const content = screen.getByTestId("child").parent!;
+  await fireEvent(content, "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 5, height: 6 } },
+  });
+  const style = StyleSheet.flatten(content.props.style);
+  await cleanup();
+  return {
+    style,
+    sizes,
+    childLayout: await rendered(<ScrollView style={{ alignItems: "center" }} />),
+  };
 });
 
 // --- Calls React Native refuses ---
