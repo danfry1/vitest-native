@@ -36,7 +36,7 @@
   },
   {
     "area": "Answers that come from a device",
-    "difference": "Where React Native asks the device and there is none, the mock answers as a working device would. Share.share() resolves to sharedAction, Linking.canOpenURL() to true, and on Android PermissionsAndroid grants every request; Clipboard returns the string last set, and ToastAndroid has its real duration and gravity values. Under engine:native these are dismissedAction, false, undefined, an empty string and zeros, because no native module is there to answer.",
+    "difference": "Where React Native asks the device and there is none, the mock answers as a working device would. Share.share() resolves to sharedAction, Linking.canOpenURL() to true, and on Android PermissionsAndroid grants every request; Clipboard returns the string last set. Under engine:native these are dismissedAction, false, undefined and an empty string, because no native module is there to answer. ToastAndroid's duration and gravity constants have Android's values on both platforms, where React Native has zeros on iOS.",
     "why": "Neither answer is a device's, so there is nothing to compare. Set the answer a test depends on, for example with vi.mocked(Linking.canOpenURL).mockResolvedValue(false). What both engines are checked on is the arguments these calls refuse."
   },
   {

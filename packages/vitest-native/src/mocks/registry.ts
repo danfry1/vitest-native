@@ -443,7 +443,7 @@ export function buildReactNativeMock(
     // Top-level export since RN 0.87 (weekly compat canary, issue #179).
     AssetRegistry: createAssetRegistryMock(),
     PanResponder: createPanResponderMock(),
-    ToastAndroid: createToastAndroidMock(),
+    ToastAndroid: createToastAndroidMock(getOS),
     ActionSheetIOS: createActionSheetIOSMock(),
     LogBox: createLogBoxMock(),
     Easing: createEasingMock(),
@@ -547,8 +547,8 @@ export function buildReactNativeMock(
   const origDimensionsSet = mock.Dimensions.set;
   mock.Dimensions.set = vi.fn((dims: any) => {
     origDimensionsSet(dims);
-    if (dims.window) {
-      mock.useWindowDimensions._setDimensions(dims.window);
+    if (dims.window || dims.windowPhysicalPixels) {
+      mock.useWindowDimensions._setDimensions(mock.Dimensions.get("window"));
     }
   });
 

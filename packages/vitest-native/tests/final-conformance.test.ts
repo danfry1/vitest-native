@@ -10,9 +10,15 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen } from "@testing-library/react-native";
-import { PermissionsAndroid, NativeEventEmitter, ActionSheetIOS, Pressable } from "react-native";
+import {
+  ActionSheetIOS,
+  DeviceEventEmitter,
+  NativeEventEmitter,
+  PermissionsAndroid,
+  Pressable,
+} from "react-native";
 
-import { resetAllMocks, setPlatform } from "../src/helpers.js";
+import { setPlatform } from "../src/helpers.js";
 
 // Access internals via the registry for non-exported mocks
 import {
@@ -97,7 +103,7 @@ describe("PermissionsAndroid (conformance)", () => {
 
 describe("NativeEventEmitter lifecycle (conformance)", () => {
   // Every instance listens on the one device emitter, so listeners outlive the instance.
-  beforeEach(() => resetAllMocks());
+  beforeEach(() => DeviceEventEmitter.removeAllListeners());
 
   it("emit fires listener with args", () => {
     const emitter = new NativeEventEmitter();
@@ -143,17 +149,9 @@ describe("NativeEventEmitter lifecycle (conformance)", () => {
     expect(b).toHaveBeenCalledOnce();
   });
 
-  it("removeAllListeners() clears everything", () => {
+  it("removeAllListeners() without an event throws, as React Native's does", () => {
     const emitter = new NativeEventEmitter();
-    const a = vi.fn();
-    const b = vi.fn();
-    emitter.addListener("x", a);
-    emitter.addListener("y", b);
-    emitter.removeAllListeners();
-    emitter.emit("x");
-    emitter.emit("y");
-    expect(a).not.toHaveBeenCalled();
-    expect(b).not.toHaveBeenCalled();
+    expect(() => emitter.removeAllListeners()).toThrow("requires a non-null argument");
   });
 
   it("listenerCount returns correct count", () => {

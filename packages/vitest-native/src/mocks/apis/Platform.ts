@@ -1,9 +1,10 @@
 import { vi } from "vitest";
 
 export function createPlatformMock(os: "ios" | "android" = "ios") {
+  const restingVersion = os === "ios" ? "17.0" : 34;
   const platform = {
     OS: os,
-    Version: os === "ios" ? "17.0" : 34,
+    Version: restingVersion,
     isPad: false,
     isTVOS: false,
     isTV: false,
@@ -22,6 +23,11 @@ export function createPlatformMock(os: "ios" | "android" = "ios") {
       osVersion: os === "ios" ? 17 : 34,
       systemName: os === "ios" ? "iOS" : "Android",
       isTesting: true,
+    },
+    /** Back to the platform the project is configured for. */
+    _reset: () => {
+      platform.OS = os;
+      platform.Version = restingVersion;
     },
   };
   return platform;

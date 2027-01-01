@@ -1,14 +1,16 @@
 import { vi } from "vitest";
-import { ownListeners, type DeviceEvents } from "./DeviceEventEmitter.js";
+import { invariant } from "./invariant.js";
+import type { DeviceEvents } from "./DeviceEventEmitter.js";
 
 function validateURL(url: unknown): void {
-  if (typeof url !== "string") throw new Error(`Invalid URL: should be a string. Was: ${url}`);
-  if (!url) throw new Error("Invalid URL: cannot be empty");
+  invariant(typeof url === "string", `Invalid URL: should be a string. Was: ${url}`);
+  invariant(url, "Invalid URL: cannot be empty");
 }
 
 export function createLinkingMock(events: DeviceEvents, getOS: () => string) {
-  const listeners = ownListeners(events);
-  const listen = (event: string, handler: Function) => listeners.add(event, handler);
+  const listen = (event: string, handler: (...args: any[]) => unknown) => ({
+    remove: vi.fn(events._listen(event, handler).remove),
+  });
   return {
     openURL: vi.fn((url: string) => {
       validateURL(url);
@@ -26,9 +28,14 @@ export function createLinkingMock(events: DeviceEvents, getOS: () => string) {
     addEventListener: vi.fn(listen),
     // React Native's Linking is a NativeEventEmitter, so it has these too.
     addListener: vi.fn(listen),
-    removeAllListeners: vi.fn((event?: string) => listeners.clear(event)),
+    removeAllListeners: vi.fn((event: string) => {
+      invariant(
+        event != null,
+        "`NativeEventEmitter.removeAllListener()` requires a non-null argument.",
+      );
+      events._removeAll(event);
+    }),
     emit: vi.fn((event: string, ...args: any[]) => events._emit(event, ...args)),
     listenerCount: vi.fn((event: string) => events._count(event)),
-    _reset: () => listeners.clear(),
   };
 }

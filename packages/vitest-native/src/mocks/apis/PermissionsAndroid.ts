@@ -7,7 +7,11 @@ export function createPermissionsAndroidMock(getOS: () => string) {
     console.warn('"PermissionsAndroid" module works only for Android platform.');
     return true;
   };
-  return {
+  const deprecated = (name: string, instead: string) =>
+    console.warn(
+      `"PermissionsAndroid.${name}" is deprecated. Use "PermissionsAndroid.${instead}" instead`,
+    );
+  const mock = {
     PERMISSIONS: {
       ACCEPT_HANDOVER: "android.permission.ACCEPT_HANDOVER",
       ACCESS_BACKGROUND_LOCATION: "android.permission.ACCESS_BACKGROUND_LOCATION",
@@ -60,14 +64,24 @@ export function createPermissionsAndroidMock(getOS: () => string) {
       NEVER_ASK_AGAIN: "never_ask_again" as const,
     },
     check: vi.fn(() => Promise.resolve(!unavailable())),
-    request: vi.fn(() => Promise.resolve(unavailable() ? "denied" : "granted")),
+    request: vi.fn((_permission: string, _rationale?: unknown) =>
+      Promise.resolve(unavailable() ? "denied" : "granted"),
+    ),
     requestMultiple: vi.fn((permissions: string[]) =>
       Promise.resolve(
         unavailable() ? {} : Object.fromEntries(permissions.map((p) => [p, "granted"])),
       ),
     ),
     // The deprecated names, which answer with a boolean.
-    checkPermission: vi.fn(() => Promise.resolve(!unavailable())),
-    requestPermission: vi.fn(() => Promise.resolve(!unavailable())),
+    checkPermission: vi.fn(async () => {
+      deprecated("checkPermission", "check");
+      return !unavailable();
+    }),
+    requestPermission: vi.fn(async (permission: string, rationale?: unknown): Promise<boolean> => {
+      deprecated("requestPermission", "request");
+      if (unavailable()) return false;
+      return (await mock.request(permission, rationale)) === "granted";
+    }),
   };
+  return mock;
 }

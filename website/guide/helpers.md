@@ -73,7 +73,7 @@ extendPresetMock('expo-constants', {
 
 ## `resetAllMocks()`
 
-Reset plugin-controlled state and clear all spies. Under the mock engine that restores the mock's defaults (iOS, 390×844, light mode). Under the native engine it restores the configured platform's initial dimensions and colour scheme. Both engines reset active preset stores and undo `mockNativeModule` and `extendPresetMock` calls. Call it in an `afterEach` to keep tests isolated:
+Reset plugin-controlled state and clear all spies. Under the mock engine that restores the configured platform and the mock's defaults (390×844, light mode). Under the native engine it restores the configured platform's initial dimensions and colour scheme. Both engines reset active preset stores and undo `mockNativeModule` and `extendPresetMock` calls. Call it in an `afterEach` to keep tests isolated:
 
 ```ts
 import { afterEach } from 'vitest'
@@ -82,7 +82,7 @@ import { resetAllMocks } from 'vitest-native/helpers'
 afterEach(() => resetAllMocks())
 ```
 
-Under the mock engine this also resets the Keyboard and AppState state described below.
+Under the mock engine this also resets the Keyboard and AppState state described below, and removes listeners added through `DeviceEventEmitter`, `Keyboard`, `AppState` and `BackHandler`. Other listeners stay, such as one a module adds through its own `NativeEventEmitter` at import.
 
 ## Events from the device
 

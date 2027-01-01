@@ -1,3 +1,4 @@
+import { invariant } from "../apis/invariant.js";
 import type { DeviceEvents } from "../apis/DeviceEventEmitter.js";
 
 type Listener = (...args: any[]) => void;
@@ -63,7 +64,6 @@ export function createNativeEventEmitterMock(
 ): new (...args: any[]) => NativeEventEmitterMock {
   return class NativeEventEmitter {
     private nativeModule: NativeModuleWithEvents | undefined;
-    private own = new Map<string, Set<() => void>>();
 
     constructor(nativeModule?: NativeModuleWithEvents | null) {
       if (
@@ -76,25 +76,25 @@ export function createNativeEventEmitterMock(
     addListener(event: string, handler: Listener, context?: unknown): Subscription {
       this.nativeModule?.addListener?.(event);
       const subscription = events._listen(event, handler, context);
-      const remove = () => {
-        if (!this.own.get(event)?.delete(remove)) return;
-        this.nativeModule?.removeListeners?.(1);
-        subscription.remove();
+      let active = true;
+      return {
+        remove: () => {
+          if (!active) return;
+          active = false;
+          this.nativeModule?.removeListeners?.(1);
+          subscription.remove();
+        },
       };
-      if (!this.own.has(event)) this.own.set(event, new Set());
-      this.own.get(event)!.add(remove);
-      return { remove };
     }
 
-    /** With an event, every listener of it, as in React Native; without, this instance's own. */
+    /** Every listener of the event, whoever added it, as in React Native. */
     removeAllListeners(event?: string): void {
-      if (!event) {
-        for (const removes of this.own.values()) for (const remove of Array.from(removes)) remove();
-        return;
-      }
+      invariant(
+        event != null,
+        "`NativeEventEmitter.removeAllListener()` requires a non-null argument.",
+      );
       this.nativeModule?.removeListeners?.(events._count(event));
       events._removeAll(event);
-      this.own.delete(event);
     }
 
     emit(event: string, ...args: any[]): void {

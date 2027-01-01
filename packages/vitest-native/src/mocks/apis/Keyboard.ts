@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import { mockFn } from "../mock-fn.js";
+import { invariant } from "./invariant.js";
 import { ownListeners, type DeviceEvents } from "./DeviceEventEmitter.js";
 
 /**
@@ -33,7 +34,13 @@ export function createKeyboardMock(events: DeviceEvents) {
     dismiss: vi.fn(rest),
     addListener: vi.fn((event: string, handler: Function) => listeners.add(event, handler)),
     removeListener: vi.fn(listeners.removeListener),
-    removeAllListeners: vi.fn((event?: string) => listeners.clear(event)),
+    removeAllListeners: vi.fn((event: string) => {
+      invariant(
+        event != null,
+        "`NativeEventEmitter.removeAllListener()` requires a non-null argument.",
+      );
+      events._removeAll(event);
+    }),
     isVisible: vi.fn(() => showing !== null),
     metrics: vi.fn(() => showing?.endCoordinates),
     scheduleLayoutAnimation: mockFn(),

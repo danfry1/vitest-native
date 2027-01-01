@@ -1,17 +1,17 @@
 import { vi } from "vitest";
+import { invariant } from "./invariant.js";
 
-function validate(content: any, options: any, getOS: () => string) {
-  const check = (valid: boolean, message: string) => {
-    if (!valid) throw new Error(message);
-  };
-  const isObject = (value: unknown) => typeof value === "object" && value !== null;
-  check(isObject(content), "Content to share must be a valid object");
-  check(
+function validate(content: any, options: unknown, getOS: () => string) {
+  invariant(
+    typeof content === "object" && content !== null,
+    "Content to share must be a valid object",
+  );
+  invariant(
     typeof content.url === "string" || typeof content.message === "string",
     "At least one of URL or message is required",
   );
-  check(isObject(options), "Options must be a valid object");
-  check(
+  invariant(typeof options === "object" && options !== null, "Options must be a valid object");
+  invariant(
     getOS() !== "android" || content.title == null || typeof content.title === "string",
     "Invalid title: title should be a string.",
   );

@@ -38,6 +38,8 @@ export function createDeviceEventEmitterMock() {
       observers.set(event, [...(observers.get(event) ?? []), listener]);
     },
     _listen: (event, listener, context) => {
+      if (typeof listener !== "function")
+        throw new TypeError("EventEmitter.addListener(...): 2nd argument must be a function.");
       const registration = { listener, context };
       if (!registrations.has(event)) registrations.set(event, new Set());
       registrations.get(event)!.add(registration);
@@ -50,11 +52,20 @@ export function createDeviceEventEmitterMock() {
     },
   };
 
+  // What was added here rather than through a `NativeEventEmitter`, for `_reset`.
+  const direct = new Set<() => void>();
+
   return {
     ...events,
     addListener: vi.fn((event: string, listener: Listener, context?: unknown) => {
       const { remove } = events._listen(event, listener, context);
-      return { remove: vi.fn(remove) };
+      direct.add(remove);
+      return {
+        remove: vi.fn(() => {
+          remove();
+          direct.delete(remove);
+        }),
+      };
     }),
     removeListener: vi.fn((event: string, listener: Listener) => {
       for (const registration of registrations.get(event) ?? [])
@@ -64,7 +75,12 @@ export function createDeviceEventEmitterMock() {
     removeSubscription: mockFn(),
     emit: vi.fn((event: string, ...args: any[]) => events._emit(event, ...args)),
     listenerCount: vi.fn((event: string) => events._count(event)),
-    _reset: () => events._removeAll(),
+    // A module that listens through its own `NativeEventEmitter` does so once, at import,
+    // so dropping that listener between tests would leave it deaf for the rest of the file.
+    _reset: () => {
+      direct.forEach((remove) => remove());
+      direct.clear();
+    },
   };
 }
 
@@ -77,7 +93,7 @@ export function ownListeners(events: DeviceEvents) {
   };
   return {
     /** `send` turns the device's event into a call of `listener`. */
-    add(event: string, listener: Function, send: Listener = (...args) => listener(...args)) {
+    add(event: string, listener: Function, send = listener as Listener) {
       const entry = { listener, remove: events._listen(event, send).remove };
       if (!own.has(event)) own.set(event, new Set());
       own.get(event)!.add(entry);

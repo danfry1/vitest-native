@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { mockFn } from "../mock-fn.js";
-import { ownListeners, type DeviceEvents } from "./DeviceEventEmitter.js";
+import type { DeviceEvents } from "./DeviceEventEmitter.js";
 
 /** The device event behind each name `addEventListener` takes, from React Native's own map. */
 const ANDROID_EVENTS: Record<string, string> = {
@@ -26,7 +26,6 @@ const IOS_EVENTS: Record<string, string> = {
 };
 
 export function createAccessibilityInfoMock(events: DeviceEvents, getOS: () => string) {
-  const listeners = ownListeners(events);
   return {
     isScreenReaderEnabled: vi.fn(async () => false),
     isBoldTextEnabled: vi.fn(async () => false),
@@ -43,15 +42,14 @@ export function createAccessibilityInfoMock(events: DeviceEvents, getOS: () => s
       return false;
     }),
     prefersCrossFadeTransitions: vi.fn(async () => false),
-    addEventListener: vi.fn((eventName: string, handler: Function) => {
+    addEventListener: vi.fn((eventName: string, handler: (...args: any[]) => unknown) => {
       const event = (getOS() === "android" ? ANDROID_EVENTS : IOS_EVENTS)[eventName];
-      return event ? listeners.add(event, handler) : { remove: mockFn() };
+      return { remove: event ? vi.fn(events._listen(event, handler).remove) : mockFn() };
     }),
     announceForAccessibility: mockFn(),
     announceForAccessibilityWithOptions: mockFn(),
     setAccessibilityFocus: mockFn(),
     sendAccessibilityEvent: mockFn(),
     getRecommendedTimeoutMillis: vi.fn(async (originalTimeout: number) => originalTimeout),
-    _reset: () => listeners.clear(),
   };
 }

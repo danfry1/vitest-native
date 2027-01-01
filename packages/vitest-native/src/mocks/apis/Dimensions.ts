@@ -2,6 +2,15 @@ import { vi } from "vitest";
 
 type DimensionValue = { width: number; height: number; scale: number; fontScale: number };
 type DimensionKey = "window" | "screen";
+type DimensionsUpdate = Partial<Record<DimensionKey, Partial<DimensionValue>>> & {
+  windowPhysicalPixels?: DimensionValue;
+  screenPhysicalPixels?: DimensionValue;
+};
+
+/** Android reports physical pixels, which React Native turns into layout sizes. */
+function fromPhysicalPixels({ width, height, scale, fontScale }: DimensionValue): DimensionValue {
+  return { width: width / scale, height: height / scale, scale, fontScale };
+}
 
 export function createDimensionsMock() {
   const defaults: Record<DimensionKey, DimensionValue> = {
@@ -18,7 +27,10 @@ export function createDimensionsMock() {
 
   return {
     get: vi.fn((dim: DimensionKey) => ({ ...state[dim] })),
-    set: vi.fn((dims: Partial<Record<DimensionKey, Partial<DimensionValue>>>) => {
+    set: vi.fn((reported: DimensionsUpdate) => {
+      const { windowPhysicalPixels, screenPhysicalPixels, ...dims } = reported;
+      if (windowPhysicalPixels) dims.window = fromPhysicalPixels(windowPhysicalPixels);
+      if (screenPhysicalPixels) dims.screen = fromPhysicalPixels(screenPhysicalPixels);
       for (const [key, value] of Object.entries(dims)) {
         if (key in state && value) {
           Object.assign(state[key as DimensionKey], value);

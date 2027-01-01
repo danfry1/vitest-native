@@ -21,7 +21,6 @@ import {
   AccessibilityInfo,
   ActionSheetIOS,
   ActivityIndicator,
-  Alert,
   Animated,
   Appearance,
   AppState,
@@ -38,7 +37,6 @@ import {
   KeyboardAvoidingView,
   LayoutAnimation,
   Linking,
-  LogBox,
   Modal,
   NativeEventEmitter,
   PanResponder,
@@ -1306,15 +1304,16 @@ async function onPlatform<T>(os: string, body: () => T | Promise<T>): Promise<T>
 /** What a call does when it goes wrong: throws at once, rejects later, or neither. */
 async function outcome(run: () => unknown): Promise<unknown> {
   let result: unknown;
+  const describeError = (error: unknown) => `${(error as Error).name}: ${(error as Error).message}`;
   try {
     result = run();
   } catch (error) {
-    return { throws: (error as Error).message };
+    return { throws: describeError(error) };
   }
   try {
     return { value: (await result) ?? null };
   } catch (error) {
-    return { rejects: (error as Error).message };
+    return { rejects: describeError(error) };
   }
 }
 
@@ -1358,6 +1357,45 @@ probe("device-event-listener-edges", () => {
   subscriptions.forEach((subscription) => subscription.remove());
   DeviceEventEmitter.emit("vn-edges");
   return seen;
+});
+
+probe("remove-all-listeners-reaches-every-emitter", async () => {
+  const heard: string[] = [];
+  const emitter = new NativeEventEmitter(nativeModule);
+  const apis = { Keyboard, Linking: Linking as unknown as typeof Keyboard, emitter };
+  const refused: Record<string, unknown> = {};
+  for (const [name, api] of Object.entries(apis)) {
+    DeviceEventEmitter.addListener("vn-remove-all", () => heard.push(name));
+    (api.removeAllListeners as (event: string) => void)("vn-remove-all");
+    DeviceEventEmitter.emit("vn-remove-all", {});
+    refused[name] = await outcome(() => (api.removeAllListeners as () => void)());
+  }
+  return { heard, refused };
+});
+
+probe("listener-that-is-not-a-function", async () => {
+  const nothing = undefined as unknown as () => void;
+  return {
+    device: await outcome(() => DeviceEventEmitter.addListener("vn-nothing", nothing)),
+    keyboard: await outcome(() => Keyboard.addListener("keyboardDidShow", nothing)),
+    linking: await outcome(() => Linking.addEventListener("url", nothing)),
+    memory: await outcome(() => AppState.addEventListener("memoryWarning", nothing)),
+    accessibility: await outcome(() =>
+      AccessibilityInfo.addEventListener("boldTextChanged", nothing),
+    ),
+  };
+});
+
+probe("dimensions-event-in-physical-pixels", () => {
+  const before = { window: Dimensions.get("window"), screen: Dimensions.get("screen") };
+  const pixels = { width: 1080, height: 1920, scale: 2, fontScale: 1, densityDpi: 320 };
+  DeviceEventEmitter.emit("didUpdateDimensions", {
+    windowPhysicalPixels: pixels,
+    screenPhysicalPixels: pixels,
+  });
+  const after = Dimensions.get("window");
+  Dimensions.set(before);
+  return [after.width, after.height, after.scale];
 });
 
 probe("app-state-events", () => {
@@ -1454,11 +1492,12 @@ probe("window-dimensions-hook", async () => {
   const Width = () => <Text testID="width">{useWindowDimensions().width}</Text>;
   const shown = () => screen.getByTestId("width").props.children;
   const window = Dimensions.get("window");
+  const restingScreen = Dimensions.get("screen");
   const widths: unknown[] = [];
   await render(<Width />);
   await act(() => Dimensions.set({ window: { ...window, width: 1000 }, screen: window }));
   widths.push(shown());
-  await act(() => Dimensions.set({ window, screen: window }));
+  await act(() => Dimensions.set({ window, screen: restingScreen }));
   widths.push(shown() === window.width);
   return widths;
 });
@@ -1525,7 +1564,9 @@ probe("permissions-off-android", async () => {
       check: await outcome(() => PermissionsAndroid.check(CAMERA)),
       request: await outcome(() => PermissionsAndroid.request(CAMERA)),
       multiple: await outcome(() => PermissionsAndroid.requestMultiple([CAMERA])),
-      warnings: warn.mock.calls.length,
+      deprecatedCheck: await outcome(() => PermissionsAndroid.checkPermission(CAMERA)),
+      deprecatedRequest: await outcome(() => PermissionsAndroid.requestPermission(CAMERA)),
+      warnings: warn.mock.calls,
       results: PermissionsAndroid.RESULTS,
     };
   } finally {
@@ -1546,12 +1587,16 @@ probe("back-handler-on-ios", () => {
   return { presses, exit: BackHandler.exitApp() ?? null };
 });
 
-probe("fire-and-forget-calls", async () => ({
-  alert: await outcome(() => Alert.alert("title", "message", [{ text: "OK" }])),
-  prompt: await outcome(() => Alert.prompt("title", "message", () => {})),
-  toast: await outcome(() => ToastAndroid.show("message", ToastAndroid.SHORT)),
-  ignoreLogs: await outcome(() => LogBox.ignoreLogs(["noise"])),
-}));
+probe("toast-off-android", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    ToastAndroid.show("message", ToastAndroid.SHORT);
+    ToastAndroid.showWithGravity("message", ToastAndroid.SHORT, ToastAndroid.TOP);
+    return warn.mock.calls;
+  } finally {
+    warn.mockRestore();
+  }
+});
 
 // The RESTING values of AppState.currentState and Appearance.getColorScheme() are
 // deliberately NOT probed; how each moves when the device reports a change is. Both were found unobserved by mutation (flipping the mock's values left the

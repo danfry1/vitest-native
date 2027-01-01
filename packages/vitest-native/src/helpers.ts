@@ -228,11 +228,7 @@ export function resetAllMocks(): void {
   const mock = getMock();
   clearMockFns(mock);
 
-  // Reset Platform
-  mock.Platform.OS = "ios";
-  mock.Platform.Version = "17.0";
-
-  // Every mock exposing `_reset` — Dimensions, Appearance, Keyboard, AppState,
+  // Every mock exposing `_reset` — Platform, Dimensions, Appearance, Keyboard, AppState,
   // BackHandler, I18nManager and the event emitters — in one sweep.
   //
   // Enumerating, rather than listing them by hand, means a stateful mock added later

@@ -1,10 +1,14 @@
-import { mockFn } from "../mock-fn.js";
+import { vi } from "vitest";
 
-export function createToastAndroidMock() {
+export function createToastAndroidMock(getOS: () => string) {
+  const show = () =>
+    vi.fn((): void => {
+      if (getOS() !== "android") console.warn("ToastAndroid is not supported on this platform.");
+    });
   return {
-    show: mockFn(),
-    showWithGravity: mockFn(),
-    showWithGravityAndOffset: mockFn(),
+    show: show(),
+    showWithGravity: show(),
+    showWithGravityAndOffset: show(),
     SHORT: 0 as const,
     LONG: 1 as const,
     TOP: 0 as const,
