@@ -365,7 +365,11 @@ export function buildReactNativeMock(
     isReactNative(88, reactNativeVersion) ? "PullToRefreshView" : "RCTRefreshControl",
   );
   const VirtualizedList = createVirtualizedListMock(React, { ScrollView, RefreshControl, getOS });
-  const VirtualizedSectionList = createVirtualizedSectionListMock(React, VirtualizedList);
+  const VirtualizedSectionList = createVirtualizedSectionListMock(
+    React,
+    VirtualizedList,
+    !isReactNative(89, reactNativeVersion),
+  );
   const FlatList = createFlatListMock(React, VirtualizedList);
   const SectionList = createSectionListMock(React, VirtualizedSectionList, getOS);
   const mock: Record<string, any> = {

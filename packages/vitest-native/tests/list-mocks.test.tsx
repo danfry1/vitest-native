@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, userEvent } from "@testing-library/reac
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FlatList, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
 import { resetAllMocks, setPlatform } from "../src/helpers.js";
+import { buildReactNativeMock } from "../src/mocks/registry.js";
 
 const items = Array.from({ length: 30 }, (_, id) => ({ id: `item ${id}` }));
 const renderItem = ({ item }: any) => <Text testID="row">{item.id}</Text>;
@@ -60,6 +61,24 @@ it("calls onStartReached again only after leaving the start", async () => {
   expect(onStartReached).toHaveBeenCalledTimes(2);
 });
 
+it("holds back onStartReached until a list with initialScrollIndex has scrolled", async () => {
+  const onStartReached = vi.fn();
+  await render(
+    <FlatList
+      {...{ testID: "list", data: items, renderItem, onStartReached }}
+      initialScrollIndex={2}
+      getItemLayout={(_data, index) => ({ length: 20, offset: 20 * index, index })}
+    />,
+  );
+  const list = screen.getByTestId("list");
+  const layout = { x: 0, y: 0, width: 100, height: 40 };
+  await fireEvent(list, "layout", { nativeEvent: { layout } });
+  await fireEvent(list, "contentSizeChange", 100, 600);
+  expect(onStartReached).not.toHaveBeenCalled();
+  await fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+  expect(onStartReached).toHaveBeenCalledOnce();
+});
+
 it("accepts a scroll event without measurements", async () => {
   const onScroll = vi.fn();
   await render(<FlatList testID="list" data={items} renderItem={renderItem} onScroll={onScroll} />);
@@ -107,6 +126,25 @@ describe("a list ref", () => {
       animated: undefined,
       y,
     });
+  });
+
+  it.each([
+    ["0.88.0", [3, 4]],
+    ["0.89.0", [4, 5]],
+  ])("counts a section's items as React Native %s does", async (version, indexes) => {
+    const mock = buildReactNativeMock("ios", version);
+    const list = ref();
+    const sections = [{ data: ["a"] }, { data: ["b", "c"] }];
+    const getItemLayout = (_data: unknown, index: number) => ({ length: 1, offset: index, index });
+    await render(
+      <mock.SectionList
+        {...{ ref: list, sections, getItemLayout, renderItem: () => null }}
+        stickySectionHeadersEnabled={false}
+      />,
+    );
+    for (const itemIndex of [0, 1]) list.current.scrollToLocation({ sectionIndex: 1, itemIndex });
+    const { calls } = list.current.getScrollResponder().scrollTo.mock;
+    expect(calls.map(([{ y }]: any) => y)).toEqual(indexes);
   });
 
   it("stays the same, and keeps its calls, when the list re-renders", async () => {

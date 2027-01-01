@@ -1890,15 +1890,7 @@ probe("list-initial-scroll-index", async () => {
   const list = screen.getByTestId("list");
   await measureList(list, 60);
   await measureList(list, 60);
-  const beforeScroll = [...reached];
-  await fireEvent.scroll(list, {
-    nativeEvent: {
-      contentOffset: { x: 0, y: 0 },
-      contentSize: { width: 100, height: 60 },
-      layoutMeasurement: { width: 100, height: 40 },
-    },
-  });
-  return { scrolls, beforeScroll, afterScroll: reached };
+  return { scrolls, reached };
 });
 
 // A modal is a screen of its own, so a list in one scrolls even when a list opened it.
