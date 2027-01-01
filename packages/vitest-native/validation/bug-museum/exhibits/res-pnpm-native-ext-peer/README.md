@@ -9,7 +9,7 @@
 
 The engine runs relative requests through reanimated's and worklets' own Jest resolvers, which narrow a file's extensions to their JS implementation. reanimated's resolver decides by `basedir.includes('react-native-reanimated')`, and pnpm names a package's store directory after its PEERS (`museum-peer-lib@1.0.0_react-native-reanimated@4.7.1`). So a library peering on reanimated lost `.native` resolution and loaded its web files. Hoisted installs (and this repository's bun layout) never show it.
 
-The first form of this exhibit peered on worklets; since main pins worklets 0.13.1, whose resolver no longer narrows that way, only reanimated's check is a live risk.
+The first form of this exhibit peered on worklets. Worklets' resolver no longer narrows that way from 0.13.1, so only reanimated's check is a live risk.
 
 ## Expected behaviour
 
