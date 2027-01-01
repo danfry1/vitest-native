@@ -19,6 +19,10 @@ export default defineConfig({
     // busy Windows runner can take longer than the default 10 s over. A stuck one still fails
     // here, well before the job's own limit.
     hookTimeout: 60_000,
+    // Tests here start processes and compile too, and on a busy Windows runner one has taken
+    // 6.5 s, over Vitest's default 5 s. On CI a test that uses more than 60% of this limit is
+    // reported (scripts/ci/timeout-margin-reporter.mjs).
+    testTimeout: 30_000,
     // The native-engine suite (tests-native/) runs under its own config via
     // `test:native`; never run it under the default mock engine. `.tmp-spike*`
     // are scratch spikes that ship with their own setup. `crosscheck/**` runs only
