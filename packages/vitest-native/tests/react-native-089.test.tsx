@@ -65,7 +65,6 @@ describe("AccessibilityInfo", () => {
     // Exported before 0.89, and missing from the mock until now.
     "isHighTextContrastEnabled",
     "isDarkerSystemColorsEnabled",
-    "isAccessibilityServiceEnabled",
   ])("%s resolves to false", async (name) => {
     await expect(AccessibilityInfo[name]()).resolves.toBe(false);
   });

@@ -84,6 +84,20 @@ afterEach(() => resetAllMocks())
 
 Under the mock engine this also resets the Keyboard and AppState state described below.
 
+## Events from the device
+
+A native module reports to JavaScript through `DeviceEventEmitter`. Send the event there and everything that listens for it hears it, under both engines: your own `NativeEventEmitter`, and React Native's `Keyboard`, `AppState`, `Linking`, `Appearance` and `AccessibilityInfo`.
+
+```tsx
+import { DeviceEventEmitter } from 'react-native'
+import { act } from '@testing-library/react-native'
+
+await act(() => DeviceEventEmitter.emit('url', { url: 'myapp://orders/1' }))
+await act(() => DeviceEventEmitter.emit('appStateDidChange', { app_state: 'background' }))
+```
+
+Wrap it in `act` when a mounted component updates in response.
+
 ## Keyboard & AppState helpers
 
 ::: warning Mock engine only

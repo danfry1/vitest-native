@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import { mockFn } from "../mock-fn.js";
+import { ownListeners, type DeviceEvents } from "./DeviceEventEmitter.js";
 
 /**
  * The keyboard's resting state, written once.
@@ -10,53 +11,38 @@ import { mockFn } from "../mock-fn.js";
  * actually built with. Changing the construction-time values alone was caught by
  * neither the mock suite nor the cross-check. One constant, so the two cannot drift.
  */
-const RESTING = { visible: false, keyboardHeight: 0 };
+const RESTING: { showing: KeyboardEvent | null } = { showing: null };
 
-export function createKeyboardMock() {
-  let { visible, keyboardHeight } = RESTING;
+interface KeyboardEvent {
+  endCoordinates?: { screenX: number; screenY: number; width: number; height: number };
+}
 
+export function createKeyboardMock(events: DeviceEvents) {
+  let { showing } = RESTING;
   const rest = () => {
-    visible = RESTING.visible;
-    keyboardHeight = RESTING.keyboardHeight;
+    showing = RESTING.showing;
   };
+  events._observe("keyboardDidShow", (event) => {
+    showing = event ?? {};
+  });
+  events._observe("keyboardDidHide", rest);
 
-  const listeners = new Map<string, Set<Function>>();
+  const listeners = ownListeners(events);
 
   return {
     dismiss: vi.fn(rest),
-    addListener: vi.fn((event: string, handler: Function) => {
-      if (!listeners.has(event)) listeners.set(event, new Set());
-      listeners.get(event)!.add(handler);
-      return { remove: vi.fn(() => listeners.get(event)?.delete(handler)) };
-    }),
-    removeListener: vi.fn((event: string, handler: Function) => {
-      listeners.get(event)?.delete(handler);
-    }),
-    removeAllListeners: vi.fn((event?: string) => {
-      if (event) listeners.delete(event);
-      else listeners.clear();
-    }),
-    isVisible: vi.fn(() => visible),
-    metrics: vi.fn(() =>
-      visible
-        ? { screenX: 0, screenY: 844 - keyboardHeight, width: 390, height: keyboardHeight }
-        : undefined,
-    ),
+    addListener: vi.fn((event: string, handler: Function) => listeners.add(event, handler)),
+    removeListener: vi.fn(listeners.removeListener),
+    removeAllListeners: vi.fn((event?: string) => listeners.clear(event)),
+    isVisible: vi.fn(() => showing !== null),
+    metrics: vi.fn(() => showing?.endCoordinates),
     scheduleLayoutAnimation: mockFn(),
     // Test helper: simulate keyboard show/hide
-    _show: (height: number = 336) => {
-      visible = true;
-      keyboardHeight = height;
-      listeners
-        .get("keyboardDidShow")
-        ?.forEach((fn) =>
-          fn({ endCoordinates: { screenX: 0, screenY: 844 - height, width: 390, height } }),
-        );
-    },
-    _hide: () => {
-      rest();
-      listeners.get("keyboardDidHide")?.forEach((fn) => fn({}));
-    },
+    _show: (height: number = 336) =>
+      events._emit("keyboardDidShow", {
+        endCoordinates: { screenX: 0, screenY: 844 - height, width: 390, height },
+      }),
+    _hide: () => events._emit("keyboardDidHide", {}),
     _reset: () => {
       rest();
       listeners.clear();
