@@ -9,9 +9,12 @@ vi.mock("dispatch-target-lib", () => ({ source: "mock" }));
 vi.mock("vn-peer-alias", () => ({ source: "mock" }));
 vi.mock("vn-dual-lib/cid", () => ({ source: "mock" }));
 
-it.each(["alias.cjs", "alias.mjs", "hash.cjs", "hash.mjs", "peer.cjs", "peer.mjs"])("serves the mock to %s", async (file) => {
-  expect((await import(`vn-alias-reader/${file}`)).source).toBe("mock");
-});
+it.each(["alias.cjs", "alias.mjs", "hash.cjs", "hash.mjs", "peer.cjs", "peer.mjs"])(
+  "serves the mock to %s",
+  async (file) => {
+    expect((await import(`vn-alias-reader/${file}`)).source).toBe("mock");
+  },
+);
 
 it("fails by name for an alias of a package whose builds differ", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
