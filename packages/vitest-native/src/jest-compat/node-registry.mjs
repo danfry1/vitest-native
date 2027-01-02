@@ -1375,8 +1375,8 @@ function moduleOfMock(entry) {
 /** The module Vitest built for an automock, an autospy or a `__mocks__` redirect, or NONE. */
 function builtMockOf(entry) {
   const node = moduleOfMock(entry);
-  // What a failed load leaves is not the mock: an automock's empty object, or the exports a
-  // `__mocks__` file had before it threw.
+  // What a failure leaves is not the mock: the exports an automock had copied, or a
+  // `__mocks__` file had, before the error.
   if (node === undefined || failedModules.has(node)) return NONE;
   if (entry.type !== "redirect") return node.mockedExports ?? NONE;
   // Evaluated in this file: the hot runtime resets an earlier file's node in place.
@@ -1393,7 +1393,7 @@ const beingBuilt = (entry) =>
   globalThis.__vitest_mocker__?.pendingFactories?.has?.(`mock:${entry.id}`) === true;
 /** What building each mock early failed with (native/mock-settling.mjs). */
 const failedMocks = new WeakMap();
-/** The modules whose last load failed, each with the error (native/mock-settling.mjs). */
+/** The modules whose last load, or automock's last build, failed, each with the error (native/mock-settling.mjs). */
 const failedModules = new WeakMap();
 /** The named error for a mock whose own factory, file or original failed, or null. */
 function failedMock(entry, parent) {

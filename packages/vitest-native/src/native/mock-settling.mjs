@@ -201,9 +201,10 @@ function entangle(mocker, mockIds) {
 }
 
 /**
- * Record the modules this file is served and the ones that fail to load, and give up waiting for a mock once its build
- * asks for a module or a mock already under way that it did not start. Vitest calls its wait
- * listeners, in the asking build's context, when a mock being built is asked for.
+ * Record the modules this file is served, and the modules and automocks that fail. Give up
+ * waiting for a mock once its build asks for a module or a mock already under way that it
+ * did not start. Vitest calls its wait listeners, in the asking build's context, when a mock
+ * being built is asked for.
  */
 function recordRequests(mocker, failedModules) {
   const awaitEvaluation = mocker.awaitEvaluation;
@@ -214,11 +215,11 @@ function recordRequests(mocker, failedModules) {
     if (!module.promise) {
       startedIn.set(module, builds);
       const result = awaitEvaluation.call(this, module, request);
-      // Vite marks a module that threw as evaluated, with the exports it had by then.
-      module.promise?.then(
-        () => failedModules.delete(module),
-        (error) => failedModules.set(module, error),
-      );
+      // Vite marks a module that threw as evaluated, with the exports it had by then. A load
+      // that ends after the module was reset and loaded again says nothing about the new one.
+      const load = module.promise;
+      const isCurrent = () => module.promise === load;
+      if (load) recordOutcome(load, module, isCurrent, failedModules);
       return result;
     }
     if (!module.evaluated && builds.length > 0) {
@@ -231,13 +232,46 @@ function recordRequests(mocker, failedModules) {
     }
     return awaitEvaluation.call(this, module, request);
   };
+  // An automock can also fail once its original has loaded: Vitest copies the exports one by
+  // one, and a getter among them may throw. The copies made by then stay on its module.
+  const resolveMockOnce = mocker.resolveMockOnce;
+  mocker.resolveMockOnce = function (mockId, callstack, resolve) {
+    const moduleNow = () => mocker.moduleRunner.evaluatedModules.getModuleById(mockId);
+    return resolveMockOnce.call(this, mockId, callstack, () => {
+      const before = moduleNow()?.mockedExports;
+      const build = resolve();
+      const module = moduleNow();
+      const copies = module?.mockedExports;
+      if (copies !== undefined && copies !== before) {
+        recordOutcome(build, module, () => module.mockedExports === copies, failedModules);
+      }
+      return build;
+    });
+  };
+}
+
+/** Keep in `failedModules` whether `work` on `module` failed, if it is current when it ends. */
+function recordOutcome(work, module, isCurrent, failedModules) {
+  work.then(
+    () => isCurrent() && failedModules.delete(module),
+    (error) => isCurrent() && failedModules.set(module, error),
+  );
 }
 
 /** Have Vitest build the mock `entry` is, unless its build may need the package waiting. */
 async function settle(entry, mocker, mocks) {
   const runner = mocker.moduleRunner;
   const mockId = `mock:${entry.id}`;
-  const redirect = entry.type === "redirect" ? await runner.fetchModule(entry.redirect) : null;
+  let redirect = null;
+  if (entry.type === "redirect") {
+    try {
+      redirect = await runner.fetchModule(entry.redirect);
+    } catch (error) {
+      // Such as a syntax error in the file: this package's failure only if it loads the mock.
+      mocks.failed(entry, error);
+      return;
+    }
+  }
   // From here to where the wait is recorded nothing is awaited, or a build could become
   // entangled in between, unseen.
   // Asked from inside the mock's own build, whose original's graph gets the original.
@@ -261,7 +295,7 @@ async function settle(entry, mocker, mocks) {
         await runner.cachedRequest(entry.url, await runner.fetchModule(entry.url), []);
       }
     } catch (error) {
-      // Not this package's failure unless it loads the mock, which then reports this.
+      // As above.
       mocks.failed(entry, error);
     }
   };
