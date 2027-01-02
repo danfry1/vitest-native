@@ -52,5 +52,10 @@
     "builtin": true
   },
   "globals": {},
-  "ignorePatterns": ["dist", "node_modules", "packages/vitest-native/tests-native/fixtures"]
+  "ignorePatterns": [
+    "dist",
+    "node_modules",
+    "packages/vitest-native/tests-native/fixtures",
+    "packages/vitest-native/tests-native/node-mocks/__mocks__/vn-settle-broken/unserved.js"
+  ]
 }
