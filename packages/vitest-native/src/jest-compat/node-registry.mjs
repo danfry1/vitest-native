@@ -1147,11 +1147,7 @@ function nearestNamedPackage(file) {
     let name;
     if (packageDirs.has(dir)) name = packageDirs.get(dir);
     else {
-      try {
-        name = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).name ?? null;
-      } catch {
-        name = null; // No manifest here, or an unreadable one: look further up.
-      }
+      name = manifestIn(dir)?.name ?? null; // None here, or an unreadable one: look further up.
       packageDirs.set(dir, name);
     }
     if (typeof name === "string") return { dir: dir.replace(/\\/g, "/"), name };
@@ -1159,6 +1155,15 @@ function nearestNamedPackage(file) {
   }
 }
 const packageDirs = new Map();
+
+/** The package.json in `dir`, or null when there is none to read. */
+function manifestIn(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The copy of a package `file` is in, as `{ dir, name }`: the installed package after its
@@ -1199,6 +1204,11 @@ function vitestMocks() {
     const file = mockedFileOf(entry);
     if (file === null) continue;
     index.byFile.set(file, entry);
+    // The name the test mocked it by: an npm alias or a `resolve.alias` of the project's own
+    // may be the name a library uses too, for a peer dependency.
+    if (typeof entry.raw === "string" && isBare(entry.raw)) {
+      index.packages.add(packageNameOf(entry.raw));
+    }
     const pkg = owningPackageOfFile(file);
     if (pkg !== null) index.packages.add(pkg);
     else {
@@ -1219,21 +1229,57 @@ const vitestHasMocks = () =>
 
 /**
  * Whether `request` from `parent` can reach a mocked file at all, without resolving it:
- * a package name, an absolute path or a relative request into a mocked package, or into project files
- * when one is mocked. R10: an unrelated request costs this.
+ * a package name, an absolute path or a relative request into a mocked package, or into
+ * project files when one is mocked. A subpath import (`#internal`) and an npm alias map
+ * through the requester's manifest. R10: an unrelated request costs this.
  */
 function mayReachMock(index, request, parent) {
-  if (isBare(request)) return index.packages.has(packageNameOf(request)) || index.projectFiles;
+  const from = typeof parent?.filename === "string" ? parent.filename : null;
+  if (isBare(request)) {
+    const name = packageNameOf(request);
+    if (index.projectFiles || index.packages.has(name) || request.startsWith("#")) return true;
+    const alias = from === null ? undefined : npmAliasesOf(from).get(name);
+    return alias !== undefined && index.packages.has(alias);
+  }
   // An absolute path names its file, so its package is known without resolving it, as
   // React Native's precompiled registry's requires of its helpers are; a relative one
   // stays in its requester's package.
   const pkg = path.isAbsolute(request)
     ? packageOfPath(request)
-    : typeof parent?.filename === "string"
-      ? owningPackageOfFile(parent.filename)
-      : null;
+    : from === null
+      ? null
+      : owningPackageOfFile(from);
   return pkg === null ? index.projectFiles : index.packages.has(pkg);
 }
+
+/**
+ * The npm aliases the package `file` is in declares (`"alias": "npm:name@1"`), each with the
+ * package it names. Where packages are linked from a store, as pnpm and Bun's isolated
+ * installs do, the alias is not in the real path of any file.
+ */
+function npmAliasesOf(file) {
+  const dir = packageDirOf(file);
+  if (dir === null) return NO_ALIASES;
+  let aliases = npmAliases.get(dir);
+  if (aliases !== undefined) return aliases;
+  const manifest = manifestIn(dir);
+  aliases = new Map();
+  for (const field of [
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+    "dependencies",
+  ]) {
+    for (const [alias, range] of Object.entries(manifest?.[field] ?? {})) {
+      const name = /^npm:(.[^@]*)/.exec(range)?.[1];
+      if (name !== undefined) aliases.set(alias, name);
+    }
+  }
+  npmAliases.set(dir, aliases);
+  return aliases;
+}
+const NO_ALIASES = new Map();
+const npmAliases = new Map();
 
 /** The path a `file:` URL names, or the URL itself when it names none Node accepts. */
 function fileOfUrl(url) {
@@ -1263,8 +1309,12 @@ function vitestMockFor(index, request, parent, filename) {
   if (entry !== undefined || request === undefined || !isBare(request)) return entry;
   const dir = packageDirOf(filename);
   if (dir === null) return undefined;
+  const name = packageNameOf(request);
+  const alias =
+    typeof parent?.filename === "string" ? npmAliasesOf(parent.filename).get(name) : undefined;
+  const unaliased = alias === undefined ? request : alias + request.slice(name.length);
   for (const [file, mocked] of index.byFile) {
-    if (packageDirOf(file) === dir && mocked.raw === request) {
+    if (packageDirOf(file) === dir && (mocked.raw === request || mocked.raw === unaliased)) {
       throw mockNotSeenByNode(
         mocked,
         parent,
