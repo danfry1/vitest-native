@@ -35,6 +35,7 @@ import { callerFile } from "./caller.mjs";
 import { jestMockInterop } from "./interop.mjs";
 import { owningPackageOfFile, packageNameOf } from "../native/match.mjs";
 import { nodeRealpath } from "../native/installed-realpath.mjs";
+import { settleMocksBeforeExternals } from "../native/mock-settling.mjs";
 
 const STATE = "__vitest_native_jest_registry";
 /** The manifest id under which the hot runtime clears the registry per file. */
@@ -902,6 +903,7 @@ export function nodeRegistry() {
  */
 export function shareProjectModules() {
   const state = nodeRegistry();
+  settleMocksBeforeExternals(nodeDispatch().channel("mocks"));
   if (state.baselineFixed) return;
   state.baseline = new Set(Object.keys(Module._cache));
   state.baselineFixed = true;
@@ -1347,6 +1349,10 @@ function vitestMockBuilding(entry) {
     return true;
   }
   if (entry.type !== "automock" && entry.type !== "autospy") return false;
+  // Vitest 5.1 says whether this load is part of the build; another package's is not, and
+  // must not be given the real module for coming in the middle of it.
+  const mocker = globalThis.__vitest_mocker__;
+  if (typeof mocker?.isResolvingMock === "function") return mocker.isResolvingMock(mockId);
   const node = worker()?.evaluatedModules?.getModuleById?.(mockId);
   return (
     node?.mockedExports != null &&
@@ -1373,7 +1379,7 @@ function vitestMockModule(entry, parent) {
     // called once: while its promise is pending, a require fails by name without calling
     // it again; once it settles, Vitest's own handler has cached the result, which the
     // test's import and every later require share.
-    if (entry.cache === undefined && settlingFactories.has(entry)) {
+    if (entry.cache === undefined && (settlingFactories.has(entry) || beingBuilt(entry))) {
       throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
     }
     const value = entry.resolve();
@@ -1383,23 +1389,78 @@ function vitestMockModule(entry, parent) {
       () => settlingFactories.delete(entry),
       () => settlingFactories.delete(entry),
     );
-    throw mockNotSeenByNode(entry, parent, FACTORY_NOT_SETTLED);
+    // This run may still succeed, so an earlier one's error is no more than a hint.
+    const earlier = failedMocks.get(entry);
+    throw mockNotSeenByNode(
+      entry,
+      parent,
+      earlier === undefined
+        ? FACTORY_NOT_SETTLED
+        : `${FACTORY_NOT_SETTLED}, and an earlier run of it failed (${ownMessage(earlier)})`,
+      { cause: earlier },
+    );
   }
+  const built = beingBuilt(entry) ? NONE : builtMockOf(entry);
+  if (built !== NONE) return built;
+  throw (
+    failedMock(entry, parent) ??
+    mockNotSeenByNode(
+      entry,
+      parent,
+      `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
+    )
+  );
+}
+
+/** The module Vitest's runner builds an automock, an autospy or a `__mocks__` file in. */
+function moduleOfMock(entry) {
   const modules = worker()?.evaluatedModules;
   if (entry.type === "automock" || entry.type === "autospy") {
-    const node = modules?.getModuleById?.(`mock:${entry.id}`);
-    if (node?.mockedExports != null) return node.mockedExports;
-  } else if (entry.type === "redirect" && typeof entry.redirect === "string") {
-    const node =
-      modules?.getModuleByUrl?.(entry.redirect) ?? modules?.getModuleById?.(entry.redirect);
-    // Evaluated in this file: the hot runtime resets an earlier file's node in place.
-    if (node?.evaluated === true) return node.exports;
+    return modules?.getModuleById?.(`mock:${entry.id}`);
   }
-  throw mockNotSeenByNode(
-    entry,
-    parent,
-    `Vitest builds this ${entry.type} module when the test imports it, which it has not yet`,
-  );
+  if (entry.type !== "redirect" || typeof entry.redirect !== "string") return undefined;
+  return modules?.getModuleByUrl?.(entry.redirect) ?? modules?.getModuleById?.(entry.redirect);
+}
+
+/** The module Vitest built for an automock, an autospy or a `__mocks__` redirect, or NONE. */
+function builtMockOf(entry) {
+  const node = moduleOfMock(entry);
+  // What a failure leaves is not the mock: the exports an automock had copied, or a
+  // `__mocks__` file had, before the error.
+  if (node === undefined || failures.has(attemptOf(entry, node))) return NONE;
+  if (entry.type !== "redirect") return node.mockedExports ?? NONE;
+  // Evaluated in this file: the hot runtime resets an earlier file's node in place.
+  return node.evaluated === true ? node.exports : NONE;
+}
+
+/** The message of what a mock's build threw: Vitest wraps the author's error, as its cause. */
+const ownMessage = (error) => {
+  const own = error?.cause ?? error;
+  return own?.message ?? own;
+};
+/** Whether Vitest has started to build this mock and not finished (Vitest 5.1). */
+const beingBuilt = (entry) =>
+  globalThis.__vitest_mocker__?.pendingFactories?.has?.(`mock:${entry.id}`) === true;
+/** What building each mock early failed with (native/mock-settling.mjs). */
+const failedMocks = new WeakMap();
+/**
+ * The error of each load of a module and each build of an automock that failed, by what
+ * `attemptOf` gives for it (native/mock-settling.mjs).
+ */
+const failures = new WeakMap();
+/** The load or build that `node` now holds the result of: a promise, or an automock's exports. */
+const attemptOf = (entry, node) => (entry.type === "redirect" ? node.promise : node.mockedExports);
+/** The named error for a mock whose own factory, file or original failed, or null. */
+function failedMock(entry, parent) {
+  const node = moduleOfMock(entry);
+  const attempt = node === undefined ? undefined : attemptOf(entry, node);
+  const own = failures.has(attempt);
+  if (!own && !failedMocks.has(entry)) return null;
+  const error = own ? failures.get(attempt) : failedMocks.get(entry);
+  return mockNotSeenByNode(entry, parent, `building it failed (${ownMessage(error)})`, {
+    advice: "Fix that error first.",
+    cause: error,
+  });
 }
 
 /**
@@ -1467,14 +1528,16 @@ function describeMock(entry) {
 /** The requester of an `import`, where a `require`'s is its parent module. */
 const importer = (filename) => ({ filename, importing: true });
 
-function mockNotSeenByNode(entry, parent, reason) {
+function mockNotSeenByNode(entry, parent, reason, { advice, cause } = {}) {
   const from = typeof parent?.filename === "string" ? parent.filename : "Node";
   const how = parent?.importing === true ? "import" : "require";
   const error = new VitestNativeError(
     "MOCK_NOT_SEEN_BY_NODE",
     `${describeMock(entry)} cannot be served to ${from}'s ${how}: ${reason}. ` +
-      `Import the mocked module in the test before the code that ${how}s it, or give ` +
-      `the mock a synchronous factory.`,
+      (advice ??
+        `Import the mocked module in the test before the code that ${how}s it, or give ` +
+          `the mock a synchronous factory.`),
+    cause === undefined ? undefined : { cause },
   );
   // Also said out loud, once: a package that probes an optional dependency with
   // `try { require(x) } catch {}` would otherwise turn this into "not installed".
@@ -1839,6 +1902,29 @@ function installLoadHook(state) {
   };
   /** Whether Node's own `require` and `import` are served Vitest's mocks (nodeMocks). */
   mocks.servesNode = nodeMocks;
+  /**
+   * Vitest's mocks of packages that a require could not be served yet, each with the file
+   * and package it mocks (native/mock-settling.mjs). Not a jest.mock's: Node's require is
+   * given those as Jest gives them, an async factory's promise included.
+   */
+  mocks.unready = () => {
+    const index = vitestMocks();
+    if (index === null) return [];
+    const unready = [];
+    for (const [file, entry] of index.byFile) {
+      if (state.entryOf(file) !== undefined) continue;
+      const ready =
+        entry.type === "manual"
+          ? entry.cache !== undefined
+          : builtMockOf(entry) !== NONE && !beingBuilt(entry);
+      if (ready) continue;
+      const packageName = owningPackageOfFile(file) ?? packageNameAt(file);
+      if (packageName !== null) unready.push({ entry, file, packageName });
+    }
+    return unready;
+  };
+  mocks.failed = (entry, error) => failedMocks.set(entry, error);
+  mocks.failures = failures;
   /**
    * The mock for an import of `id` (Vite's id for it: its file, or a virtual id) made by
    * the module at `importerFile`, as the test's own import of it gets it; NONE when none

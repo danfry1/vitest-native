@@ -1,0 +1,14 @@
+{
+  "name": "vn-settle-consumer",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./index.js",
+  "dependencies": {
+    "dispatch-target-lib": "1.0.0",
+    "vn-settle-broken": "1.0.0",
+    "vn-settle-middle": "1.0.0"
+  },
+  "peerDependencies": {
+    "react-native": "*"
+  }
+}

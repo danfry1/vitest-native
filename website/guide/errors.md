@@ -187,14 +187,16 @@ Or import the file without its extension.
 
 ### `MOCK_NOT_SEEN_BY_NODE` {#MOCK_NOT_SEEN_BY_NODE}
 
-With [`experimental.nodeMocks`](/guide/plugin-options#experimental) on (or `ownershipModel: 'resolution'`, which turns it on), a `vi.mock` applies to modules Node loads too, as `jest.mock` does under Jest. This error means a module Node loads required the mocked module before the mock could be handed to it, so it fails by name instead of quietly loading the real module. The message names the mock as you wrote it (`jest.mock`, `vi.mock` or a `__mocks__` file), the file that required or imported it, and the reason, which is one of:
+With [`experimental.nodeMocks`](/guide/plugin-options#experimental) on (or `ownershipModel: 'resolution'`, which turns it on), a `vi.mock` applies to modules Node loads too, as `jest.mock` does under Jest. This error means a module Node loads required the mocked module before the mock could be handed to it, so it fails by name instead of quietly loading the real module. The message names the mock as you wrote it (`jest.mock`, `vi.mock` or a `__mocks__` file), the file that required or imported it, and the reason.
 
-- an async factory that has not settled;
-- an automock or `__mocks__` file the test has not imported yet;
+With Vitest 5.1, when a test imports an installed package, the mocks that its declared dependencies (and theirs) can reach are built first: one with an `async` function as its factory, an automock or a `__mocks__` file. A synchronous factory runs when the module is required. So the reason is one of:
+
+- a mock that could not be built first: the package does not declare the dependency, the factory returns a promise without being an `async` function, the same file also mocks the module with a synchronous factory, the mock's factory or `__mocks__` file imports something that was already loading, such as the package that is waiting for it, or the run uses Vitest 5.0;
+- building the mock failed, with the error it failed with;
 - a `vi.doMock` or `vi.doUnmock`, which Vitest applies only on the test's next import;
 - a package that Vite and Node resolve to different files.
 
-Import the mocked module in the test before the code that requires it, or give the mock a synchronous factory. The message is also printed once as a warning, because a package that probes for an optional dependency with `try { require(x) } catch {}` would otherwise swallow it.
+Import the mocked module in the test before the code that requires it, or give the mock a synchronous factory. If the test times out instead, look for a factory that awaits a promise made outside it, such as a helper's cached `import()` of the package that is waiting for the mock. The message is also printed once as a warning, because a package that probes for an optional dependency with `try { require(x) } catch {}` would otherwise swallow it.
 
 ## Hot runtime
 
