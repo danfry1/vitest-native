@@ -9,5 +9,8 @@
     "dispatch-target-lib": "1.0.0",
     "vn-aliased-dual": "npm:vn-dual-lib@1.0.0",
     "vn-aliased-target": "npm:dispatch-target-lib@^1.0.0"
+  },
+  "peerDependencies": {
+    "vn-peer-alias": "*"
   }
 }

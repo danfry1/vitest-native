@@ -166,6 +166,7 @@ export function setup() {
     linkOnce(path.join(modules, "vn-alias-consumer/node_modules/vn-orig-lib"), nested);
   });
   linkOnce(path.join(modules, "vn-orig-lib"), path.join(here, "../root-mocks-esm/node_modules"));
+  linkOnce(path.join(modules, "vn-cjs-lib"), modules, "vn-peer-alias");
   place("vn-alias-reader", ["vn-alias-reader"], (dir) => {
     fs.cpSync(path.join(fixtures, "vn-alias-reader"), dir, { recursive: true });
     const nested = path.join(dir, "node_modules");

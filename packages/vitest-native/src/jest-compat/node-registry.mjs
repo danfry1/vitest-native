@@ -1202,6 +1202,11 @@ function vitestMocks() {
     const file = mockedFileOf(entry);
     if (file === null) continue;
     index.byFile.set(file, entry);
+    // The name the test mocked it by: an npm alias or a `resolve.alias` of the project's own
+    // may be the name a library uses too, for a peer dependency.
+    if (typeof entry.raw === "string" && isBare(entry.raw)) {
+      index.packages.add(packageNameOf(entry.raw));
+    }
     const pkg = owningPackageOfFile(file);
     if (pkg !== null) index.packages.add(pkg);
     else {
