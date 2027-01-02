@@ -15,7 +15,8 @@
 // - `vn-esm-only-linked-consumer`, whose copy of vn-esm-only-lib links outside
 //   node_modules (#899);
 // - `vn-orig-lib`, linked under an alias as pnpm installs one, and `vn-alias-consumer`,
-//   with an aliased copy of its own (#917);
+//   with an aliased copy of its own (#917), and `vn-alias-reader`, whose manifest declares
+//   npm aliases and `#` imports of packages it does not hold;
 // - `vn-cjs-lib`, a CommonJS package, `vn-cjs-consumer`, an ES module importing it, and
 //   `vn-cjs-holder`, which holds a second copy of it (#917).
 //
@@ -165,6 +166,12 @@ export function setup() {
     linkOnce(path.join(modules, "vn-alias-consumer/node_modules/vn-orig-lib"), nested);
   });
   linkOnce(path.join(modules, "vn-orig-lib"), path.join(here, "../root-mocks-esm/node_modules"));
+  place("vn-alias-reader", ["vn-alias-reader"], (dir) => {
+    fs.cpSync(path.join(fixtures, "vn-alias-reader"), dir, { recursive: true });
+    const nested = path.join(dir, "node_modules");
+    linkOnce(path.join(modules, "dispatch-target-lib"), nested, "vn-aliased-target");
+    linkOnce(path.join(modules, "vn-dual-lib"), nested, "vn-aliased-dual");
+  });
   // A CommonJS package an installed ES module imports, and a second copy of it, which a
   // project directory resolves.
   place("vn-cjs-lib", ["vn-cjs-lib"], (dir) =>
