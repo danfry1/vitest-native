@@ -45,6 +45,9 @@
     `ScrollView`'s `style`.
   - keyboard-controller's `useKeyboardContext()` throws outside a render. Call it inside a
     component or through `renderHook`.
+- **Under the mock engine, `react-native-worklets` works as the package does.**
+  `createSynchronizable()` and `createShareable()` return an object that holds the value, and
+  `UIRuntimeId` is `2`. Change a test that expects the old results.
 - Each entry below that starts with "Behaviour change:" has the details.
 
 ### Minor Changes
@@ -116,6 +119,20 @@
 
   Use `resetAllMocks()` from `vitest-native/helpers` between tests that write a keyboard shared value. Under the mock engine, call `useKeyboardContext()` inside a component, as the library requires; it now throws outside a render.
 
+- f8adcb1: **With `experimental.nodeMocks` or `ownershipModel: 'resolution'`, a partial `vi.mock` with an async factory now reaches the installed packages that read it while they load.** No action needed.
+
+  - `vi.mock('expo-constants', async (importOriginal) => …)` applies to `expo-linking` without importing `expo-constants` in the test first. Automocks and `__mocks__` files too. Needs Vitest 5.1.
+  - Such a factory now runs when a package that depends on the mocked module is imported.
+  - A mock made from `{ ...(await importOriginal()) }` no longer gives a compiled ES module the real module.
+
+- ade2430: **Behaviour change: under the mock engine, `react-native-worklets` has every function the package exports, and its shareables, synchronizables and runtimes work.**
+
+  - `createSynchronizable()` and `createShareable()` return an object that holds the value, as in the package. They returned their first argument, so `getBlocking()` and `getSync()` failed.
+  - `runOnRuntime()` and `scheduleOnRuntime()` run the worklet, and `runOnUISync()` passes its arguments to it.
+  - `isWorkletFunction()` is true for a function the Worklets Babel plugin compiled, `isShareable()` and `isSynchronizable()` for theirs, and `UIRuntimeId` is `2`.
+
+  Change a test that expects the old results, such as `UIRuntimeId` being `1`.
+
 ### Patch Changes
 
 - 9563f26: **Tests that use fixtures (`test.extend`) run again when `hangTimeout` is on, as it is by default under the hot runtime.** Each one failed before it started, with `FixtureParseError: The 1st argument inside a fixture must use object destructuring pattern`. No action needed; `hangTimeout: false` is no longer needed as a workaround.
@@ -183,6 +200,15 @@
   - `useSharedValue(() => value)` calls the function for the initial value, as Reanimated does. It gave the function itself.
   - `useScrollOffset(ref, offset)` gives the offset passed to it.
   - On 4.8 and later, loading Reanimated for the first time inside a component no longer breaks its next render.
+
+- 7c02a49: **With the hot runtime and `experimental.nodeMocks`, `vi.importActual` no longer returns the mock of a package mocked with `vi.mock` that nothing had loaded yet.** No action needed.
+
+  - It returned the mock, or failed with `MOCK_NOT_SEEN_BY_NODE`, when it was the first load of a mocked CommonJS package.
+  - Which mocks an installed package gets no longer depends on which test file loaded it first.
+
+- b5c5c54: **With `experimental.nodeMocks`, a `vi.mock` now reaches an installed package that names the mocked one by an npm alias or a `#` subpath import.** No action needed.
+
+  - The alias can be the installed package's own or the project's. Such a package silently got the real module.
 
 ### Thank you
 
