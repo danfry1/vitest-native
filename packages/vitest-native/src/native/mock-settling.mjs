@@ -206,7 +206,7 @@ function entangle(mocker, mockIds) {
  * did not start. Vitest calls its wait listeners, in the asking build's context, when a mock
  * being built is asked for.
  */
-function recordRequests(mocker, failedModules) {
+function recordRequests(mocker, failures) {
   const awaitEvaluation = mocker.awaitEvaluation;
   mocker.waitListeners.add(() => entangle(mocker, mocker.currentFactories()));
   mocker.awaitEvaluation = function (module, request) {
@@ -215,11 +215,11 @@ function recordRequests(mocker, failedModules) {
     if (!module.promise) {
       startedIn.set(module, builds);
       const result = awaitEvaluation.call(this, module, request);
-      // Vite marks a module that threw as evaluated, with the exports it had by then. A load
-      // that ends after the module was reset and loaded again says nothing about the new one.
+      // Vite marks a module that threw as evaluated, with the exports it had by then. Kept by
+      // the load, not the module, which can be reset and loaded again, or given back an
+      // earlier load (jest.isolateModulesAsync).
       const load = module.promise;
-      const isCurrent = () => module.promise === load;
-      if (load) recordOutcome(load, module, isCurrent, failedModules);
+      load?.catch((error) => failures.set(load, error));
       return result;
     }
     if (!module.evaluated && builds.length > 0) {
@@ -236,26 +236,18 @@ function recordRequests(mocker, failedModules) {
   // one, and a getter among them may throw. The copies made by then stay on its module.
   const resolveMockOnce = mocker.resolveMockOnce;
   mocker.resolveMockOnce = function (mockId, callstack, resolve) {
-    const moduleNow = () => mocker.moduleRunner.evaluatedModules.getModuleById(mockId);
+    const copiesNow = () =>
+      mocker.moduleRunner.evaluatedModules.getModuleById(mockId)?.mockedExports;
     return resolveMockOnce.call(this, mockId, callstack, () => {
-      const before = moduleNow()?.mockedExports;
+      const before = copiesNow();
       const build = resolve();
-      const module = moduleNow();
-      const copies = module?.mockedExports;
+      const copies = copiesNow();
       if (copies !== undefined && copies !== before) {
-        recordOutcome(build, module, () => module.mockedExports === copies, failedModules);
+        build.catch((error) => failures.set(copies, error));
       }
       return build;
     });
   };
-}
-
-/** Keep in `failedModules` whether `work` on `module` failed, if it is current when it ends. */
-function recordOutcome(work, module, isCurrent, failedModules) {
-  work.then(
-    () => isCurrent() && failedModules.delete(module),
-    (error) => isCurrent() && failedModules.set(module, error),
-  );
 }
 
 /** Have Vitest build the mock `entry` is, unless its build may need the package waiting. */
@@ -344,7 +336,7 @@ export function settleMocksBeforeExternals(mocks) {
   if (!found || !(mocker.pendingFactories instanceof Map)) return;
   if (!(mocker.waitListeners instanceof Set)) return;
   if (typeof mocker.factoryContexts?.getStore !== "function") return;
-  recordRequests(mocker, mocks.failedModules);
+  recordRequests(mocker, mocks.failures);
   const wrapped = async function (id) {
     if (typeof id === "string" && !(this?.stubs != null && id in this.stubs)) {
       await settleMocksFor(id, mocker, mocks);

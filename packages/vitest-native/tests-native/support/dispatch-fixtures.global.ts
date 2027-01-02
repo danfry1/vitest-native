@@ -20,7 +20,8 @@
 //   `vn-cjs-holder`, which holds a second copy of it (#917);
 // - `vn-settle-consumer`, which declares its dependencies and reads them while it loads,
 //   `vn-settle-middle` between it and another, `vn-settle-broken`, whose `__mocks__` files
-//   throw or cannot be served and whose `getter.js` has an export that throws, and `vn-settle-pair-a` and `-b`, which declare each other (#322).
+//   throw or cannot be served and whose `getter.js` has an export that throws, and
+//   `vn-settle-pair-a` and `-b`, which declare each other (#322).
 //
 // Several configs run at once (scripts/run-scripts.mjs), and each runs this setup. A
 // package already built from the current fixtures (its stamp matches) is left alone:

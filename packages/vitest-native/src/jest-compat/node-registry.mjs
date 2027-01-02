@@ -1377,7 +1377,7 @@ function builtMockOf(entry) {
   const node = moduleOfMock(entry);
   // What a failure leaves is not the mock: the exports an automock had copied, or a
   // `__mocks__` file had, before the error.
-  if (node === undefined || failedModules.has(node)) return NONE;
+  if (node === undefined || failures.has(attemptOf(entry, node))) return NONE;
   if (entry.type !== "redirect") return node.mockedExports ?? NONE;
   // Evaluated in this file: the hot runtime resets an earlier file's node in place.
   return node.evaluated === true ? node.exports : NONE;
@@ -1393,14 +1393,20 @@ const beingBuilt = (entry) =>
   globalThis.__vitest_mocker__?.pendingFactories?.has?.(`mock:${entry.id}`) === true;
 /** What building each mock early failed with (native/mock-settling.mjs). */
 const failedMocks = new WeakMap();
-/** The modules whose last load, or automock's last build, failed, each with the error (native/mock-settling.mjs). */
-const failedModules = new WeakMap();
+/**
+ * The error of each load of a module and each build of an automock that failed, by what
+ * `attemptOf` gives for it (native/mock-settling.mjs).
+ */
+const failures = new WeakMap();
+/** The load or build that `node` now holds the result of: a promise, or an automock's exports. */
+const attemptOf = (entry, node) => (entry.type === "redirect" ? node.promise : node.mockedExports);
 /** The named error for a mock whose own factory, file or original failed, or null. */
 function failedMock(entry, parent) {
   const node = moduleOfMock(entry);
-  const own = node !== undefined && failedModules.has(node);
+  const attempt = node === undefined ? undefined : attemptOf(entry, node);
+  const own = failures.has(attempt);
   if (!own && !failedMocks.has(entry)) return null;
-  const error = own ? failedModules.get(node) : failedMocks.get(entry);
+  const error = own ? failures.get(attempt) : failedMocks.get(entry);
   return mockNotSeenByNode(entry, parent, `building it failed (${ownMessage(error)})`, {
     advice: "Fix that error first.",
     cause: error,
@@ -1868,7 +1874,7 @@ function installLoadHook(state) {
     return unready;
   };
   mocks.failed = (entry, error) => failedMocks.set(entry, error);
-  mocks.failedModules = failedModules;
+  mocks.failures = failures;
   /**
    * The mock for an import of `id` (Vite's id for it: its file, or a virtual id) made by
    * the module at `importerFile`, as the test's own import of it gets it; NONE when none
