@@ -45,7 +45,8 @@
     `ScrollView`'s `style`.
   - keyboard-controller's `useKeyboardContext()` throws outside a render. Call it inside a
     component or through `renderHook`.
-- **Under the mock engine, `react-native-worklets` works as the package does.**
+- **Under the mock engine, `react-native-worklets` has every function the package exports, and its
+  shareables, synchronizables and runtimes work.**
   `createSynchronizable()` and `createShareable()` return an object that holds the value, and
   `UIRuntimeId` is `2`. Change a test that expects the old results.
 - Each entry below that starts with "Behaviour change:" has the details.
