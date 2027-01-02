@@ -576,8 +576,10 @@ const REAL_NEXT = "&vnnext";
 function resolveMocked(specifier, context, nextResolve) {
   const mockFor = globalThis.__vitest_native_node_mock_for;
   if (mockFor?.markFor === undefined) return null;
-  // The imports realModule makes: decided already.
-  if (specifier.includes(`${REAL_PARAM}=`)) return null;
+  // The imports realModule makes, and a generation facade's of the module it stands for
+  // (generationFacade): decided already, for the import that reached them. Vitest's own load
+  // of an original would otherwise get the mock here, asked for by the facade.
+  if (specifier.includes(`${REAL_PARAM}=`) || specifier.includes(NODE_SERVED)) return null;
   const parent =
     typeof context.parentURL === "string" && context.parentURL.startsWith("file:")
       ? fileURLToPath(context.parentURL)
@@ -597,10 +599,7 @@ function resolveMocked(specifier, context, nextResolve) {
   }
   const plain = preset ? null : resolved;
   if (typeof resolved?.url !== "string" || !resolved.url.startsWith("file:")) return plain;
-  // A generation facade's import of the module it stands for (generationFacade) has the
-  // file only, not the import as written.
-  const request = specifier.includes(NODE_SERVED) ? undefined : specifier;
-  const mark = mockFor.markFor(fileURLToPath(resolved.url), request, parent);
+  const mark = mockFor.markFor(fileURLToPath(resolved.url), specifier, parent);
   if (mark === null) return plain;
   const join = resolved.url.includes("?") ? "&" : "?";
   if (mark === mockFor.REAL) {
